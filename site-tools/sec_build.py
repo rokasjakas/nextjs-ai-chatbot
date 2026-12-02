@@ -27,7 +27,7 @@ csp = {
   'font-src': f"'self' data: https://fonts.gstatic.com https://{SB}",
   'img-src': "'self' data: blob: https:",
   'media-src': "'self' data: blob: https:",
-  'connect-src': f"'self' https: wss://{SB} wss://*.daily.co wss://*.dailywebrtc.net wss://*.dailywebrtc.com",
+  'connect-src': f"'self' blob: https: wss://{SB} wss://*.daily.co wss://*.dailywebrtc.net wss://*.dailywebrtc.com",
   'frame-src': "'self' blob: data: https:",
   'manifest-src': "'self'",
   'object-src': "'none'",

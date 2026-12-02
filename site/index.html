@@ -2,7 +2,7 @@
 <html lang="lt">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-I8QKTXObcBIaskpIf8zmEe/4kzZOKjPyYbtmYSGj0vE=' 'sha256-vv9m+oyPRW68qVUXAMe4y4YDQXQGRw/ssbxG9+ztxp8=' 'sha256-ft7aXfKw9X/cLsrIhdjLexQS+QM8CUd5ST6H4f9qxPU=' 'sha256-146IJ2YFnli0sfqTrrVnh7sGvzREEd2xVPK0YmqhWJo=' 'sha256-EXWfBoTUsRSR4SVoYsW41o/L8GRefsf+sA6ZDxv2lBw=' 'sha256-4LlLPSoccL9G0J9id4xzbzcEqZcYkPeTwsyizFFfZjU=' 'sha256-rxFEfFc0A9FWAjsf153/OPwo6XvMlWmnItM1i6NQF5E=' 'sha256-rqMa/sFFVPw79YAOHVFqDwz9jyH9uEkjTfwb71tE8y4=' 'sha256-uhreRvNYTAIbjBaKW8VCwnIdhF2RzdJpjJZSDWh4TSM=' 'sha256-gJgdMdFll5uejkG81JqlQfggHNvSi/OEkX2ehPgXt6A=' 'sha256-fxFYfxPTIVp2xsE7rqj7CNBcj9enSGaipx4YzXXT4y0=' https://cdn.jsdelivr.net https://c.dailywebrtc.net; worker-src 'self' blob: https://cdn.jsdelivr.net https://c.dailywebrtc.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com https://yakmikxkcudwloxruhvx.supabase.co; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' https: wss://yakmikxkcudwloxruhvx.supabase.co wss://*.daily.co wss://*.dailywebrtc.net wss://*.dailywebrtc.com; frame-src 'self' blob: data: https:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-I8QKTXObcBIaskpIf8zmEe/4kzZOKjPyYbtmYSGj0vE=' 'sha256-vv9m+oyPRW68qVUXAMe4y4YDQXQGRw/ssbxG9+ztxp8=' 'sha256-ft7aXfKw9X/cLsrIhdjLexQS+QM8CUd5ST6H4f9qxPU=' 'sha256-146IJ2YFnli0sfqTrrVnh7sGvzREEd2xVPK0YmqhWJo=' 'sha256-EXWfBoTUsRSR4SVoYsW41o/L8GRefsf+sA6ZDxv2lBw=' 'sha256-j7c3Q92tfqln793I/x65zuaSDc3+4YXGWVqLN8KIHsM=' 'sha256-rxFEfFc0A9FWAjsf153/OPwo6XvMlWmnItM1i6NQF5E=' 'sha256-rqMa/sFFVPw79YAOHVFqDwz9jyH9uEkjTfwb71tE8y4=' 'sha256-uhreRvNYTAIbjBaKW8VCwnIdhF2RzdJpjJZSDWh4TSM=' 'sha256-gJgdMdFll5uejkG81JqlQfggHNvSi/OEkX2ehPgXt6A=' 'sha256-fxFYfxPTIVp2xsE7rqj7CNBcj9enSGaipx4YzXXT4y0=' https://cdn.jsdelivr.net https://c.dailywebrtc.net; worker-src 'self' blob: https://cdn.jsdelivr.net https://c.dailywebrtc.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com https://yakmikxkcudwloxruhvx.supabase.co; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' blob: https: wss://yakmikxkcudwloxruhvx.supabase.co wss://*.daily.co wss://*.dailywebrtc.net wss://*.dailywebrtc.com; frame-src 'self' blob: data: https:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <script>
 // saskaitos.eventsolutions.lt: the freelancers' invoice page (no app account)
 if(/^saskaitos\./.test(location.hostname)) location.replace((location.protocol==='https:' ? '/saskaitos' : '/saskaitos.html')+location.search);
@@ -26712,7 +26712,7 @@ function tkNotify(id, event){ try{ notifyCall({ kind:'task', task_id:id, event }
    only admins see them and answer: fixed / accepted / rejected. The author
    gets a notification and a note in the app when it is answered.
    ============================================================ */
-const APP_VER = 'v839';
+const APP_VER = 'v840';
 const FB = { ok:null, list:[], ch:null, errs:[], filter:'new', kind:'', open:null };
 const FB_ST = {
   new:{ t:'Naujas', c:'var(--warn)' }, progress:{ t:'Taisoma', c:'#4E9BC9' },
@@ -55604,12 +55604,16 @@ async function v3Mvr(buf, say){
   const root = new T.Group(); root.name = 'MVR'; root.rotation.x = -Math.PI/2; root.scale.setScalar(0.001);   // mm, Z up → m, Y up
   const classes = {}; doc.querySelectorAll('AUXData > Class').forEach(c=>{ classes[c.getAttribute('uuid')] = c.getAttribute('name') || 'Klasė'; });
   const symdefs = {}; doc.querySelectorAll('AUXData > Symdef').forEach(s=>{ symdefs[s.getAttribute('uuid')] = s; });
-  const cache = {}, gdtfCache = {}, fails = { n:0 }, total = { n:0 };
+  const cache = {}, gdtfCache = {}, symCache = {}, fails = { n:0 }, total = { n:0 };
+  // the models' textures are files of the MVR too: served from it (else the loader looks for them on the web)
+  const blobs = {}, mgr = new T.LoadingManager();
+  Object.keys(files).forEach(k=>{ if(/\.(png|jpe?g|webp)$/i.test(k)){ const f = files[k]; blobs[k.split('/').pop().toLowerCase()] = URL.createObjectURL(new Blob([f], { type:/png$/i.test(k) ? 'image/png' : /webp$/i.test(k) ? 'image/webp' : 'image/jpeg' })); } });
+  mgr.setURLModifier(u=>{ const n = decodeURIComponent(String(u).split(/[\/\\]/).pop() || '').toLowerCase(); return blobs[n] || u; });
   const fallback = ()=>new T.Mesh(new T.BoxGeometry(300, 300, 300), new T.MeshStandardMaterial({ color:0x8a8f99, transparent:true, opacity:.6 }));
   // a model file of the MVR (mm for 3DS; glTF in metres)
   const model = async name=>{ const key = String(name || '').toLowerCase(); if(!key) return null; if(!(key in cache)) cache[key] = (async()=>{ const f = byName[key] || byName[key.split('/').pop()]; if(!f) return null;
       const b = f.buffer.slice(f.byteOffset, f.byteOffset + f.byteLength);
-      if(/\.(glb|gltf)$/.test(key)){ const { GLTFLoader } = await v3Mod('loaders/GLTFLoader.js'); const g = await new GLTFLoader().parseAsync(b, ''); const o = g.scene; o.rotation.x = Math.PI/2; o.scale.setScalar(1000); const w = new T.Group(); w.add(o); return w; }
+      if(/\.(glb|gltf)$/.test(key)){ const { GLTFLoader } = await v3Mod('loaders/GLTFLoader.js'); const g = await new GLTFLoader(mgr).parseAsync(b, ''); const o = g.scene; o.rotation.x = Math.PI/2; o.scale.setScalar(1000); const w = new T.Group(); w.add(o); return w; }
       if(/\.3ds$/.test(key)){ const { TDSLoader } = await v3Mod('loaders/TDSLoader.js'); return new TDSLoader().parse(b, ''); }
       return null; })().catch(()=>null);
     const o = await cache[key]; return o ? o.clone(true) : null; };
@@ -55642,21 +55646,32 @@ async function v3Mvr(buf, say){
   const geoms = async (el, into)=>{ const G = kid(el, 'Geometries'); let n = 0; if(!G) return 0;
     for(const c of [...G.children]){
       if(c.tagName==='Geometry3D'){ const o = await model(c.getAttribute('fileName')); if(o){ o.applyMatrix4(v3MvrMatrix(T, kid(c, 'Matrix'))); into.add(o); n++; } }
-      if(c.tagName==='Symbol'){ const sd = symdefs[c.getAttribute('symdef')]; if(!sd) continue; const sg = new T.Group(); sg.applyMatrix4(v3MvrMatrix(T, kid(c, 'Matrix'))); const cl = kid(sd, 'ChildList') || sd;
-        for(const g3 of [...cl.children].filter(x=>x.tagName==='Geometry3D')){ const o = await model(g3.getAttribute('fileName')); if(o){ o.applyMatrix4(v3MvrMatrix(T, kid(g3, 'Matrix'))); sg.add(o); n++; } }
-        into.add(sg); } }
+      if(c.tagName==='Symbol'){ const o = await symbol(c.getAttribute('symdef'), 0); if(o){ o.applyMatrix4(v3MvrMatrix(T, kid(c, 'Matrix'))); into.add(o); n++; } } }
     return n; };
+  async function symbol(id, depth){
+    const sd = symdefs[id]; if(!sd || depth > 12) return null;
+    if(!(id in symCache)) symCache[id] = (async()=>{ const g = new T.Group(); g.name = sd.getAttribute('name') || ''; const cl = kid(sd, 'ChildList') || sd; let n = 0;
+      for(const c of [...cl.children]){
+        if(c.tagName==='Geometry3D'){ const o = await model(c.getAttribute('fileName')); if(o){ o.applyMatrix4(v3MvrMatrix(T, kid(c, 'Matrix'))); g.add(o); n++; } }
+        else if(c.tagName==='Symbol'){ const o = await symbol(c.getAttribute('symdef'), depth + 1); if(o){ o.applyMatrix4(v3MvrMatrix(T, kid(c, 'Matrix'))); g.add(o); n++; } } }
+      return n ? g : null; })();
+    const o = await symCache[id]; return o ? o.clone(true) : null;
+  }
   const walk = async (list, into, layer)=>{ if(!list) return;
     for(const el of [...list.children]){
       if(!KIND[el.tagName]) continue; total.n++;
+      if(el.tagName!=='GroupObject' && !kid(el, 'Geometries') && !((kid(el, 'GDTFSpec') || {}).textContent || '').trim() && el.tagName!=='Fixture'){ total.n--; continue; }
       if(total.n % 25===0) say('Ruošiama: ' + total.n + ' objektų…');
       const g = new T.Group(); g.name = el.getAttribute('name') || el.tagName; g.userData.label = (el.getAttribute('name') || KIND[el.tagName]) + (kid(el, 'FixtureID') && kid(el, 'FixtureID').textContent ? ' #' + kid(el, 'FixtureID').textContent : '');
       g.userData.kind = KIND[el.tagName]; g.userData.layer = layer; const cls = kid(el, 'Classing'); g.userData.cls = cls ? (classes[cls.textContent.trim()] || '') : '';
       g.applyMatrix4(v3MvrMatrix(T, kid(el, 'Matrix')));
       let n = 0;
+      // what a 3D model is asked for but cannot be had is a grey cube; an object with no shape at all (Vectorworks
+      // „Data Tag“ labels, focus points…) is not drawn
+      const G = kid(el, 'Geometries'), asks = !!(G && G.children.length), spec = (kid(el, 'GDTFSpec') || {}).textContent;
       try{ n = await geoms(el, g);
-        if(!n && el.tagName==='Fixture'){ const spec = kid(el, 'GDTFSpec'); const o = spec ? await gdtf(spec.textContent.trim()) : null; if(o){ g.add(o); n = 1; } }
-        if(!n && el.tagName!=='GroupObject'){ g.add(fallback()); fails.n++; } }catch(e){ g.add(fallback()); fails.n++; }
+        if(!n && spec && spec.trim()){ const o = await gdtf(spec.trim()); if(o){ g.add(o); n = 1; } }
+        if(!n && (asks || (spec && spec.trim()) || el.tagName==='Fixture')){ g.add(fallback()); fails.n++; } }catch(e){ g.add(fallback()); fails.n++; }
       if(el.tagName==='GroupObject') await walk(kid(el, 'ChildList'), g, layer);
       into.add(g);
     } };
@@ -57233,6 +57248,7 @@ const BTN_ICONS = {"↓": "<path d=\"M12 3v12\"/><path d=\"m7 10 5 5 5-5\"/><pat
 })();
 /* ---------- Atnaujinimai: kas pakeista ir pridėta (nuo 2026-09-22), naujausi viršuje ---------- */
 const CHANGELOG = [
+  { d:'2026-12-02 17:00', v:'v840', k:'fix', t:'3D peržiūra: Vectorworks MVR atidaromi teisingai', f:'MVR iš Vectorworks rodomi su tikrais modeliais, ne kubais: simboliai iš kitų simbolių (pvz. šviestuvas = korpusas + laikiklis) suskaitomi per visus lygius, LED sienos segmentai ir kiti simboliai išdėliojami savo vietose; tekstūros paimamos iš paties MVR; objektai be 3D formos (Vectorworks „Data Tag“ užrašai) nebebraižomi pilkais kubais – kubas rodomas tik kai modelio failo tikrai trūksta.' },
   { d:'2026-12-02 12:00', v:'v839', k:'new', t:'Įrankiai: 3D peržiūra (MVR, GLB, DXF ir kt.)', f:'Naujas įrankis „3D peržiūra“: atidaryk ar įmesk MVR, GLB / GLTF, OBJ, STL, FBX, 3DS, DAE, PLY ar DXF (CAD) failą ir apžiūrėk 3D erdvėje. MVR – sluoksniai ir klasės, santvaros, objektai ir prietaisai su GDTF forma; DXF – CAD sluoksniai. Sluoksnius galima įjungti / išjungti ar rodyti tik vieną; vaizdai 3D / viršus / priekis / šonas, talpinti, tinklelis, kontūrai, visas ekranas; bakstelėjus – objekto pavadinimas ir sluoksnis. Valdymas pele ir pirštais (sukti, stumti, artinti). Failas niekur neįkeliamas.' },
   { d:'2026-12-01 10:00', v:'v838', k:'new', t:'Team Tracker: kalendorius ir pamiršta diena', f:'Pradirbto laiko skiltyje – mėnesio kalendorius su kiekvienos dienos valandomis. Bakstelėjus praėjusią dieną galima pridėti pamirštą dieną: pasirinkti ar įrašyti renginį ir sudėti veiklas su laikais (sandėlis, vairavimas, montažas…); komentaras būtinas, vieta užfiksuojama. Kiekvienas pakeitimas – kas, kada, ką, kodėl ir iš kur – išsaugomas ir rodomas „Pakeitimų istorijoje“ (mato ir vadovai); renginys matyti pamainose ir Excel.' },
   { d:'2026-11-30 23:00', v:'v837', k:'new', t:'LED planuotojas: žingsniai, galia, kortos, PDF montuotojams, debesis, telefonas', f:'Įrankiai → LED skaičiuoklė → Projektas: darbas 6 žingsniais (Ekranas, Jungimas, Valdiklis, Kortos ir kabeliai, Galia, PDF ir dalijimasis); keli ekranai viename projekte; prievadui – ne daugiau 650 000 px (60 Hz, 8 bit), daugiau neleidžiama prijungti ir ranka; priėmimo kortos, kabeliai iki ekrano ir jungtys pagal ilgį; maitinimo grandinės pagal automatą ir fazes su siūlomu įvadu; PDF montuotojams pasirinktais lapais (iš priekio, iš galo, maitinimas, kabeliai, medžiagos) ir PNG; projektai debesyje visai komandai ir peržiūros nuoroda be prisijungimo; pritaikyta telefonui (du pirštai – artinti, vienas – stumti). MCTRL4K duomenys sutikrinti su novastar.tech: 8,3 mln. px, 10/12 bit – 320 000 px prievadui.' },
