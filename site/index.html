@@ -2,7 +2,7 @@
 <html lang="lt">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-I8QKTXObcBIaskpIf8zmEe/4kzZOKjPyYbtmYSGj0vE=' 'sha256-EWo4xi0kFZK8mN8dHOunU1kWyx/eLOl3SLHPZoP2B1I=' 'sha256-ft7aXfKw9X/cLsrIhdjLexQS+QM8CUd5ST6H4f9qxPU=' 'sha256-146IJ2YFnli0sfqTrrVnh7sGvzREEd2xVPK0YmqhWJo=' 'sha256-EXWfBoTUsRSR4SVoYsW41o/L8GRefsf+sA6ZDxv2lBw=' 'sha256-H/FBBUaJN/dasWDKFn/SGPmy8ykYSeUYKaZfZnAbWgY=' 'sha256-rxFEfFc0A9FWAjsf153/OPwo6XvMlWmnItM1i6NQF5E=' 'sha256-rqMa/sFFVPw79YAOHVFqDwz9jyH9uEkjTfwb71tE8y4=' 'sha256-uhreRvNYTAIbjBaKW8VCwnIdhF2RzdJpjJZSDWh4TSM=' 'sha256-gJgdMdFll5uejkG81JqlQfggHNvSi/OEkX2ehPgXt6A=' 'sha256-fxFYfxPTIVp2xsE7rqj7CNBcj9enSGaipx4YzXXT4y0=' https://cdn.jsdelivr.net https://c.dailywebrtc.net; worker-src 'self' blob: https://cdn.jsdelivr.net https://c.dailywebrtc.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com https://yakmikxkcudwloxruhvx.supabase.co; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' blob: https: wss://yakmikxkcudwloxruhvx.supabase.co wss://*.daily.co wss://*.dailywebrtc.net wss://*.dailywebrtc.com; frame-src 'self' blob: data: https:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-I8QKTXObcBIaskpIf8zmEe/4kzZOKjPyYbtmYSGj0vE=' 'sha256-EWo4xi0kFZK8mN8dHOunU1kWyx/eLOl3SLHPZoP2B1I=' 'sha256-ft7aXfKw9X/cLsrIhdjLexQS+QM8CUd5ST6H4f9qxPU=' 'sha256-146IJ2YFnli0sfqTrrVnh7sGvzREEd2xVPK0YmqhWJo=' 'sha256-EXWfBoTUsRSR4SVoYsW41o/L8GRefsf+sA6ZDxv2lBw=' 'sha256-54rjTPBXQb8wkftsnxeomDKFuweU1pAUIA9+GwuMyfA=' 'sha256-rxFEfFc0A9FWAjsf153/OPwo6XvMlWmnItM1i6NQF5E=' 'sha256-rqMa/sFFVPw79YAOHVFqDwz9jyH9uEkjTfwb71tE8y4=' 'sha256-uhreRvNYTAIbjBaKW8VCwnIdhF2RzdJpjJZSDWh4TSM=' 'sha256-gJgdMdFll5uejkG81JqlQfggHNvSi/OEkX2ehPgXt6A=' 'sha256-fxFYfxPTIVp2xsE7rqj7CNBcj9enSGaipx4YzXXT4y0=' https://cdn.jsdelivr.net https://c.dailywebrtc.net; worker-src 'self' blob: https://cdn.jsdelivr.net https://c.dailywebrtc.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com https://yakmikxkcudwloxruhvx.supabase.co; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' blob: https: wss://yakmikxkcudwloxruhvx.supabase.co wss://*.daily.co wss://*.dailywebrtc.net wss://*.dailywebrtc.com; frame-src 'self' blob: data: https:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <script>
 // saskaitos.eventsolutions.lt: the freelancers' invoice page (no app account)
 if(/^saskaitos\./.test(location.hostname)) location.replace((location.protocol==='https:' ? '/saskaitos' : '/saskaitos.html')+location.search);
@@ -9241,7 +9241,7 @@ function invWhere(itemId){
   document.getElementById('modalRoot').classList.add('iwh-modal');
   const $ = id=>document.getElementById(id), q = $('iwhQ'), sug = $('iwhSug');
   const showItem = ()=>{ const it = INVW.id && getItem(INVW.id);
-    $('iwhItem').innerHTML = it ? `<b>${esc(it.name)}</b>${it.code ? ` <span class="muted">· ${esc(it.code)}</span>` : ''} <span class="muted">· sandėlyje ${stockOf(it)}</span>` : '<span class="muted">Daiktas nepasirinktas.</span>'; };
+    $('iwhItem').innerHTML = it ? `<b>${esc(it.name)}</b>${it.code ? ` <span class="muted">· ${esc(it.code)}</span>` : ''} <span class="muted">· sandėlyje ${it.qty}${stockOf(it)!==(+it.qty||0) ? ' (galima '+stockOf(it)+')' : ''}</span>` : '<span class="muted">Daiktas nepasirinktas.</span>'; };
   const draw = async ()=>{ const box = $('iwhRes'); if(!box) return; showItem();
     if(!INVW.id){ box.innerHTML = ''; return; }
     if(GRM.on && INVW.from){ box.innerHTML = '<div class="muted">Kraunama (ir iš Rentman)…</div>'; try{ await gearRmLoad(INVW.from, INVW.to || INVW.from); }catch(e){} if(!$('iwhRes')) return; }
@@ -9665,7 +9665,7 @@ function renderInvRows(){
       <td><input type="number" step="0.5" min="0" value="${it.H||''}" data-f="H" style="width:64px;${missing?'border-color:var(--amber)':''}"></td>
       <td><input type="number" step="0.1" min="0" value="${it.weight||''}" data-f="weight" style="width:70px;"></td>
       <td><input type="number" step="1" min="0" value="${it.power||''}" data-f="power" placeholder="—" style="width:76px;" title="Galingumas, W (1 vnt.)"></td>
-      <td style="color:var(--text-dim)" class="inv-qtyc"><span class="inv-qtyv">${it.qty}</span>${canEdit('inventory') ? `<button type="button" class="icon-btn inv-qed" data-qed="${esc(String(it.id))}" data-ro-ok title="Keisti vienetų skaičių (su komentaru)">${slIcon('pencil')}</button>` : ''}${grOut(it.id) ? ` <span class="inv-stk bad" title="Sugadinta / dingo (Įranga) – naudoti galima ${stockOf(it)}">${slIcon('alert')} −${grOut(it.id)}</span>` : ''}${(()=>{ const c = typeof stkInvFor==='function' ? stkInvFor(it.id, it.qty) : null; return c ? (c.ok ? ` <span class="inv-stk ok" title="${esc(stkInvText(c))}">✓</span>` : ` <span class="inv-stk bad" title="${esc(stkInvText(c))}">⚠ ${esc(stkFmt(c.inv))}</span>`) : ''; })()}${(()=>{ const L = typeof stkQLast==='function' ? stkQLast() : null; return L ? stkQLastHtml(L.byItem[String(it.id)], it.qty) : ''; })()}</td>
+      <td style="color:var(--text-dim)" class="inv-qtyc"><span class="inv-qtyv">${it.qty}</span>${canEdit('inventory') ? `<button type="button" class="icon-btn inv-qed" data-qed="${esc(String(it.id))}" data-ro-ok title="Keisti vienetų skaičių (su komentaru)">${slIcon('pencil')}</button>` : ''}${grOut(it.id) ? ` <span class="inv-stk bad" title="Iš ${it.qty} vnt. ${grOut(it.id)} sugadinti / dingę (Įranga → Pažeista) – projektams ir išdavimams galima ${stockOf(it)}">${slIcon('alert')} ${grOut(it.id)} sugad. · galima ${stockOf(it)}</span>` : ''}${(()=>{ const c = typeof stkInvFor==='function' ? stkInvFor(it.id, it.qty) : null; return c ? (c.ok ? ` <span class="inv-stk ok" title="${esc(stkInvText(c))}">✓</span>` : ` <span class="inv-stk bad" title="${esc(stkInvText(c))}">⚠ ${esc(stkFmt(c.inv))}</span>`) : ''; })()}${(()=>{ const L = typeof stkQLast==='function' ? stkQLast() : null; return L ? stkQLastHtml(L.byItem[String(it.id)], it.qty) : ''; })()}</td>
       ${ipCan() ? `<td class="ip-td"><input type="text" inputmode="decimal" class="ip-in" data-price="${esc(String(it.id))}" value="${IP.map[String(it.id)]!=null ? offerPlain(IP.map[String(it.id)]) : ''}" placeholder="—" data-ro-ok></td>` : ''}
       <td><input type="checkbox" data-f="orientationLocked" ${it.orientationLocked?'checked':''} title="Negalima vartyti — laikyti šia puse aukštyn"></td>
       <td><button type="button" class="btn small sf-btn ${stackFacesSummary(it).cls}" data-sf="${esc(String(it.id))}" data-ro-ok title="Atidaryti 3D: pažymėti, ant kurių plokštumų galima krauti">${slIcon('package')}<span>${esc(stackFacesSummary(it).t)}</span></button></td>
@@ -26830,7 +26830,7 @@ function tkNotify(id, event){ try{ notifyCall({ kind:'task', task_id:id, event }
    only admins see them and answer: fixed / accepted / rejected. The author
    gets a notification and a note in the app when it is answered.
    ============================================================ */
-const APP_VER = 'v851';
+const APP_VER = 'v852';
 const FB = { ok:null, list:[], ch:null, errs:[], filter:'new', kind:'', open:null };
 const FB_ST = {
   new:{ t:'Naujas', c:'var(--warn)' }, progress:{ t:'Taisoma', c:'#4E9BC9' },
@@ -47461,7 +47461,7 @@ function grRenderBody(){
         <div class="gr-h"><b>${esc(g.item_name||'Daiktas')}${(+g.qty||1)>1 ? ` × ${g.qty}` : ''}</b>
           <span class="gr-st ${st.cls}">${slIcon(st.icon)} ${esc(st.short)}</span>
           ${done ? `<span class="gr-st ok">${slIcon('checkbadge')} ${esc(GR_STATUS[g.status]||g.status)}</span>` : ''}
-          ${it && !done && (g.kind==='lost' || g.state==='broken') ? `<span class="gr-stock" title="Sandėlyje galima naudoti">sandėlyje ${fmt(stockOf(it),0)} / ${fmt(+it.qty||0,0)}</span>` : ''}</div>
+          ${it && !done && (g.kind==='lost' || g.state==='broken') ? `<span class="gr-stock" title="Sandėlyje (inventorizacija) / iš jų galima naudoti">sandėlyje ${fmt(+it.qty||0,0)} · galima ${fmt(stockOf(it),0)}</span>` : ''}</div>
         ${g.description ? `<div class="gr-desc">${esc(g.description)}</div>` : ''}
         ${g.kind==='lost' ? `<div class="gr-meta">${g.noticed_at ? `<span>${slIcon('calendar')} Pastebėta ${esc(grWhen(g.noticed_at))}</span>` : ''}${g.place ? `<span>${slIcon('pin')} ${esc(g.place)}</span>` : ''}${g.event_name ? `<span>${slIcon('party')} ${esc(g.event_name)}</span>` : ''}</div>` : (g.event_name ? `<div class="gr-meta"><span>${slIcon('party')} ${esc(g.event_name)}</span></div>` : '')}
         ${who}
@@ -47527,7 +47527,7 @@ async function grDetail(g, photo){
       ${row(g.kind==='lost' ? 'Kas žinoma' : 'Kas nutiko', g.description ? `<span class="grd-pre">${esc(g.description)}</span>` : '')}
       ${row('Grupė', it ? esc(GROUP_LABEL[it.group]||'') + (it.code ? ` <span class="muted">· ${esc(it.code)}</span>` : '') : '<span class="muted">nerastas sandėlyje</span>')}
       ${row('Kiekis', esc(String(+g.qty||1))+' vnt.')}
-      ${row('Sandėlyje', it ? `${out ? `galima naudoti <b>${fmt(stockOf(it),0)}</b> iš ${fmt(+it.qty||0,0)}` : `${fmt(stockOf(it),0)} iš ${fmt(+it.qty||0,0)}`}` : '')}
+      ${row('Sandėlyje', it ? `<b>${fmt(+it.qty||0,0)}</b> vnt.${grOut(it.id) ? ` · galima naudoti ${fmt(stockOf(it),0)} (${fmt(grOut(it.id),0)} sugadinti / dingę)` : ''}` : '')}
       ${row('Pastebėta', g.noticed_at ? esc(grWhen(g.noticed_at)) : '')}
       ${row('Kur galimai', g.place ? esc(g.place) : '')}
       ${row('Renginys', g.event_name ? esc(g.event_name) : '')}
@@ -47949,7 +47949,7 @@ function gsSearch(q){
     (EV.events||[]).forEach(ev=>(ev.crew||[]).forEach(g=>(g.entries||[]).forEach(e=>{ const nm = String(e.person||'').trim(), n = normalizeText(nm); if(!n || known.has(n) || seen.has(n)) return; seen.add(n);
       ppl.push({ t:nm, d:'iš renginių lentelių', icon:slIcon('users'), s:match(nm), go:()=>dzPerson(nm) }); }))); }
   add('Žmonės', ppl, 6);
-  if(canView('inventory')) add('Įranga', allItems().filter(it=>it.name).map(it=>({ t:it.name, d:(GROUP_LABEL[it.group]||'')+' · '+fmt(stockOf(it),0)+(stockOf(it)!==(+it.qty||0) ? ' / '+fmt(+it.qty||0,0) : '')+' vnt.', icon:slIcon('package'), s:match(it.name, it.code, it.folder, GROUP_LABEL[it.group]), go:()=>dzItem(it.id) })), 6);
+  if(canView('inventory')) add('Įranga', allItems().filter(it=>it.name).map(it=>({ t:it.name, d:(GROUP_LABEL[it.group]||'')+' · '+fmt(+it.qty||0,0)+' vnt.'+(stockOf(it)!==(+it.qty||0) ? ' ('+fmt(grOut(it.id),0)+' sugad., galima '+fmt(stockOf(it),0)+')' : ''), icon:slIcon('package'), s:match(it.name, it.code, it.folder, GROUP_LABEL[it.group]), go:()=>dzItem(it.id) })), 6);
   { const w = gdWords(q); add('Gidas', gdList().map(a=>({ t:a.t, d:'Gidas · '+a.g, icon:slIcon('guide'), s:gdScore(a, w) >= 6 ? 1 : 0, go:()=>gdOpen(a.id) })), 3); }
   if(typeof NP!=='undefined' && NP.loaded && canView('newproj')) add('Projektai', NP.list.filter(p=>!p.is_template && p.name).map(p=>({ t:p.name, d:p.data && p.data.client ? String(p.data.client) : '', icon:slIcon('folder'), s:match(p.name, p.data && p.data.client), go:()=>{ setTab('newproj'); npOpen(p.id); } })), 5);
   return out;
@@ -57639,6 +57639,7 @@ const BTN_ICONS = {"↓": "<path d=\"M12 3v12\"/><path d=\"m7 10 5 5 5-5\"/><pat
 })();
 /* ---------- Atnaujinimai: kas pakeista ir pridėta (nuo 2026-09-22), naujausi viršuje ---------- */
 const CHANGELOG = [
+  { d:'2026-12-03 20:30', v:'v852', k:'fix', t:'Įranga: visur pirmas – inventorizacijos kiekis', f:'Įrangos kiekis visur rodomas toks, koks Inventorizacijoje (pvz. 41); sugadinti / dingę vienetai (Įranga → Pažeista) rodomi atskirai: „3 sugad. · galima 38“ – paieškoje, „Kur suplanuota“, gedimų sąraše ir daikto kortelėje taip pat.' },
   { d:'2026-12-03 19:40', v:'v851', k:'fix', t:'Telefonas: laukelis, į kurį rašai, visada matomas', f:'Telefone paspaudus laukelį (lentelėje, lange ar puslapyje) jis visada pakeliamas virš klaviatūros ir lieka po puslapio antrašte – nebesislepia po klaviatūra.' },
   { d:'2026-12-03 19:00', v:'v850', k:'fix', t:'iPhone: niekas nebesislepia; išdavimuose – nuomininkų atmintis', f:'Visoje programoje langų ir skilčių aukštis skaičiuojamas pagal tikrai matomą ekrano dalį (iPhone Safari juostos, įkirpimas / Dynamic Island, apatinė juosta) – viršus ir apačia nebesislepia; per aukštas langas prasideda nuo viršaus ir slenka. Išdavimuose įvesti nuomininkai įsimenami: kitą kartą pasirenkami iš sąrašo, kodas, kontaktai ir adresas užpildomi patys.' },
   { d:'2026-12-03 17:50', v:'v849', k:'fix', t:'Projekto PDF: lygūs stulpeliai, laikotarpis – pasirinktinai', f:'Projekto PDF įrangos lentelėse stulpeliai vienodo pločio – kiekiai visose grupėse vienoje linijoje. Laikotarpis (datos prie projekto, subprojektų ir grupių) ir daiktų kodai nerodomi – įjungiami varnelėmis „Laikotarpis“ ir „Daiktų kodai“ PDF lange.' },
