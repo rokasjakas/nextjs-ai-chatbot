@@ -2,7 +2,7 @@
 <html lang="lt">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-I8QKTXObcBIaskpIf8zmEe/4kzZOKjPyYbtmYSGj0vE=' 'sha256-EWo4xi0kFZK8mN8dHOunU1kWyx/eLOl3SLHPZoP2B1I=' 'sha256-ft7aXfKw9X/cLsrIhdjLexQS+QM8CUd5ST6H4f9qxPU=' 'sha256-146IJ2YFnli0sfqTrrVnh7sGvzREEd2xVPK0YmqhWJo=' 'sha256-EXWfBoTUsRSR4SVoYsW41o/L8GRefsf+sA6ZDxv2lBw=' 'sha256-gHY20UDwgoB2L+l9AtLMliZDgZjeHevcz45ILGAwfho=' 'sha256-rxFEfFc0A9FWAjsf153/OPwo6XvMlWmnItM1i6NQF5E=' 'sha256-LthL4LE/hYceL8O3CrTaqdf+AkhMJEC2PSY9nVYTPZE=' 'sha256-uhreRvNYTAIbjBaKW8VCwnIdhF2RzdJpjJZSDWh4TSM=' 'sha256-gJgdMdFll5uejkG81JqlQfggHNvSi/OEkX2ehPgXt6A=' 'sha256-fxFYfxPTIVp2xsE7rqj7CNBcj9enSGaipx4YzXXT4y0=' https://cdn.jsdelivr.net https://c.dailywebrtc.net; worker-src 'self' blob: https://cdn.jsdelivr.net https://c.dailywebrtc.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com https://yakmikxkcudwloxruhvx.supabase.co; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' blob: https: wss://yakmikxkcudwloxruhvx.supabase.co wss://*.daily.co wss://*.dailywebrtc.net wss://*.dailywebrtc.com; frame-src 'self' blob: data: https:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-I8QKTXObcBIaskpIf8zmEe/4kzZOKjPyYbtmYSGj0vE=' 'sha256-EWo4xi0kFZK8mN8dHOunU1kWyx/eLOl3SLHPZoP2B1I=' 'sha256-ft7aXfKw9X/cLsrIhdjLexQS+QM8CUd5ST6H4f9qxPU=' 'sha256-146IJ2YFnli0sfqTrrVnh7sGvzREEd2xVPK0YmqhWJo=' 'sha256-EXWfBoTUsRSR4SVoYsW41o/L8GRefsf+sA6ZDxv2lBw=' 'sha256-H+nYgFKM+MS3IA0fgoPIZcT9AN0dEsnbkYDWDtQQcoI=' 'sha256-rxFEfFc0A9FWAjsf153/OPwo6XvMlWmnItM1i6NQF5E=' 'sha256-LthL4LE/hYceL8O3CrTaqdf+AkhMJEC2PSY9nVYTPZE=' 'sha256-uhreRvNYTAIbjBaKW8VCwnIdhF2RzdJpjJZSDWh4TSM=' 'sha256-gJgdMdFll5uejkG81JqlQfggHNvSi/OEkX2ehPgXt6A=' 'sha256-fxFYfxPTIVp2xsE7rqj7CNBcj9enSGaipx4YzXXT4y0=' https://cdn.jsdelivr.net https://c.dailywebrtc.net; worker-src 'self' blob: https://cdn.jsdelivr.net https://c.dailywebrtc.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com https://yakmikxkcudwloxruhvx.supabase.co; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' blob: https: wss://yakmikxkcudwloxruhvx.supabase.co wss://*.daily.co wss://*.dailywebrtc.net wss://*.dailywebrtc.com; frame-src 'self' blob: data: https:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <script>
 // saskaitos.eventsolutions.lt: the freelancers' invoice page (no app account)
 if(/^saskaitos\./.test(location.hostname)) location.replace((location.protocol==='https:' ? '/saskaitos' : '/saskaitos.html')+location.search);
@@ -8471,6 +8471,20 @@ function saveState(){
 /* ---- laukelis su pasiūlymais (input + datalist): savas sąrašas vietoj naršyklės ----
    The browser's own datalist popup in a modal opened upward, did not scroll and did not close on a click elsewhere.
    Every input[list] is turned into data-dl (the datalist stays the source, so code filling it keeps working). */
+/* rule: a list of suggestions for a typed field ALWAYS opens UNDER the field, never over it. When the keyboard / the bottom edge
+   leaves too little room under it, the boxes around the field (then the page) scroll it up so the list fits below. Returns the room. */
+function sugBelow(inp, need){
+  const vv = window.visualViewport, bot = () => (vv ? vv.offsetTop + vv.height : window.innerHeight) - 8;
+  let room = bot() - inp.getBoundingClientRect().bottom;
+  if(room >= need) return room;
+  const r = inp.getBoundingClientRect(), top = (vv ? vv.offsetTop : 0) + 8;
+  let d = Math.min(need - room, Math.max(0, r.top - top - 50));   // the field itself stays seen (+ a header line above it)
+  for(let a = inp.parentElement; a && a!==document.body && a!==document.documentElement && d >= 1; a = a.parentElement){
+    const cs = getComputedStyle(a); if(!/(auto|scroll|overlay)/.test(cs.overflowY) || a.scrollHeight <= a.clientHeight + 1) continue;
+    const b = a.scrollTop; a.scrollTop = b + d; d -= a.scrollTop - b; }
+  if(d >= 1){ const b = window.scrollY; window.scrollBy(0, d); d -= window.scrollY - b; }
+  return bot() - inp.getBoundingClientRect().bottom;
+}
 const DL = { box:null, inp:null, i:-1, items:[] };
 const dlNorm = s=>String(s==null ? '' : s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
 function dlTake(root){ (root.matches && root.matches('input[list]') ? [root] : []).concat(root.querySelectorAll ? [...root.querySelectorAll('input[list]')] : []).forEach(inp=>{
@@ -8479,9 +8493,8 @@ function dlHide(){ if(DL.box) DL.box.remove(); DL.box = null; DL.inp = null; DL.
 function dlPlace(){
   const b = DL.box, inp = DL.inp; if(!b || !inp) return;
   if(!inp.isConnected){ dlHide(); return; }
-  const r = inp.getBoundingClientRect(), vh = window.innerHeight, below = vh - r.bottom - 8, above = r.top - 8;
-  const up = below < 180 && above > below, h = Math.max(120, Math.min(320, up ? above : below));
-  Object.assign(b.style, { left:Math.max(8, Math.min(r.left, window.innerWidth - Math.max(r.width, 180) - 8))+'px', width:Math.max(r.width, 180)+'px', maxHeight:h+'px', top:up ? '' : (r.bottom + 4)+'px', bottom:up ? (vh - r.top + 4)+'px' : '' });
+  const below = sugBelow(inp, Math.min(180, b.scrollHeight + 8)), r = inp.getBoundingClientRect(), h = Math.max(96, Math.min(320, below - 4));   // always under the field
+  Object.assign(b.style, { left:Math.max(8, Math.min(r.left, window.innerWidth - Math.max(r.width, 180) - 8))+'px', width:Math.max(r.width, 180)+'px', maxHeight:h+'px', top:(r.bottom + 4)+'px', bottom:'' });
 }
 function dlShow(inp){
   const d = document.getElementById(inp.dataset.dl); if(!d){ dlHide(); return; }
@@ -26858,7 +26871,7 @@ function tkNotify(id, event){ try{ notifyCall({ kind:'task', task_id:id, event }
    only admins see them and answer: fixed / accepted / rejected. The author
    gets a notification and a note in the app when it is answered.
    ============================================================ */
-const APP_VER = 'v858';
+const APP_VER = 'v859';
 const FB = { ok:null, list:[], ch:null, errs:[], filter:'new', kind:'', open:null };
 const FB_ST = {
   new:{ t:'Naujas', c:'var(--warn)' }, progress:{ t:'Taisoma', c:'#4E9BC9' },
@@ -36502,15 +36515,12 @@ function comboOpen(input, all){
 function comboPlace(){
   if(!comboEl || !comboInput || comboEl.style.display!=='block') return;
   if(!document.body.contains(comboInput)){ comboClose(); return; }
-  const r = comboInput.getBoundingClientRect();
-  const vv = window.visualViewport;
-  const vh = vv ? vv.height + vv.offsetTop : window.innerHeight;
+  // always under the field (the field is scrolled up when the keyboard leaves no room) – never over it
+  const below = sugBelow(comboInput, Math.min(170, comboEl.scrollHeight + 6)), r = comboInput.getBoundingClientRect();
   const w = Math.max(r.width, 190);
   comboEl.style.width = w+'px';
   comboEl.style.left = Math.max(4, Math.min(r.left, window.innerWidth - w - 4))+'px';
-  const below = vh - r.bottom - 6, above = r.top - 6;
-  if(below >= 160 || below >= above){ comboEl.style.top = (r.bottom+2)+'px'; comboEl.style.bottom = ''; comboEl.style.maxHeight = Math.max(120, Math.min(260, below))+'px'; }
-  else { comboEl.style.maxHeight = Math.min(260, above)+'px'; comboEl.style.top = (r.top - 2 - Math.min(comboEl.scrollHeight, Math.min(260, above)))+'px'; }
+  comboEl.style.top = (r.bottom+2)+'px'; comboEl.style.bottom = ''; comboEl.style.maxHeight = Math.max(96, Math.min(260, below - 2))+'px';
 }
 function comboClose(){ if(comboEl) comboEl.style.display = 'none'; comboIdx = -1; }
 function comboPick(v){
@@ -57778,6 +57788,7 @@ const BTN_ICONS = {"↓": "<path d=\"M12 3v12\"/><path d=\"m7 10 5 5 5-5\"/><pat
 })();
 /* ---------- Atnaujinimai: kas pakeista ir pridėta (nuo 2026-09-22), naujausi viršuje ---------- */
 const CHANGELOG = [
+  { d:'2026-12-04 01:10', v:'v859', k:'fix', t:'Pasiūlymų sąrašas – visada po laukeliu', f:'Rašant į laukelį su pasiūlymais (nuomininkas, įmonė, žmonės ir kt.) sąrašas visada atsiveria PO laukeliu, ne virš jo. Kai telefone klaviatūra palieka per mažai vietos, laukelis pats pakyla aukščiau, kad sąrašas tilptų apačioje.' },
   { d:'2026-12-04 00:30', v:'v858', k:'new', t:'Bendri kontaktai', f:'Naujas puslapis „Bendri kontaktai“ (kaip Ofisas, Sandėlis): pavadinimas, kategorija, vardas, telefonas, el. paštas, adresas, svetainė, komentaras. Numerį paspaudus – skambinama, mygtuku – nukopijuojama. Mato ir pildo Tech ir aukštesni lygiai.' },
   { d:'2026-12-03 23:59', v:'v857', k:'new', t:'Bolt: sumos su PVM ir be PVM', f:'Bolt suvestinėje, tikrinime, „Mano Bolt kelionės“, archyve, spausdinimo lape, mėnesio PDF, laiške ir Excel rodomos dvi sumos: mėlyna – su PVM (kaip Bolt sąskaitoje, „Total cost of ride“), violetinė – be PVM (21 %).' },
   { d:'2026-12-03 23:40', v:'v856', k:'new', t:'Transportas ir sandėlio kodai – į Slack', f:'Automobilių problemos, QR pranešimai, įvykiai ir kuro pylimai siunčiami į Slack #transportas (su nuotraukų / video nuorodomis), sandėlio spynos kodai – į #kuro-sandėlio-kodai-info.' },

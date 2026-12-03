@@ -71,3 +71,6 @@
   (chat-files, linked from Slack); key codes live in Raktai → Kodų istorija. The notes the app still writes to the hidden chat channels #automobiliai / #sandėlio-raktas are mirrored to Slack #transportas / #kuro-sandėlio-kodai-info (trigger `messages_slack_mirror`, `supabase/sql/slack_mirror.sql` → slack-sync `mirror`, table `slack_mirror`). Don't bring the chat back unasked.
 - Bendri kontaktai (tab `contacts`, own home group like Ofisas / Sandėlis; `renderContactsTab`, `SC`, `scEdit`): table `shared_contacts`
   (`supabase/sql/shared_contacts.sql`, `contacts_viewer()` = admin / pm / office / tech – above Freelance); delete = own or Admin / PM / Office.
+- **Suggestion lists of typed fields ALWAYS open UNDER the field, never above it** (the user's rule): `data-combo` (`comboPlace`) and
+  `input[list]` → `data-dl` (`dlPlace`) both go through `sugBelow(inp, need)`, which scrolls the field up when the keyboard leaves no room.
+  Any new autocomplete must do the same.
