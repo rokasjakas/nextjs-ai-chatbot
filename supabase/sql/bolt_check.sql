@@ -1,7 +1,4 @@
--- read-only: asks slack-sync (temporary action bolt_cols) for the Bolt files' column names; the answer is read by bolt_check2.sql
-select net.http_post(
-  url     := 'https://yakmikxkcudwloxruhvx.supabase.co/functions/v1/slack-sync',
-  headers := jsonb_build_object('Content-Type', 'application/json', 'x-cron-secret',
-             (select substring(command from 'x-cron-secret''\s*,\s*''([^'']+)''') from cron.job where command like '%x-cron-secret%' order by jobid limit 1)),
-  body    := '{"action":"bolt_cols"}'::jsonb,
-  timeout_milliseconds := 60000) as req_id;
+-- read-only: is the October Bolt file in the storage (bucket bolt-files)?
+select r.month, length(r.file_path) as path_len, (select count(*) from storage.objects o where o.bucket_id = 'bolt-files' and o.name = r.file_path) as yra,
+       (select count(*) from storage.objects o where o.bucket_id = 'bolt-files') as bucket_viso
+from public.bolt_reports r order by r.month;

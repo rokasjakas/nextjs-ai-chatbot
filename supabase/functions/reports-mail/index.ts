@@ -87,6 +87,8 @@ function dueDay(s: Setting, m: string): string {
 
 /* ---------- money, text ---------- */
 const eur = (n: number) => (Math.round(n * 100) / 100).toLocaleString("lt-LT", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).replace(/ /g, " ") + " €";
+// Bolt „Total cost of ride“ is WITH VAT (ride price with VAT + service fee with VAT); without VAT = / 1.21
+const VAT = 1.21, net = (n: number) => Math.round(n / VAT * 100) / 100;
 const day = (s: string | null) => s ? s.slice(0, 10).split("-").reverse().slice(0, 2).join(".") : "";
 const hm = (iso: string | null) => { if (!iso) return ""; const t = new Intl.DateTimeFormat("lt-LT", { timeZone: "Europe/Vilnius", hour: "2-digit", minute: "2-digit" }).format(new Date(iso)); return t === "00:00" ? "" : t; };
 // only the letters the PDF font has (Latin, Lithuanian, punctuation, €); anything else – away
@@ -96,9 +98,10 @@ const escHtml = (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").replace(/
 
 /* ---------- the PDF: pages, text that wraps, tables that go on to the next page ---------- */
 const INK = rgb(0.07, 0.07, 0.07), DIM = rgb(0.42, 0.42, 0.45), LINE = rgb(0.86, 0.86, 0.88), HEAD = rgb(0.95, 0.95, 0.96);
+const VIN = rgb(0.12, 0.42, 0.75), VEX = rgb(0.47, 0.3, 0.82);   // su PVM – blue, be PVM – purple
 const PINK = rgb(0.85, 0.2, 0.36), PERS_BG = rgb(1, 0.94, 0.95), WORK = rgb(0.18, 0.55, 0.47), RED = rgb(0.7, 0.05, 0.15);
 type Col = { t: string; w: number; right?: boolean };
-type Cell = string | { t: string; bold?: boolean; color?: RGB };
+type Cell = string | { t: string; bold?: boolean; color?: RGB; t2?: string; color2?: RGB };   // t2 – a second line in its own colour
 class Pdf {
   doc!: PDFDocument; f!: PDFFont; b!: PDFFont; page!: PDFPage; y = 0; n = 0;
   W = 595.28; H = 841.89; M = 36; foot = "";
@@ -138,15 +141,17 @@ class Pdf {
     this.y -= o.gap ?? 0;
   }
   // the short numbers on the first page, in boxes
-  kpis(items: { k: string; v: string; red?: boolean }[]) {
-    const gap = 8, w = (this.W - 2 * this.M - gap * (items.length - 1)) / items.length, h = 46;
+  kpis(items: { k: string; v: string; red?: boolean; c?: RGB; v2?: string; c2?: RGB }[]) {
+    const two = items.some((it) => it.v2), gap = 8, w = (this.W - 2 * this.M - gap * (items.length - 1)) / items.length, h = two ? 60 : 46;
     this.need(h + 8);
     items.forEach((it, i) => {
       const x = this.M + i * (w + gap);
       this.page.drawRectangle({ x, y: this.y - h, width: w, height: h, color: it.red ? PERS_BG : HEAD, borderColor: LINE, borderWidth: 0.6 });
       this.page.drawText(clean(it.k), { x: x + 8, y: this.y - 15, size: 8.5, font: this.f, color: DIM });
       const v = clean(it.v); let size = 14; while (size > 8 && this.b.widthOfTextAtSize(v, size) > w - 16) size -= 0.5;
-      this.page.drawText(v, { x: x + 8, y: this.y - 36, size, font: this.b, color: it.red ? RED : INK });
+      this.page.drawText(v, { x: x + 8, y: this.y - (two ? 33 : 36), size, font: this.b, color: it.red ? RED : it.c ?? INK });
+      if (it.v2) { const v2 = clean(it.v2); let s2 = 10; while (s2 > 7 && this.b.widthOfTextAtSize(v2, s2) > w - 16) s2 -= 0.5;
+        this.page.drawText(v2, { x: x + 8, y: this.y - 50, size: s2, font: this.b, color: it.c2 ?? DIM }); }
     });
     this.y -= h + 12;
   }
@@ -164,7 +169,9 @@ class Pdf {
     this.need(3 * (size + 2 * pad)); head();
     rows.forEach((r, ri) => {
       const bold = o.boldRow?.(ri) ?? false;
-      const lines = r.map((c, i) => { const cc = typeof c === "string" ? { t: c } : c; return this.wrap(cc.t, ws[i] - 2 * pad, size, cc.bold || bold ? this.b : this.f); });
+      const lines = r.map((c, i) => { const cc = typeof c === "string" ? { t: c } : c, font = cc.bold || bold ? this.b : this.f;
+        return this.wrap(cc.t, ws[i] - 2 * pad, size, font).map((l) => ({ l, color: cc.color ?? INK }))
+          .concat(cc.t2 ? this.wrap(cc.t2, ws[i] - 2 * pad, size, font).map((l) => ({ l, color: cc.color2 ?? DIM })) : []); });
       const h = Math.max(...lines.map((l) => l.length)) * (size + 2) + 2 * pad;
       if (this.need(h)) head();
       const tint = o.tint?.(ri);
@@ -172,9 +179,9 @@ class Pdf {
       let x = this.M;
       r.forEach((c, i) => {
         const cc = typeof c === "string" ? { t: c } : c, font = cc.bold || bold ? this.b : this.f;
-        lines[i].forEach((l, li) => {
+        lines[i].forEach(({ l, color }, li) => {
           const tw = font.widthOfTextAtSize(l, size);
-          this.page.drawText(l, { x: cols[i].right ? x + ws[i] - pad - tw : x + pad, y: this.y - pad - size - li * (size + 2) + 1, size, font, color: cc.color ?? INK });
+          this.page.drawText(l, { x: cols[i].right ? x + ws[i] - pad - tw : x + pad, y: this.y - pad - size - li * (size + 2) + 1, size, font, color });
         });
         x += ws[i];
       });
@@ -207,23 +214,27 @@ async function boltData(m: string) {
   const tot = people.reduce((a, p) => ({ n: a.n + p.n, sum: a.sum + p.sum, wn: a.wn + p.wn, ws: a.ws + p.ws, pn: a.pn + p.pn, ps: a.ps + p.ps, ded: a.ded + (p.member ? p.ps : 0) }), { n: 0, sum: 0, wn: 0, ws: 0, pn: 0, ps: 0, ded: 0 });
   return { people, tot };
 }
+// a money cell: with VAT (blue) and under it without VAT (purple); pre – „3 · “ before both
+const vv = (n: number, pre = "", o: { bold?: boolean } = {}): Cell => ({ t: pre + eur(n), color: VIN, t2: eur(net(n)), color2: VEX, bold: o.bold });
 async function boltPdf(m: string, who: string) {
   const { people, tot } = await boltData(m);
   const P = await Pdf.make(`Bolt · ${monthName(m)} · sudaryta ${vilnius().date} ${who ? "· " + who : ""}`);
   P.text("Bolt kelionių ataskaita", 20, { font: P.b, gap: 2 });
   P.text(monthName(m), 12, { color: DIM, gap: 10 });
   if (!people.length) { P.text("Šio mėnesio Bolt kelionių dar nėra (ataskaita neįkelta).", 11); return { pdf: await P.bytes(), people, tot }; }
-  P.kpis([{ k: "Kelionių", v: String(tot.n) }, { k: "Iš viso kainavo", v: eur(tot.sum) }, { k: `Darbo (${tot.wn})`, v: eur(tot.ws) }, { k: `Asmeninės (${tot.pn})`, v: eur(tot.ps) }, { k: "Išskaičiuoti", v: eur(tot.ded), red: tot.ded > 0 }]);
+  P.text("Sumos: mėlyna – su PVM (kaip Bolt sąskaitoje), violetinė – be PVM (21 %).", 9.5, { color: DIM, gap: 6 });
+  const kv = (n: number) => ({ v: eur(n) + " su PVM", c: VIN, v2: eur(net(n)) + " be PVM", c2: VEX });
+  P.kpis([{ k: "Kelionių", v: String(tot.n) }, { k: "Iš viso kainavo", ...kv(tot.sum) }, { k: `Darbo (${tot.wn})`, ...kv(tot.ws) }, { k: `Asmeninės (${tot.pn})`, ...kv(tot.ps) }, { k: "Išskaičiuoti", ...kv(tot.ded), red: tot.ded > 0 }]);
   P.text("Kas kiek keliavo", 12, { font: P.b, gap: 2 });
   P.table([{ t: "Vardas", w: 30 }, { t: "Kelionių", w: 10, right: true }, { t: "Kainavo", w: 14, right: true }, { t: "Darbo", w: 16, right: true }, { t: "Asmeninės", w: 16, right: true }, { t: "Išskaičiuoti", w: 14, right: true }],
-    people.map((p) => [p.name + (p.member ? "" : " (ne narys)"), String(p.n), eur(p.sum), `${p.wn} · ${eur(p.ws)}`, `${p.pn} · ${eur(p.ps)}`,
-      p.member && p.ps > 0 ? { t: eur(p.ps), bold: true, color: RED } : p.ps > 0 ? { t: "—", color: DIM } : eur(0)])
-      .concat([[{ t: "Iš viso", bold: true }, { t: String(tot.n), bold: true }, { t: eur(tot.sum), bold: true }, { t: `${tot.wn} · ${eur(tot.ws)}`, bold: true }, { t: `${tot.pn} · ${eur(tot.ps)}`, bold: true }, { t: eur(tot.ded), bold: true, color: tot.ded ? RED : INK }]]),
+    people.map((p) => [p.name + (p.member ? "" : " (ne narys)"), String(p.n), vv(p.sum), vv(p.ws, `${p.wn} · `), vv(p.ps, `${p.pn} · `),
+      p.member && p.ps > 0 ? { t: eur(p.ps), bold: true, color: RED, t2: eur(net(p.ps)), color2: VEX } : p.ps > 0 ? { t: "—", color: DIM } : eur(0)] as Cell[])
+      .concat([[{ t: "Iš viso", bold: true }, { t: String(tot.n), bold: true }, vv(tot.sum, "", { bold: true }), vv(tot.ws, `${tot.wn} · `, { bold: true }), vv(tot.ps, `${tot.pn} · `, { bold: true }), { t: eur(tot.ded), bold: true, color: tot.ded ? RED : INK, t2: eur(net(tot.ded)), color2: VEX }]]),
     { tint: (i) => i === people.length ? HEAD : null });
   const ded = people.filter((p) => p.member && p.ps > 0);
   if (ded.length) {
     P.text("Išskaičiuoti iš atlyginimo (asmeninės kelionės)", 12, { font: P.b, gap: 2 });
-    ded.forEach((p) => P.text(`${p.name}: ${eur(p.ps)} (${p.pn} ${p.pn === 1 ? "kelionė" : p.pn % 10 >= 2 && p.pn % 10 <= 9 && (p.pn % 100 < 12 || p.pn % 100 > 19) ? "kelionės" : "kelionių"})`, 10.5, { x: P.M + 8 }));
+    ded.forEach((p) => P.text(`${p.name}: ${eur(p.ps)} su PVM / ${eur(net(p.ps))} be PVM (${p.pn} ${p.pn === 1 ? "kelionė" : p.pn % 10 >= 2 && p.pn % 10 <= 9 && (p.pn % 100 < 12 || p.pn % 100 > 19) ? "kelionės" : "kelionių"})`, 10.5, { x: P.M + 8 }));
     P.y -= 6;
   }
   P.text("Asmeninė kelionė – be įrašyto tikslo, „P“ ar „asmeninė“ (arba pažymėta tikrinant). Išskaičiuoti – programos nariams: jų asmeninės kelionės įmonės nepadengiamos. Ne nariams išskaičiavimas neskaičiuojamas.", 8.5, { color: DIM });
@@ -233,10 +244,10 @@ async function boltPdf(m: string, who: string) {
   P.text(`${monthName(m)} · asmeninės pažymėtos rausvai`, 9.5, { color: DIM, gap: 8 });
   for (const p of people) {
     P.need(60);
-    P.text(`${p.name}${p.member ? "" : " (ne narys)"} – ${p.n} kel. · ${eur(p.sum)} · darbo ${eur(p.ws)} · asmeninės ${eur(p.ps)}`, 10.5, { font: P.b, gap: 2 });
-    P.table([{ t: "Data", w: 11 }, { t: "Iš – Į", w: 40 }, { t: "Kelionės priežastis", w: 27 }, { t: "Tipas", w: 10 }, { t: "Kaina", w: 12, right: true }],
+    P.text(`${p.name}${p.member ? "" : " (ne narys)"} – ${p.n} kel. · ${eur(p.sum)} su PVM / ${eur(net(p.sum))} be PVM · darbo ${eur(p.ws)} · asmeninės ${eur(p.ps)} (su PVM)`, 10.5, { font: P.b, gap: 2 });
+    P.table([{ t: "Data", w: 11 }, { t: "Iš – Į", w: 40 }, { t: "Kelionės priežastis", w: 27 }, { t: "Tipas", w: 10 }, { t: "Kaina su / be PVM", w: 14, right: true }],
       p.list.map((t) => [`${day(t.trip_on)} ${hm(t.trip_at)}`.trim(), `${clean(t.from_addr) || "—"} – ${clean(t.to_addr) || "—"}`, (clean(t.note) || "—") + (t.kind_manual ? " (pakeista ranka)" : ""),
-        t.kind === "work" ? { t: "Darbo", color: WORK } : { t: "Asmeninė", bold: true, color: PINK }, t.amount != null ? eur(+t.amount) : ""]),
+        t.kind === "work" ? { t: "Darbo", color: WORK } : { t: "Asmeninė", bold: true, color: PINK }, t.amount != null ? vv(+t.amount) : ""] as Cell[]),
       { size: 8.5, tint: (i) => p.list[i].kind === "work" ? null : PERS_BG });
   }
   return { pdf: await P.bytes(), people, tot };
@@ -305,15 +316,18 @@ async function build(kind: string, m: string, who: string) {
 <h2 style="margin:6px 0 12px;font-size:21px;">${escHtml(monthName(m))}</h2>${inner}
 <p style="color:#888;font-size:12px;margin-top:20px;">Detali ataskaita – prisegtame PDF. Išsiuntė Event Solutions programa${who ? " (" + escHtml(who) + ")" : ""}.</p></div>`;
   const th = (t: string, r = false) => `<th style="text-align:${r ? "right" : "left"};padding:6px 8px;background:#f2f2f4;font-size:12px;color:#555;">${escHtml(t)}</th>`;
+  const vh = (n: number) => `<span style="color:#1f6bbf;">${escHtml(eur(n))} su PVM</span><br><span style="color:#784ccf;">${escHtml(eur(net(n)))} be PVM</span>`;
+  const rowH = (k: string, n: number, red = false) => `<tr><td style="padding:5px 14px 5px 0;color:#666;">${escHtml(k)}</td><td style="padding:5px 0;"><b style="${red ? "color:#b00020;" : ""}">${vh(n)}</b></td></tr>`;
+  const tdH = (h: string, st = "") => `<td style="text-align:right;padding:6px 8px;border-bottom:1px solid #e5e5e8;${st}">${h}</td>`;
   const td = (t: string, r = false, st = "") => `<td style="text-align:${r ? "right" : "left"};padding:6px 8px;border-bottom:1px solid #e5e5e8;${st}">${escHtml(t)}</td>`;
   if (kind === "bolt") {
     const { pdf, people, tot } = await boltPdf(m, who);
     const ded = people.filter((p) => p.member && p.ps > 0);
     const inner = !people.length ? `<p>Šio mėnesio Bolt kelionių dar nėra (ataskaita neįkelta).</p>` :
-      `<table style="border-collapse:collapse;">${row("Kelionių", String(tot.n))}${row("Iš viso kainavo", eur(tot.sum))}${row(`Darbo kelionės (${tot.wn})`, eur(tot.ws))}${row(`Asmeninės kelionės (${tot.pn})`, eur(tot.ps))}${row("Išskaičiuoti iš viso", eur(tot.ded), tot.ded > 0)}</table>
+      `<table style="border-collapse:collapse;">${row("Kelionių", String(tot.n))}${rowH("Iš viso kainavo", tot.sum)}${rowH(`Darbo kelionės (${tot.wn})`, tot.ws)}${rowH(`Asmeninės kelionės (${tot.pn})`, tot.ps)}${rowH("Išskaičiuoti iš viso", tot.ded, tot.ded > 0)}</table>
 <table style="border-collapse:collapse;margin-top:14px;width:100%;"><tr>${th("Vardas")}${th("Kelionių", true)}${th("Kainavo", true)}${th("Asmeninės", true)}${th("Išskaičiuoti", true)}</tr>
-${people.map((p) => `<tr>${td(p.name + (p.member ? "" : " (ne narys)"))}${td(String(p.n), true)}${td(eur(p.sum), true)}${td(`${p.pn} · ${eur(p.ps)}`, true)}${td(p.member && p.ps ? eur(p.ps) : "—", true, p.member && p.ps ? "color:#b00020;font-weight:bold;" : "color:#999;")}</tr>`).join("")}</table>
-${ded.length ? `<p style="margin-top:12px;"><b>Išskaičiuoti:</b> ${ded.map((p) => escHtml(p.name) + " – " + escHtml(eur(p.ps))).join("; ")}.</p>` : `<p style="margin-top:12px;">Išskaičiuoti nereikia – asmeninių kelionių nariams nėra.</p>`}`;
+${people.map((p) => `<tr>${td(p.name + (p.member ? "" : " (ne narys)"))}${td(String(p.n), true)}${tdH(vh(p.sum))}${tdH(`${p.pn} · ${vh(p.ps)}`)}${p.member && p.ps ? tdH(vh(p.ps), "font-weight:bold;") : td("—", true, "color:#999;")}</tr>`).join("")}</table>
+${ded.length ? `<p style="margin-top:12px;"><b>Išskaičiuoti:</b> ${ded.map((p) => escHtml(p.name) + " – " + escHtml(eur(p.ps)) + " su PVM (" + escHtml(eur(net(p.ps))) + " be PVM)").join("; ")}.</p>` : `<p style="margin-top:12px;">Išskaičiuoti nereikia – asmeninių kelionių nariams nėra.</p>`}`;
     return { pdf, subject: `Bolt ataskaita – ${monthName(m)}`, html: wrapHtml("Bolt kelionių ataskaita", inner), file: `Bolt_${m}.pdf` };
   }
   const { pdf, W } = await woltPdf(m, who);

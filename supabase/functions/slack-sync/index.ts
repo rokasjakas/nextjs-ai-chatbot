@@ -722,41 +722,6 @@ Deno.serve(async (req) => {
       if (!E("SLACK_BOT_TOKEN") || !(await slackOn())) return json({ ok: true, skipped: "Slack išjungtas" });
       return json({ ok: true, ...(await mirrorMessage(String((b as { message_id?: string }).message_id || ""))) });
     }
-    // TEMPORARY read-only check: the Bolt files' column names and money columns (no names) – removed after the check
-    if (action === "bolt_cols") {
-      const s6 = E("CRON_SECRET");
-      if (!s6 || req.headers.get("x-cron-secret") !== s6) return json({ error: "Unauthorized" }, 401);
-      const XLSX = await import("npm:xlsx@0.18.5");
-      const reps = await db<{ id: string; month: string; file_path: string | null }[]>("bolt_reports?select=id,month,file_path&order=month");
-      const out: unknown[] = [];
-      for (const r of reps) {
-        try {
-          let buf: Uint8Array | null = null;
-          if (r.file_path?.startsWith("db:")) {
-            const [f] = await db<{ data: string }[]>(`office_files?select=data&id=eq.${enc(r.file_path.slice(3))}`);
-            const b64 = String(f?.data || "").replace(/^data:[^,]*,/, "");
-            buf = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-          } else if (r.file_path) {
-            const key = E("SUPABASE_SERVICE_ROLE_KEY");
-            const res = await fetch(`${E("SUPABASE_URL")}/storage/v1/object/bolt-files/${r.file_path.split("/").map(enc).join("/")}`, { headers: { apikey: key, Authorization: `Bearer ${key}` } });
-            buf = new Uint8Array(await res.arrayBuffer());
-          }
-          if (!buf) { out.push({ month: r.month, err: "no file" }); continue; }
-          const wb = XLSX.read(buf, { type: "array" });
-          const sheets = wb.SheetNames.map((n: string) => {
-            const rows = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: "" }) as unknown[][];
-            const hi = rows.findIndex((x) => x.some((c) => /total cost|user name/i.test(String(c))));
-            const head = hi >= 0 ? rows[hi].map(String) : (rows[0] || []).map(String);
-            const money = head.map((h, i) => [h, i] as [string, number]).filter(([h]) => /cost|price|vat|pvm|tax|net|total|amount|fee|tip|discount|currency|sum|excl|incl/i.test(h));
-            const sample = rows.slice(hi + 1, hi + 4).map((x) => Object.fromEntries(money.map(([h, i]) => [h, x[i]])));
-            const tops = rows.slice(0, Math.max(0, hi)).map((x) => x.filter((c) => String(c).trim()).map(String).join(" | ")).filter((t) => !/@/.test(t)).slice(0, 8);
-            return { sheet: n, rows: rows.length, hi, head, sample, tops };
-          });
-          out.push({ month: r.month, sheets });
-        } catch (e) { out.push({ month: r.month, err: (e as Error).message }); }
-      }
-      return json({ ok: true, out });
-    }
     // a missing item from the temporary Paėmimai link (rentals-guest, with the same secret): who reported it is given
     if (action === "missing_internal") {
       const s3 = E("CRON_SECRET");
