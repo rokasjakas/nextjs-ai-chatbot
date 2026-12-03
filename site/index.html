@@ -2,7 +2,7 @@
 <html lang="lt">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-I8QKTXObcBIaskpIf8zmEe/4kzZOKjPyYbtmYSGj0vE=' 'sha256-vv9m+oyPRW68qVUXAMe4y4YDQXQGRw/ssbxG9+ztxp8=' 'sha256-ft7aXfKw9X/cLsrIhdjLexQS+QM8CUd5ST6H4f9qxPU=' 'sha256-146IJ2YFnli0sfqTrrVnh7sGvzREEd2xVPK0YmqhWJo=' 'sha256-EXWfBoTUsRSR4SVoYsW41o/L8GRefsf+sA6ZDxv2lBw=' 'sha256-0LS9PCZaeuzYWMqJ+FHOq/4J8rZLQL4VEDgKjM4Ltkw=' 'sha256-rxFEfFc0A9FWAjsf153/OPwo6XvMlWmnItM1i6NQF5E=' 'sha256-rqMa/sFFVPw79YAOHVFqDwz9jyH9uEkjTfwb71tE8y4=' 'sha256-uhreRvNYTAIbjBaKW8VCwnIdhF2RzdJpjJZSDWh4TSM=' 'sha256-gJgdMdFll5uejkG81JqlQfggHNvSi/OEkX2ehPgXt6A=' 'sha256-fxFYfxPTIVp2xsE7rqj7CNBcj9enSGaipx4YzXXT4y0=' https://cdn.jsdelivr.net https://c.dailywebrtc.net; worker-src 'self' blob: https://cdn.jsdelivr.net https://c.dailywebrtc.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com https://yakmikxkcudwloxruhvx.supabase.co; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' blob: https: wss://yakmikxkcudwloxruhvx.supabase.co wss://*.daily.co wss://*.dailywebrtc.net wss://*.dailywebrtc.com; frame-src 'self' blob: data: https:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-I8QKTXObcBIaskpIf8zmEe/4kzZOKjPyYbtmYSGj0vE=' 'sha256-vv9m+oyPRW68qVUXAMe4y4YDQXQGRw/ssbxG9+ztxp8=' 'sha256-ft7aXfKw9X/cLsrIhdjLexQS+QM8CUd5ST6H4f9qxPU=' 'sha256-146IJ2YFnli0sfqTrrVnh7sGvzREEd2xVPK0YmqhWJo=' 'sha256-EXWfBoTUsRSR4SVoYsW41o/L8GRefsf+sA6ZDxv2lBw=' 'sha256-j5VaXmmUl2MK5sGhlA2ptbcYVD3ao3fb/SpYsU18LIs=' 'sha256-rxFEfFc0A9FWAjsf153/OPwo6XvMlWmnItM1i6NQF5E=' 'sha256-rqMa/sFFVPw79YAOHVFqDwz9jyH9uEkjTfwb71tE8y4=' 'sha256-uhreRvNYTAIbjBaKW8VCwnIdhF2RzdJpjJZSDWh4TSM=' 'sha256-gJgdMdFll5uejkG81JqlQfggHNvSi/OEkX2ehPgXt6A=' 'sha256-fxFYfxPTIVp2xsE7rqj7CNBcj9enSGaipx4YzXXT4y0=' https://cdn.jsdelivr.net https://c.dailywebrtc.net; worker-src 'self' blob: https://cdn.jsdelivr.net https://c.dailywebrtc.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com https://yakmikxkcudwloxruhvx.supabase.co; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' blob: https: wss://yakmikxkcudwloxruhvx.supabase.co wss://*.daily.co wss://*.dailywebrtc.net wss://*.dailywebrtc.com; frame-src 'self' blob: data: https:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <script>
 // saskaitos.eventsolutions.lt: the freelancers' invoice page (no app account)
 if(/^saskaitos\./.test(location.hostname)) location.replace((location.protocol==='https:' ? '/saskaitos' : '/saskaitos.html')+location.search);
@@ -5484,6 +5484,7 @@ input.np-tq{width:46px;text-align:center;padding:4px 2px;font-variant-numeric:ta
 .np-pd-t td{border-bottom:1px solid #eee;padding:3px 4px;vertical-align:top;}
 .np-pd-t .n{text-align:right;white-space:nowrap;}
 .np-pd-t .c{width:14px;text-align:center;}
+.np-pd-gear .np-pd-t{table-layout:fixed;} .np-pd-gear .np-pd-t td:nth-child(2){overflow-wrap:anywhere;} .np-pd-gear .np-pd-t td:last-child{overflow-wrap:anywhere;}
 .np-pd-t td small{color:#888;}
 .np-pd-t td.bad{color:#C62828;font-weight:700;}
 .np-pd-t tr.ch td{color:#555;}
@@ -19281,7 +19282,7 @@ function npShortModal(g, r){
    Pages are built like the offer PDF (A4, 794 × 1123 px) and turned
    into a PDF with html2canvas + jsPDF.
    ============================================================ */
-const NP_PDF_DEF = { info:true, client:true, notes:true, times:true, subtimes:true, gear:true, children:true, remarks:true, emptyGroups:false, stock:false, weights:true, costs:false, fin:false, signature:false, subs:null };
+const NP_PDF_DEF = { period:false, codes:false, info:true, client:true, notes:true, times:true, subtimes:true, gear:true, children:true, remarks:true, emptyGroups:false, stock:false, weights:true, costs:false, fin:false, signature:false, subs:null };
 function npPdfOpts(){
   let o = {}; try{ o = JSON.parse(localStorage.getItem('npPdfOpts')||'{}') || {}; }catch(e){}
   return Object.assign({}, NP_PDF_DEF, o);
@@ -19304,6 +19305,7 @@ function npPdfModal(pp){
             ${names.map(n=>`<option value="${npE(n)}" ${v===n?'selected':''}>${npE(n)}</option>`).join('')}
             <option value="__own" ${custom?'selected':''}>Įrašyti kitą…</option></select></label>
             <label class="np-pdf-o sub np-pdf-mgr ${custom?'':'hidden'}" id="ppMgrOwnL"><span></span><input type="text" id="ppMgrOwn" value="${custom ? npE(v) : ''}" placeholder="Vardas Pavardė"></label>`; })()}
+        ${cb('period','Laikotarpis (datos prie projekto, subprojektų ir grupių)')}
         ${cb('client','Klientas ir lokacija')}
         ${cb('notes','Pastabos')}
         ${cb('times','Pagrindiniai laikai')}
@@ -19313,6 +19315,7 @@ function npPdfModal(pp){
         ${cb('signature','Parašų vieta (išdavė / priėmė)')}</div>
       <div><div class="fb-sec">Įranga</div>
         ${cb('gear','Įrangos sąrašas')}
+        ${cb('codes','Daiktų kodai', true)}
         ${cb('children','Priedai ir rinkinių daiktai', true)}
         ${cb('remarks','Pastabos prie daiktų', true)}
         ${cb('weights','Svoris, tūris, galia', true)}
@@ -19338,7 +19341,7 @@ function npPdfModal(pp){
   const mgS = document.getElementById('ppMgr'); if(mgS) mgS.onchange = ()=>{ const own = mgS.value==='__own'; document.getElementById('ppMgrOwnL').classList.toggle('hidden', !own); if(own) document.getElementById('ppMgrOwn').focus(); };
   const sync = ()=>{ const g = document.querySelector('[data-po="gear"]').checked, t = document.querySelector('[data-po="times"]').checked;
     const inf = document.querySelector('[data-po="info"]').checked; document.querySelectorAll('.np-pdf-mgr').forEach(l=>{ l.classList.toggle('off', !inf); l.querySelectorAll('select,input').forEach(el=>el.disabled = !inf); });
-    ['children','remarks','weights','stock','emptyGroups'].forEach(k=>{ const el = document.querySelector(`[data-po="${k}"]`); if(el){ el.disabled = !g; el.closest('label').classList.toggle('off', !g); } });
+    ['codes','children','remarks','weights','stock','emptyGroups'].forEach(k=>{ const el = document.querySelector(`[data-po="${k}"]`); if(el){ el.disabled = !g; el.closest('label').classList.toggle('off', !g); } });
     const st = document.querySelector('[data-po="subtimes"]'); st.disabled = !t; st.closest('label').classList.toggle('off', !t); };
   document.querySelectorAll('[data-po="gear"],[data-po="times"],[data-po="info"]').forEach(el=>el.addEventListener('change', sync)); sync();
   const run = async view=>{
@@ -19368,9 +19371,9 @@ function npPdfBlocks(p, o){
   const sp = npProjSpan(d), idx = o.stock ? npBusyIndex(p) : null;
   const kv = rows=>`<div class="np-pd-kv">${rows.filter(r=>r[1]).map(([k,v])=>`<div><span>${E(k)}</span><b>${E(v)}</b></div>`).join('')}</div>`;
   blocks.push({ html:`<div>${odBanner()}<div class="np-pd-title"><div class="np-pd-h1">${E(d.name||'Projektas')}</div>
-    <div class="np-pd-sub">${d.number ? 'Nr. '+E(d.number)+' · ' : ''}${E(d.type||'')} · ${E(npSpanText(sp))}</div>
+    <div class="np-pd-sub">${[d.number ? 'Nr. '+E(d.number) : '', E(d.type||''), o.period ? E(npSpanText(sp)) : ''].filter(Boolean).join(' · ')}</div>
     <div class="np-pd-status">${subs.map(s=>`<span style="--c:${E(npSt(s.status)[2])}"><i style="background:${E(s.color||'#888')}"></i>${E(s.name)}: <b>${E(npSt(s.status)[1])}</b></span>`).join('')}</div></div></div>` });
-  if(o.info) blocks.push({ html:`<div class="np-pd-card"><div class="np-pd-h2">Projektas</div>${kv([['Tipas', d.type], ['Numeris', d.number], ['Vadybininkas', o.mgr==='__none' ? '' : (o.mgr || npManagerName(d)).replace(/^—$/, '')], ['Išorinė nuoroda', d.extRef], ['Laikotarpis', npSpanText(sp)], ['Žymos', (d.tags||[]).join(', ')]])}</div>` });
+  if(o.info) blocks.push({ html:`<div class="np-pd-card"><div class="np-pd-h2">Projektas</div>${kv([['Tipas', d.type], ['Numeris', d.number], ['Vadybininkas', o.mgr==='__none' ? '' : (o.mgr || npManagerName(d)).replace(/^—$/, '')], ['Išorinė nuoroda', d.extRef], ['Laikotarpis', o.period ? npSpanText(sp) : ''], ['Žymos', (d.tags||[]).join(', ')]])}</div>` });
   if(o.client && (d.client.name || d.location.name || d.location.address)) blocks.push({ html:`<div class="np-pd-card np-pd-2"><div><div class="np-pd-h2">Klientas</div>${kv([['Įmonė', d.client.name], ['Kontaktas', d.client.contact], ['Telefonas', d.client.phone], ['El. paštas', d.client.email]])}</div>
     <div><div class="np-pd-h2">Lokacija</div>${kv([['Vieta', d.location.name], ['Adresas', d.location.address]])}</div></div>` });
   if(o.times){
@@ -19386,20 +19389,21 @@ function npPdfBlocks(p, o){
     const groups = d.groups.filter(g=>g.sub===s.id && (o.emptyGroups || g.items.length));
     if(!groups.length) return;
     const t = npTotals(d, s.id);
-    blocks.push({ html:`<div class="np-pd-subh" style="--c:${E(s.color||'#888')}"><b>${E(s.name)}</b><span>${E(npSt(s.status)[1])} · ${E(npSpanText(npSubSpan(d, s.id)))}${o.weights ? ` · ${fmt(t.count,0)} vnt. · ${fmt(t.weight,0)} kg · ${fmt(t.volume,2)} m³ · ${fmt(t.power/1000,1)} kW` : ''}</span></div>`, keepNext:true });
+    blocks.push({ html:`<div class="np-pd-subh" style="--c:${E(s.color||'#888')}"><b>${E(s.name)}</b><span>${E(npSt(s.status)[1])}${o.period ? ' · '+E(npSpanText(npSubSpan(d, s.id))) : ''}${o.weights ? ` · ${fmt(t.count,0)} vnt. · ${fmt(t.weight,0)} kg · ${fmt(t.volume,2)} m³ · ${fmt(t.power/1000,1)} kW` : ''}</span></div>`, keepNext:true });
     groups.forEach(g=>{
       const gsp = npGroupSpan(d, g), list = npOrdered(g).filter(r=>o.children || !r.parent);
-      const head = `<tr><th class="c">✓</th><th>Daiktas</th><th class="n">Kiekis</th>${o.weights ? '<th class="n">Svoris</th>' : ''}${o.stock ? '<th class="n">Liko</th>' : ''}${o.remarks ? '<th>Pastaba</th>' : ''}</tr>`;
+      // fixed columns: the quantity stands in the same place in every group
+      const head = `<colgroup><col style="width:18px"><col><col style="width:64px">${o.weights ? '<col style="width:64px">' : ''}${o.stock ? '<col style="width:92px">' : ''}${o.remarks ? '<col style="width:30%">' : ''}</colgroup><tr><th class="c">✓</th><th>Daiktas</th><th class="n">Kiekis</th>${o.weights ? '<th class="n">Svoris</th>' : ''}${o.stock ? '<th class="n">Liko</th>' : ''}${o.remarks ? '<th>Pastaba</th>' : ''}</tr>`;
       const rows = list.map(r=>{ const it = r.item!=null && r.item!=='' ? getItem(r.item) : null;
         const name = r.bundle ? '📦 '+(r.name||'Rinkinys') : it ? npRowName(r, it) : (r.name||'—');
         const f = o.stock && it ? npFree(r.item, gsp, idx, null, npRowPrio(d, g, r)) : null;
-        return `<tr class="${r.parent ? 'ch' : ''} ${r.bundle ? 'bd' : ''}"><td class="c"><i class="np-pd-box"></i></td><td>${r.parent ? '<span class="np-pd-ar">↳</span>' : ''}${E(name)}${it && it.code ? ` <small>${E(it.code)}</small>` : ''}</td>
+        return `<tr class="${r.parent ? 'ch' : ''} ${r.bundle ? 'bd' : ''}"><td class="c"><i class="np-pd-box"></i></td><td>${r.parent ? '<span class="np-pd-ar">↳</span>' : ''}${E(name)}${o.codes && it && it.code ? ` <small>${E(it.code)}</small>` : ''}</td>
           <td class="n"><b>${r.bundle ? fmt(offerNum(r.qty),0)+' kompl.' : fmt(offerNum(r.qty),0)}</b></td>
           ${o.weights ? `<td class="n">${it && +it.weight ? fmt(offerNum(r.qty)*(+it.weight||0),1)+' kg' : ''}</td>` : ''}
           ${o.stock ? `<td class="n ${f && f.free<0 ? 'bad' : ''}">${f ? (f.free<0 ? 'trūksta '+fmt(-f.free,0) : fmt(f.free,0)+' / '+fmt(f.all,0)) : ''}</td>` : ''}
           ${o.remarks ? `<td>${E(r.remark||'')}</td>` : ''}</tr>`; });
       if(!rows.length) rows.push(`<tr><td colspan="6" class="np-pd-empty">Tuščia</td></tr>`);
-      blocks.push({ table:true, title:g.name, meta:npSpanText(gsp), head, rows, cls:'np-pd-gear' });
+      blocks.push({ table:true, title:g.name, meta:o.period ? npSpanText(gsp) : '', head, rows, cls:'np-pd-gear' });
     });
   });
   if(o.costs){
@@ -26786,7 +26790,7 @@ function tkNotify(id, event){ try{ notifyCall({ kind:'task', task_id:id, event }
    only admins see them and answer: fixed / accepted / rejected. The author
    gets a notification and a note in the app when it is answered.
    ============================================================ */
-const APP_VER = 'v848';
+const APP_VER = 'v849';
 const FB = { ok:null, list:[], ch:null, errs:[], filter:'new', kind:'', open:null };
 const FB_ST = {
   new:{ t:'Naujas', c:'var(--warn)' }, progress:{ t:'Taisoma', c:'#4E9BC9' },
@@ -48271,6 +48275,7 @@ const GUIDE = [
      ['Projektas', '• Bendra (klientas, vieta, datos), Subprojektai su būsena (rezervuoja tik patvirtinti), Laikai.\n• Įranga: kairėje sandėlio paieška ir rinkiniai, grupės (paspaudus pavadinimą – pasirinkti), priedai sumuojami į bendrą eilutę, daiktus galima tempti.\n• Prie kiekvieno daikto – kiek laisva tomis dienomis; trūksta – raudonai. Subnuoma – iš kitų įmonių.\n• „⋯“ – kopijuoti, išsaugoti kaip šabloną, ištrinti.'],
      ['Toliau', 'Projekto įranga → Rūšiavimas (sudėti sandėlyje) → Krovimas (į automobilius). Renginiui susietas projektas duoda renginio įrangos PDF.']],
   q:[['Kaip sukurti projektą?', 'Projektai → „Naujas“, užpildyk Bendra, pridėk subprojektus, laikus ir įrangą.'],
+     ['Kodėl PDF nėra datų ir kodų?', 'Daiktų kodai numatytai nerodomi – varnelė „Daiktų kodai“. Laikotarpis (datos prie projekto, subprojektų ir grupių) PDF numatytai nerodomas – įjunk varnelę „Laikotarpis“ PDF lange. Laikai (montavimas ir kt.) – atskira varnelė „Pagrindiniai laikai“.'],
      ['Kaip PDF pakeisti ar paslėpti vadybininką?', 'Projektas → PDF → prie „Projekto informacija“ pasirink Vadybininką: projekto, kitą komandos narį, „Įrašyti kitą…“ arba „Nerodyti“. Pasirinkimas įsimenamas kitam kartui.'],
      ['Kaip įdėti daiktą, kurio nėra sandėlyje?', 'Įranga → kairėje paieškoje įrašyk bet kokį pavadinimą ir spausk „Savas daiktas: …“ (arba grupėje „+ Kitas daiktas“). Pavadinimas įsimenamas: kitą kartą jis bus kairėje skiltyje „Savi daiktai“ ir siūlomas rašant. ✕ – pamiršti pavadinimą šioje naršyklėje.']],
   rel:['sort','load','inventory','offers','events'], kw:'projektai projektas subprojektas iranga rezervacija sablonas rentman' },
@@ -57565,6 +57570,7 @@ const BTN_ICONS = {"↓": "<path d=\"M12 3v12\"/><path d=\"m7 10 5 5 5-5\"/><pat
 })();
 /* ---------- Atnaujinimai: kas pakeista ir pridėta (nuo 2026-09-22), naujausi viršuje ---------- */
 const CHANGELOG = [
+  { d:'2026-12-03 17:50', v:'v849', k:'fix', t:'Projekto PDF: lygūs stulpeliai, laikotarpis – pasirinktinai', f:'Projekto PDF įrangos lentelėse stulpeliai vienodo pločio – kiekiai visose grupėse vienoje linijoje. Laikotarpis (datos prie projekto, subprojektų ir grupių) ir daiktų kodai nerodomi – įjungiami varnelėmis „Laikotarpis“ ir „Daiktų kodai“ PDF lange.' },
   { d:'2026-12-03 17:10', v:'v848', k:'new', t:'Projekto PDF: vadybininką galima pasirinkti arba nerodyti', f:'Projekto PDF lange prie „Projekto informacija“ – Vadybininkas: projekto vadybininkas, bet kuris komandos narys, įrašytas ranka arba „Nerodyti“. Pasirinkimas įsimenamas kitam kartui.' },
   { d:'2026-12-03 16:30', v:'v847', k:'fix', t:'Inventorizacija: paieška visuose skyriuose; projektai po kiekio pakeitimo', f:'Inventorizacijos paieška ieško visuose skyriuose ir pagal atskirus žodžius bet kokia tvarka (pvz. „vidutinės kopėčios“ randa „Kopėčios vidutinės“); jei šiame skyriuje nieko – atidaro tą, kur rasta, viršuje – skyriai su radiniais. Pakeitus kiekį su komentaru (Įrangoje ar Inventorizacijoje) senas inventorizacijos skaičius nebeapriboja kiekio – projektuose nebelieka netikro trūkumo.' },
   { d:'2026-12-03 15:30', v:'v846', k:'new', t:'Įranga: vienetų skaičius su komentaru ir pakeitimų žyma', f:'Įrangoje prie kiekio – pieštukas: naujas vienetų skaičius ir būtinas komentaras. Kiekis keičiasi ir Inventorizacijoje; daiktas, kurio ten dar nėra, įtraukiamas į pasirinktą skyrių. Po kiekiu (Įrangoje ir Inventorizacijoje) – paskutinio pakeitimo data, galutinis skaičius ir kas keitė; užvedus – komentaras.' },
