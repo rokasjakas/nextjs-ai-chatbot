@@ -65,3 +65,7 @@
   `supabase/sql-run.txt` and push – `.github/workflows/sql-run.yml` runs it with the `SUPABASE_DB_URL` secret (session pooler,
   IPv4); the result comes back as a check-run notice (read via `check-runs/<job id>/annotations`). Never send mass deletes
   this way without the user's explicit OK; `supabase/sql/db_check.sql` is a read-only health check (cron jobs, top writers, DB size).
+- The Chatas and Renginiai V2 pages were REMOVED (v855, the user's wish): tabs `chat` and `events2` are in `HIDDEN_TABS` (canView false →
+  no rail / header button, no subscriptions, no event / handover channels, no chat notification settings). DB tables are kept. Vehicle QR
+  reports (`vehicle_reports`) show in Transportas („Nauji pranešimai iš QR“, `vqrNewLoad`); a problem's files stay with the vehicle
+  (`vlChatCid` → null); key codes live in Raktai → Kodų istorija. Don't bring the chat back unasked.
