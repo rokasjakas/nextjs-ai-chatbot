@@ -2,7 +2,7 @@
 <html lang="lt">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-I8QKTXObcBIaskpIf8zmEe/4kzZOKjPyYbtmYSGj0vE=' 'sha256-EWo4xi0kFZK8mN8dHOunU1kWyx/eLOl3SLHPZoP2B1I=' 'sha256-ft7aXfKw9X/cLsrIhdjLexQS+QM8CUd5ST6H4f9qxPU=' 'sha256-146IJ2YFnli0sfqTrrVnh7sGvzREEd2xVPK0YmqhWJo=' 'sha256-EXWfBoTUsRSR4SVoYsW41o/L8GRefsf+sA6ZDxv2lBw=' 'sha256-H+nYgFKM+MS3IA0fgoPIZcT9AN0dEsnbkYDWDtQQcoI=' 'sha256-rxFEfFc0A9FWAjsf153/OPwo6XvMlWmnItM1i6NQF5E=' 'sha256-LthL4LE/hYceL8O3CrTaqdf+AkhMJEC2PSY9nVYTPZE=' 'sha256-uhreRvNYTAIbjBaKW8VCwnIdhF2RzdJpjJZSDWh4TSM=' 'sha256-gJgdMdFll5uejkG81JqlQfggHNvSi/OEkX2ehPgXt6A=' 'sha256-fxFYfxPTIVp2xsE7rqj7CNBcj9enSGaipx4YzXXT4y0=' https://cdn.jsdelivr.net https://c.dailywebrtc.net; worker-src 'self' blob: https://cdn.jsdelivr.net https://c.dailywebrtc.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com https://yakmikxkcudwloxruhvx.supabase.co; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' blob: https: wss://yakmikxkcudwloxruhvx.supabase.co wss://*.daily.co wss://*.dailywebrtc.net wss://*.dailywebrtc.com; frame-src 'self' blob: data: https:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-I8QKTXObcBIaskpIf8zmEe/4kzZOKjPyYbtmYSGj0vE=' 'sha256-EWo4xi0kFZK8mN8dHOunU1kWyx/eLOl3SLHPZoP2B1I=' 'sha256-ft7aXfKw9X/cLsrIhdjLexQS+QM8CUd5ST6H4f9qxPU=' 'sha256-146IJ2YFnli0sfqTrrVnh7sGvzREEd2xVPK0YmqhWJo=' 'sha256-EXWfBoTUsRSR4SVoYsW41o/L8GRefsf+sA6ZDxv2lBw=' 'sha256-23A/obkD6QCDKJMbpyfkYvJx9YX1NeRrptFxRWbl3Cw=' 'sha256-rxFEfFc0A9FWAjsf153/OPwo6XvMlWmnItM1i6NQF5E=' 'sha256-LthL4LE/hYceL8O3CrTaqdf+AkhMJEC2PSY9nVYTPZE=' 'sha256-uhreRvNYTAIbjBaKW8VCwnIdhF2RzdJpjJZSDWh4TSM=' 'sha256-gJgdMdFll5uejkG81JqlQfggHNvSi/OEkX2ehPgXt6A=' 'sha256-fxFYfxPTIVp2xsE7rqj7CNBcj9enSGaipx4YzXXT4y0=' https://cdn.jsdelivr.net https://c.dailywebrtc.net; worker-src 'self' blob: https://cdn.jsdelivr.net https://c.dailywebrtc.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com https://yakmikxkcudwloxruhvx.supabase.co; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' blob: https: wss://yakmikxkcudwloxruhvx.supabase.co wss://*.daily.co wss://*.dailywebrtc.net wss://*.dailywebrtc.com; frame-src 'self' blob: data: https:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <script>
 // saskaitos.eventsolutions.lt: the freelancers' invoice page (no app account)
 if(/^saskaitos\./.test(location.hostname)) location.replace((location.protocol==='https:' ? '/saskaitos' : '/saskaitos.html')+location.search);
@@ -8507,7 +8507,7 @@ function dlShow(inp){
     DL.box.addEventListener('mousedown', e=>{ e.preventDefault(); const o = e.target.closest('[data-dli]'); if(o) dlPick(+o.dataset.dli); }); }
   DL.inp = inp; DL.items = list; DL.i = -1;
   DL.box.innerHTML = list.map((v, i)=>`<div class="dl-o" data-dli="${i}">${esc(v)}</div>`).join('');
-  dlPlace();
+  dlPlace(); [250, 550, 900].forEach(ms=>setTimeout(dlPlace, ms));
 }
 function dlPick(i){ const inp = DL.inp, v = DL.items[i]; if(!inp || v==null) return; inp.value = v; dlHide();
   inp.dispatchEvent(new Event('input', { bubbles:true })); inp.dispatchEvent(new Event('change', { bubbles:true })); }
@@ -8530,6 +8530,7 @@ function dlMove(k){ if(!DL.box) return; const n = DL.items.length; DL.i = (DL.i 
     else if(e.key==='Escape'){ e.stopPropagation(); dlHide(); }
     else if(e.key==='Tab') dlHide(); }, true);
   window.addEventListener('resize', dlPlace);
+  if(window.visualViewport){ window.visualViewport.addEventListener('resize', dlPlace); window.visualViewport.addEventListener('scroll', dlPlace); }
   document.addEventListener('scroll', e=>{ if(DL.box && !DL.box.contains(e.target)) dlPlace(); }, true);
 })();
 
@@ -26871,7 +26872,7 @@ function tkNotify(id, event){ try{ notifyCall({ kind:'task', task_id:id, event }
    only admins see them and answer: fixed / accepted / rejected. The author
    gets a notification and a note in the app when it is answered.
    ============================================================ */
-const APP_VER = 'v859';
+const APP_VER = 'v860';
 const FB = { ok:null, list:[], ch:null, errs:[], filter:'new', kind:'', open:null };
 const FB_ST = {
   new:{ t:'Naujas', c:'var(--warn)' }, progress:{ t:'Taisoma', c:'#4E9BC9' },
@@ -36510,7 +36511,7 @@ function comboOpen(input, all){
   comboEl.innerHTML = opts.slice(0, 150).map(v=>{ const off = typeof lvComboNote==='function' ? lvComboNote(input, v) : '';
     return `<div class="combo-opt${v===input.value?' sel':''}${off?' off':''}" data-v="${esc(v)}">${esc(v)}${off ? `<small>${esc(off)}</small>` : ''}</div>`; }).join('');
   comboEl.style.display = 'block';
-  comboPlace();
+  comboPlace(); [250, 550, 900].forEach(ms=>setTimeout(comboPlace, ms));
 }
 function comboPlace(){
   if(!comboEl || !comboInput || comboEl.style.display!=='block') return;
@@ -36553,7 +36554,7 @@ document.addEventListener('keydown', e=>{
 });
 window.addEventListener('scroll', comboPlace, true);
 window.addEventListener('resize', comboPlace);
-if(window.visualViewport) window.visualViewport.addEventListener('resize', comboPlace);
+if(window.visualViewport){ window.visualViewport.addEventListener('resize', comboPlace); window.visualViewport.addEventListener('scroll', comboPlace); }
 
 /* ============================================================
    TAB: Erdvės — venue notes the crew needs on the day: address, access,
@@ -57788,6 +57789,7 @@ const BTN_ICONS = {"↓": "<path d=\"M12 3v12\"/><path d=\"m7 10 5 5 5-5\"/><pat
 })();
 /* ---------- Atnaujinimai: kas pakeista ir pridėta (nuo 2026-09-22), naujausi viršuje ---------- */
 const CHANGELOG = [
+  { d:'2026-12-04 01:40', v:'v860', k:'fix', t:'Telefone pasiūlymų sąrašas – po laukeliu ir iškilus klaviatūrai', f:'iPhone klaviatūra iškyla jau atsidarius sąrašui – dabar sąrašas persistato po laukeliu ir tada, o laukelis pakeliamas aukščiau. Atnaujinimas atsidarytuose languose įsijungia iš karto.' },
   { d:'2026-12-04 01:10', v:'v859', k:'fix', t:'Pasiūlymų sąrašas – visada po laukeliu', f:'Rašant į laukelį su pasiūlymais (nuomininkas, įmonė, žmonės ir kt.) sąrašas visada atsiveria PO laukeliu, ne virš jo. Kai telefone klaviatūra palieka per mažai vietos, laukelis pats pakyla aukščiau, kad sąrašas tilptų apačioje.' },
   { d:'2026-12-04 00:30', v:'v858', k:'new', t:'Bendri kontaktai', f:'Naujas puslapis „Bendri kontaktai“ (kaip Ofisas, Sandėlis): pavadinimas, kategorija, vardas, telefonas, el. paštas, adresas, svetainė, komentaras. Numerį paspaudus – skambinama, mygtuku – nukopijuojama. Mato ir pildo Tech ir aukštesni lygiai.' },
   { d:'2026-12-03 23:59', v:'v857', k:'new', t:'Bolt: sumos su PVM ir be PVM', f:'Bolt suvestinėje, tikrinime, „Mano Bolt kelionės“, archyve, spausdinimo lape, mėnesio PDF, laiške ir Excel rodomos dvi sumos: mėlyna – su PVM (kaip Bolt sąskaitoje, „Total cost of ride“), violetinė – be PVM (21 %).' },
