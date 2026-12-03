@@ -73,4 +73,4 @@
   (`supabase/sql/shared_contacts.sql`, `contacts_viewer()` = admin / pm / office / tech – above Freelance); delete = own or Admin / PM / Office.
 - **Suggestion lists of typed fields ALWAYS open UNDER the field, never above it** (the user's rule): `data-combo` (`comboPlace`) and
   `input[list]` → `data-dl` (`dlPlace`) both go through `sugBelow(inp, need)`, which scrolls the field up when the keyboard leaves no room.
-  Any new autocomplete must do the same.
+  So do `showIsearch`, client / offer-row / crew suggestions, letter recipients (`placeDd`), `addrSuggest`, @mentions. Any new autocomplete must do the same.
