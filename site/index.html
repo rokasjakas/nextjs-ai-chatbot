@@ -2,7 +2,7 @@
 <html lang="lt">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-I8QKTXObcBIaskpIf8zmEe/4kzZOKjPyYbtmYSGj0vE=' 'sha256-EWo4xi0kFZK8mN8dHOunU1kWyx/eLOl3SLHPZoP2B1I=' 'sha256-ft7aXfKw9X/cLsrIhdjLexQS+QM8CUd5ST6H4f9qxPU=' 'sha256-146IJ2YFnli0sfqTrrVnh7sGvzREEd2xVPK0YmqhWJo=' 'sha256-EXWfBoTUsRSR4SVoYsW41o/L8GRefsf+sA6ZDxv2lBw=' 'sha256-54rjTPBXQb8wkftsnxeomDKFuweU1pAUIA9+GwuMyfA=' 'sha256-rxFEfFc0A9FWAjsf153/OPwo6XvMlWmnItM1i6NQF5E=' 'sha256-rqMa/sFFVPw79YAOHVFqDwz9jyH9uEkjTfwb71tE8y4=' 'sha256-uhreRvNYTAIbjBaKW8VCwnIdhF2RzdJpjJZSDWh4TSM=' 'sha256-gJgdMdFll5uejkG81JqlQfggHNvSi/OEkX2ehPgXt6A=' 'sha256-fxFYfxPTIVp2xsE7rqj7CNBcj9enSGaipx4YzXXT4y0=' https://cdn.jsdelivr.net https://c.dailywebrtc.net; worker-src 'self' blob: https://cdn.jsdelivr.net https://c.dailywebrtc.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com https://yakmikxkcudwloxruhvx.supabase.co; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' blob: https: wss://yakmikxkcudwloxruhvx.supabase.co wss://*.daily.co wss://*.dailywebrtc.net wss://*.dailywebrtc.com; frame-src 'self' blob: data: https:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-I8QKTXObcBIaskpIf8zmEe/4kzZOKjPyYbtmYSGj0vE=' 'sha256-EWo4xi0kFZK8mN8dHOunU1kWyx/eLOl3SLHPZoP2B1I=' 'sha256-ft7aXfKw9X/cLsrIhdjLexQS+QM8CUd5ST6H4f9qxPU=' 'sha256-146IJ2YFnli0sfqTrrVnh7sGvzREEd2xVPK0YmqhWJo=' 'sha256-EXWfBoTUsRSR4SVoYsW41o/L8GRefsf+sA6ZDxv2lBw=' 'sha256-6K+y1lCLh0MUjcQn77x/TRvMaBRlCdtIItJ9kE+aK0M=' 'sha256-rxFEfFc0A9FWAjsf153/OPwo6XvMlWmnItM1i6NQF5E=' 'sha256-rqMa/sFFVPw79YAOHVFqDwz9jyH9uEkjTfwb71tE8y4=' 'sha256-uhreRvNYTAIbjBaKW8VCwnIdhF2RzdJpjJZSDWh4TSM=' 'sha256-gJgdMdFll5uejkG81JqlQfggHNvSi/OEkX2ehPgXt6A=' 'sha256-fxFYfxPTIVp2xsE7rqj7CNBcj9enSGaipx4YzXXT4y0=' https://cdn.jsdelivr.net https://c.dailywebrtc.net; worker-src 'self' blob: https://cdn.jsdelivr.net https://c.dailywebrtc.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com https://yakmikxkcudwloxruhvx.supabase.co; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' blob: https: wss://yakmikxkcudwloxruhvx.supabase.co wss://*.daily.co wss://*.dailywebrtc.net wss://*.dailywebrtc.com; frame-src 'self' blob: data: https:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <script>
 // saskaitos.eventsolutions.lt: the freelancers' invoice page (no app account)
 if(/^saskaitos\./.test(location.hostname)) location.replace((location.protocol==='https:' ? '/saskaitos' : '/saskaitos.html')+location.search);
@@ -5163,6 +5163,7 @@ table.np-t th.np-tc,table.np-t th.np-tcol{cursor:default;}
 table.np-t td{padding:10px;border-bottom:1px solid var(--border);white-space:nowrap;vertical-align:middle;}
 table.np-t tbody tr{cursor:pointer;}
 /* zebra: every other project row lighter (dark theme) / darker (light theme) */
+.np-iname small.np-newrow{color:var(--warn);font-weight:600;}
 table.np-t tbody tr:nth-child(odd):not(.sel) > td{background-color:color-mix(in srgb, var(--text) 7%, transparent);}
 table.np-t tbody tr.sel{background:color-mix(in srgb, var(--accent) 10%, transparent);}
 /* the row under the mouse: on its cells (they have their own background on glass), at once – no fade that blinks over the blurred glass */
@@ -16867,9 +16868,12 @@ function npSetSubStatus(d, s, st){
   const was = s.status, held = NP_HOLD.has(was), hold = NP_HOLD.has(st);
   s.status = st;
   if(hold && !held) s.bookedAt = new Date().toISOString();
-  if(!hold){ delete s.bookedAt; d.groups.forEach(g=>{ if(g.sub===s.id) g.items.forEach(r=>{ delete r.at; }); }); }
+  if(!hold){ delete s.bookedAt; d.groups.forEach(g=>{ if(g.sub===s.id) g.items.forEach(r=>{ delete r.at; delete r.okAt; }); }); }
   return was;
 }
+// rows added to a confirmed sub-project after its booking and not yet confirmed again
+function npRowNew(d, g, r){ const s = g && d.subs.find(x=>x.id===g.sub); return !!(r && r.at && !r.okAt && s && NP_HOLD.has(s.status)); }
+function npNewRows(d, s){ const out = []; d.groups.forEach(g=>{ if(g.sub===s.id) (g.items||[]).forEach(r=>{ if(npRowNew(d, g, r)) out.push({ g, r }); }); }); return out; }
 // what every project holds: itemId -> [[from, until, qty, projectId, groupId, priority, own]]
 function npBusyIndex(self, noHv){
   const idx = {};
@@ -17628,7 +17632,7 @@ function npGear(body){
   const idx = npBusyIndex();
   body.innerHTML = `<div class="card np-subchips">${d.subs.map(x=>{ const n = npTotals(d, x.id).count; return `<button class="chip ${x.id===s.id?'active':''}" data-ro-ok data-gsub="${npE(x.id)}" style="--c:${npE(x.color||'#888')}"><i class="np-dot"></i>${npE(x.name)} <span class="count-badge">${fmt(n,0)}</span></button>`; }).join('')}
       <span class="np-subst">${npStatusSelect(s.status||'draft', `id="npGSt" ${ed?'':'disabled'}`)}
-      ${ed && !NP_HOLD.has(s.status) ? `<button class="btn small primary" id="npBook" title="Pažymėti „Patvirtinta“ – įranga rezervuojama">✓ Rezervuoti įrangą</button>` : ''}</span></div>
+      ${ed && !NP_HOLD.has(s.status) ? `<button class="btn small primary" id="npBook" title="Pažymėti „Patvirtinta“ – įranga rezervuojama">✓ Rezervuoti įrangą</button>` : ''}${ed && NP_HOLD.has(s.status) && npNewRows(d, s).length ? `<button class="btn small primary" id="npBookNew" title="Patvirtinti po patvirtinimo pridėtus daiktus – jie rezervuojami">✓ Patvirtinti naujus daiktus (${npNewRows(d, s).length})</button>` : ''}</span></div>
     <div class="np-gear">
       <div class="card np-wh">
         <div class="fb-sec" style="margin:0;">Sandėlis</div>
@@ -17649,6 +17653,14 @@ function npGear(body){
     const sh = npShortages(d, idx).filter(x=>x.g.sub===s.id);
     if(sh.length && !(await uiConfirm(`Trūksta ${sh.length} daikt. Vis tiek rezervuoti?`))) return;
     const was = npSetSubStatus(d, s, 'confirmed'); npLog(`${s.name}: ${npSt(was)[1]} → Patvirtinta (įranga rezervuota)`); npTouch(true); toast('✓ '+s.name+': įranga rezervuota');
+  };
+  const bn = document.getElementById('npBookNew'); if(bn) bn.onclick = async ()=>{
+    const nw = npNewRows(d, s), ids = new Set(nw.map(x=>x.r.id));
+    const sh = npShortages(d, idx).filter(x=>x.g.sub===s.id && ids.has(x.r.id));
+    if(sh.length && !(await uiConfirm(`Naujiems daiktams trūksta: ${sh.length} daikt. Vis tiek patvirtinti?`))) return;
+    const now = new Date().toISOString(); nw.forEach(x=>{ x.r.okAt = now; });
+    npLog(`${s.name}: patvirtinti nauji daiktai (${nw.length}): ${nw.map(x=>{ const it = x.r.item ? getItem(x.r.item) : null; return (it ? npRowName(x.r, it) : (x.r.name||'')) + ' ×' + fmt(x.r.qty); }).join(', ')}`);
+    npTouch(true); toast('✓ '+s.name+': nauji daiktai patvirtinti');
   };
   const q = document.getElementById('npWhQ');
   q.oninput = ()=>{ NP.whQ = q.value; npTree(idx); };
@@ -18069,7 +18081,7 @@ function npGroups(idx){
         const par = r.parent ? g.items.find(x=>x.id===r.parent) : null, li = it ? LI(it.id) : null;
         const ldCls = npRowLoadCls(li) || (npSubUnknown(it) ? 'bad subq' : '');
         return `${accHead}<div class="np-ir ${ldCls || (fr && fr.free<0 ? 'bad' : booked && (it || r.bundle) ? 'booked' : '')} ${par ? 'child' : ''} ${r.bundle ? 'bundle' : ''}" data-irow="${npE(r.id)}">
-          <span class="np-iname">${ed && !par ? `<button type="button" class="np-grip" data-grip="${npE(r.id)}" title="Tempk – perkelti aukštyn / žemyn ar į kitą grupę" aria-label="Perkelti">${slIcon('drag')}</button>` : ''}${par ? '<i class="np-sub-ar">↳</i>' : ''}${r.bundle ? `<b>📦 ${npE(r.name||'Rinkinys')}</b><small>rinkinys · ${g.items.filter(x=>x.parent===r.id).length} daikt.</small>` : it ? `<b class="np-rname">${npE(npRowName(r, it))}${ed ? `<button type="button" class="np-ren" data-iren="${npE(r.id)}" title="Pakeisti pavadinimą šiame projekte / pridėti priesagą">✎</button>` : ''}</b>${r.label ? `<small class="np-orig">sandėlyje: ${npE(it.name)}</small>` : ''}${(()=>{ const c = typeof stkInvFor==='function' ? stkInvFor(it.id, it.qty) : null; return c && !c.ok ? `<small class="np-invw" title="${npE(stkInvText(c))}">⚠ ${npE(stkInvText(c))}</small>` : ''; })()}<small>${par ? (par.bundle ? 'rinkinio dalis' : 'priedas') + (r.per!=null ? ' · '+fmt(r.per,2)+' / vnt.' : '') : npE(GROUP_LABEL[it.group]||'')+' · '+npE(it.folder||'')}</small>${li ? npLoadBadges(li) : ''}${r.acc && Object.keys(r.acc).length ? `<small class="np-accof" title="Bendras priedo kiekis">priedas: ${Object.entries(r.acc).map(([pid, per])=>{ const p = g.items.find(x=>x.id===pid), pi = p && getItem(p.item); return p ? npE(fmt(offerNum(p.qty)*offerNum(per),0)+' × '+(pi ? npRowName(p, pi) : (p.name||'daiktas'))) : ''; }).filter(Boolean).join(', ')}${offerNum(r.own) ? ' · atskirai '+npE(fmt(offerNum(r.own),0)) : ''}</small>` : ''}` : `<input type="text" data-iname="${npE(r.id)}" value="${npE(r.name||'')}" placeholder="Daiktas (ne iš sandėlio)" list="npCustList" autocomplete="off" ${ro}>`}</span>
+          <span class="np-iname">${ed && !par ? `<button type="button" class="np-grip" data-grip="${npE(r.id)}" title="Tempk – perkelti aukštyn / žemyn ar į kitą grupę" aria-label="Perkelti">${slIcon('drag')}</button>` : ''}${par ? '<i class="np-sub-ar">↳</i>' : ''}${r.bundle ? `<b>📦 ${npE(r.name||'Rinkinys')}</b><small>rinkinys · ${g.items.filter(x=>x.parent===r.id).length} daikt.</small>` : it ? `<b class="np-rname">${npE(npRowName(r, it))}${ed ? `<button type="button" class="np-ren" data-iren="${npE(r.id)}" title="Pakeisti pavadinimą šiame projekte / pridėti priesagą">✎</button>` : ''}</b>${r.label ? `<small class="np-orig">sandėlyje: ${npE(it.name)}</small>` : ''}${(()=>{ const c = typeof stkInvFor==='function' ? stkInvFor(it.id, it.qty) : null; return c && !c.ok ? `<small class="np-invw" title="${npE(stkInvText(c))}">⚠ ${npE(stkInvText(c))}</small>` : ''; })()}<small>${par ? (par.bundle ? 'rinkinio dalis' : 'priedas') + (r.per!=null ? ' · '+fmt(r.per,2)+' / vnt.' : '') : npE(GROUP_LABEL[it.group]||'')+' · '+npE(it.folder||'')}</small>${li ? npLoadBadges(li) : ''}${r.acc && Object.keys(r.acc).length ? `<small class="np-accof" title="Bendras priedo kiekis">priedas: ${Object.entries(r.acc).map(([pid, per])=>{ const p = g.items.find(x=>x.id===pid), pi = p && getItem(p.item); return p ? npE(fmt(offerNum(p.qty)*offerNum(per),0)+' × '+(pi ? npRowName(p, pi) : (p.name||'daiktas'))) : ''; }).filter(Boolean).join(', ')}${offerNum(r.own) ? ' · atskirai '+npE(fmt(offerNum(r.own),0)) : ''}</small>` : ''}` : `<input type="text" data-iname="${npE(r.id)}" value="${npE(r.name||'')}" placeholder="Daiktas (ne iš sandėlio)" list="npCustList" autocomplete="off" ${ro}>`}${npRowNew(NP.cur.data, g, r) ? `<small class="np-newrow" title="Pridėta po patvirtinimo – spausk „Patvirtinti naujus daiktus“">● naujas · nepatvirtintas</small>` : ''}</span>
           <input type="number" min="0" data-iqty="${npE(r.id)}" value="${npE(r.qty)}" ${ro}>
           <span class="np-ifree">${fr && fr.sub ? (npSubUnknown(it) ? `<button type="button" class="np-shortbtn" data-ro-ok data-subedit="${npE(it.id)}" title="Įrašyti, iš ko subnuoma">⚠ iš ko? ›</button>` : `<button type="button" class="np-subtag" data-ro-ok data-subedit="${npE(it.id)}" title="Keisti subnuomos informaciją">subnuoma ✎</button>`) : fr ? (fr.free<0 ? `<button type="button" class="np-shortbtn" data-ro-ok data-npshort="${npE(r.id)}" title="Kur dirba ši įranga? (${npE(holds.map(h=>(h.p.data.name||h.p.name)+': '+h.q).join(', '))})">⚠ trūksta ${fmt(-fr.free,0)} ›</button>` : `${fmt(fr.free,0)} / ${fmt(fr.all,0)}`) : '—'}</span>
           <input type="text" data-irem="${npE(r.id)}" value="${npE(r.remark||'')}" placeholder="—" ${ro}>
@@ -26830,7 +26842,7 @@ function tkNotify(id, event){ try{ notifyCall({ kind:'task', task_id:id, event }
    only admins see them and answer: fixed / accepted / rejected. The author
    gets a notification and a note in the app when it is answered.
    ============================================================ */
-const APP_VER = 'v852';
+const APP_VER = 'v853';
 const FB = { ok:null, list:[], ch:null, errs:[], filter:'new', kind:'', open:null };
 const FB_ST = {
   new:{ t:'Naujas', c:'var(--warn)' }, progress:{ t:'Taisoma', c:'#4E9BC9' },
@@ -48342,7 +48354,7 @@ const GUIDE = [
   s:[['Sąrašas', 'Lentelė kaip Rentman: spalva, pavadinimas, būsena, planavimo pradžia ir pabaiga, svoris, tūris, galia, eiga (ar užtenka įrangos, rūšiavimas / krovimas), kas sukūrė, vieta; rikiavimas, Excel, „Ši diena ir ateinantys“.'],
      ['Projektas', '• Bendra (klientas, vieta, datos), Subprojektai su būsena (rezervuoja tik patvirtinti), Laikai.\n• Įranga: kairėje sandėlio paieška ir rinkiniai, grupės (paspaudus pavadinimą – pasirinkti), priedai sumuojami į bendrą eilutę, daiktus galima tempti.\n• Prie kiekvieno daikto – kiek laisva tomis dienomis; trūksta – raudonai. Subnuoma – iš kitų įmonių.\n• „⋯“ – kopijuoti, išsaugoti kaip šabloną, ištrinti.'],
      ['Toliau', 'Projekto įranga → Rūšiavimas (sudėti sandėlyje) → Krovimas (į automobilius). Renginiui susietas projektas duoda renginio įrangos PDF.']],
-  q:[['Kaip sukurti projektą?', 'Projektai → „Naujas“, užpildyk Bendra, pridėk subprojektus, laikus ir įrangą.'],
+  q:[['Patvirtinau projektą, paskui pridėjau daiktą – kaip jį patvirtinti?','Po patvirtinimo pridėti daiktai rodomi „● naujas · nepatvirtintas“. Šalia būsenos spausk „✓ Patvirtinti naujus daiktus (N)“ – programa patikrina, ar jų užtenka, ir juos patvirtina. Jie rezervuojami nuo pridėjimo momento, todėl anksčiau patvirtinti kiti projektai turi pirmenybę.'],['Kaip sukurti projektą?', 'Projektai → „Naujas“, užpildyk Bendra, pridėk subprojektus, laikus ir įrangą.'],
      ['Kodėl PDF nėra datų ir kodų?', 'Daiktų kodai numatytai nerodomi – varnelė „Daiktų kodai“. Laikotarpis (datos prie projekto, subprojektų ir grupių) PDF numatytai nerodomas – įjunk varnelę „Laikotarpis“ PDF lange. Laikai (montavimas ir kt.) – atskira varnelė „Pagrindiniai laikai“.'],
      ['Kaip PDF pakeisti ar paslėpti vadybininką?', 'Projektas → PDF → prie „Projekto informacija“ pasirink Vadybininką: projekto, kitą komandos narį, „Įrašyti kitą…“ arba „Nerodyti“. Pasirinkimas įsimenamas kitam kartui.'],
      ['Kaip įdėti daiktą, kurio nėra sandėlyje?', 'Įranga → kairėje paieškoje įrašyk bet kokį pavadinimą ir spausk „Savas daiktas: …“ (arba grupėje „+ Kitas daiktas“). Pavadinimas įsimenamas: kitą kartą jis bus kairėje skiltyje „Savi daiktai“ ir siūlomas rašant. ✕ – pamiršti pavadinimą šioje naršyklėje.']],
@@ -57639,6 +57651,7 @@ const BTN_ICONS = {"↓": "<path d=\"M12 3v12\"/><path d=\"m7 10 5 5 5-5\"/><pat
 })();
 /* ---------- Atnaujinimai: kas pakeista ir pridėta (nuo 2026-09-22), naujausi viršuje ---------- */
 const CHANGELOG = [
+  { d:'2026-12-03 21:10', v:'v853', k:'fix', t:'Projektai: naujus daiktus galima patvirtinti ir po patvirtinimo', f:'Patvirtintame projekte vėliau pridėti daiktai pažymimi „naujas · nepatvirtintas“, o šalia būsenos atsiranda mygtukas „✓ Patvirtinti naujus daiktus (N)“ – jis patikrina trūkumus ir patvirtina tik naujus daiktus.' },
   { d:'2026-12-03 20:30', v:'v852', k:'fix', t:'Įranga: visur pirmas – inventorizacijos kiekis', f:'Įrangos kiekis visur rodomas toks, koks Inventorizacijoje (pvz. 41); sugadinti / dingę vienetai (Įranga → Pažeista) rodomi atskirai: „3 sugad. · galima 38“ – paieškoje, „Kur suplanuota“, gedimų sąraše ir daikto kortelėje taip pat.' },
   { d:'2026-12-03 19:40', v:'v851', k:'fix', t:'Telefonas: laukelis, į kurį rašai, visada matomas', f:'Telefone paspaudus laukelį (lentelėje, lange ar puslapyje) jis visada pakeliamas virš klaviatūros ir lieka po puslapio antrašte – nebesislepia po klaviatūra.' },
   { d:'2026-12-03 19:00', v:'v850', k:'fix', t:'iPhone: niekas nebesislepia; išdavimuose – nuomininkų atmintis', f:'Visoje programoje langų ir skilčių aukštis skaičiuojamas pagal tikrai matomą ekrano dalį (iPhone Safari juostos, įkirpimas / Dynamic Island, apatinė juosta) – viršus ir apačia nebesislepia; per aukštas langas prasideda nuo viršaus ir slenka. Išdavimuose įvesti nuomininkai įsimenami: kitą kartą pasirenkami iš sąrašo, kodas, kontaktai ir adresas užpildomi patys.' },
