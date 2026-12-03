@@ -2,7 +2,7 @@
 <html lang="lt">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-I8QKTXObcBIaskpIf8zmEe/4kzZOKjPyYbtmYSGj0vE=' 'sha256-vv9m+oyPRW68qVUXAMe4y4YDQXQGRw/ssbxG9+ztxp8=' 'sha256-ft7aXfKw9X/cLsrIhdjLexQS+QM8CUd5ST6H4f9qxPU=' 'sha256-146IJ2YFnli0sfqTrrVnh7sGvzREEd2xVPK0YmqhWJo=' 'sha256-EXWfBoTUsRSR4SVoYsW41o/L8GRefsf+sA6ZDxv2lBw=' 'sha256-yaWTQb6LW8ptqehmHHppOXuO2YnC7xKay8l89Mgo3x0=' 'sha256-rxFEfFc0A9FWAjsf153/OPwo6XvMlWmnItM1i6NQF5E=' 'sha256-rqMa/sFFVPw79YAOHVFqDwz9jyH9uEkjTfwb71tE8y4=' 'sha256-uhreRvNYTAIbjBaKW8VCwnIdhF2RzdJpjJZSDWh4TSM=' 'sha256-gJgdMdFll5uejkG81JqlQfggHNvSi/OEkX2ehPgXt6A=' 'sha256-fxFYfxPTIVp2xsE7rqj7CNBcj9enSGaipx4YzXXT4y0=' https://cdn.jsdelivr.net https://c.dailywebrtc.net; worker-src 'self' blob: https://cdn.jsdelivr.net https://c.dailywebrtc.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com https://yakmikxkcudwloxruhvx.supabase.co; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' blob: https: wss://yakmikxkcudwloxruhvx.supabase.co wss://*.daily.co wss://*.dailywebrtc.net wss://*.dailywebrtc.com; frame-src 'self' blob: data: https:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-I8QKTXObcBIaskpIf8zmEe/4kzZOKjPyYbtmYSGj0vE=' 'sha256-vv9m+oyPRW68qVUXAMe4y4YDQXQGRw/ssbxG9+ztxp8=' 'sha256-ft7aXfKw9X/cLsrIhdjLexQS+QM8CUd5ST6H4f9qxPU=' 'sha256-146IJ2YFnli0sfqTrrVnh7sGvzREEd2xVPK0YmqhWJo=' 'sha256-EXWfBoTUsRSR4SVoYsW41o/L8GRefsf+sA6ZDxv2lBw=' 'sha256-0INRoQgUBoUpYmQBcidNxsQUlOwdzG97sDpuSS36wXk=' 'sha256-rxFEfFc0A9FWAjsf153/OPwo6XvMlWmnItM1i6NQF5E=' 'sha256-rqMa/sFFVPw79YAOHVFqDwz9jyH9uEkjTfwb71tE8y4=' 'sha256-uhreRvNYTAIbjBaKW8VCwnIdhF2RzdJpjJZSDWh4TSM=' 'sha256-gJgdMdFll5uejkG81JqlQfggHNvSi/OEkX2ehPgXt6A=' 'sha256-fxFYfxPTIVp2xsE7rqj7CNBcj9enSGaipx4YzXXT4y0=' https://cdn.jsdelivr.net https://c.dailywebrtc.net; worker-src 'self' blob: https://cdn.jsdelivr.net https://c.dailywebrtc.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com https://yakmikxkcudwloxruhvx.supabase.co; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' blob: https: wss://yakmikxkcudwloxruhvx.supabase.co wss://*.daily.co wss://*.dailywebrtc.net wss://*.dailywebrtc.com; frame-src 'self' blob: data: https:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <script>
 // saskaitos.eventsolutions.lt: the freelancers' invoice page (no app account)
 if(/^saskaitos\./.test(location.hostname)) location.replace((location.protocol==='https:' ? '/saskaitos' : '/saskaitos.html')+location.search);
@@ -5840,6 +5840,14 @@ tbody.v2-ev.open>.v2-main>td{box-shadow:inset 0 -2px 0 var(--accent);}
 .stk-t td.stk-c-name small{display:block;font-size:11px;font-weight:400;}
 .stk-t .stk-c-qty,.stk-t .stk-c-cnt,.stk-t .stk-c-wh,.stk-t .stk-c-diff{text-align:center;min-width:74px;font-variant-numeric:tabular-nums;}
 .stk-t td.stk-c-qty{font-weight:700;}
+.stk-qlast{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:2px 5px;margin-top:3px;font-size:10.5px;font-weight:400;color:var(--text-faint);line-height:1.25;white-space:normal;}
+.stk-qlast svg{width:11px;height:11px;flex:none;} .stk-qlast b{color:var(--text-dim);font-weight:700;}
+.inv-qtyc{min-width:128px;white-space:nowrap;} .inv-qtyc .stk-qlast{justify-content:flex-start;max-width:170px;}
+.inv-qed{width:24px;height:24px;padding:0;margin-left:4px;opacity:.55;vertical-align:middle;} .inv-qed:hover{opacity:1;} .inv-qed svg{width:14px;height:14px;}
+.iq-rows{display:flex;flex-direction:column;gap:8px;margin:10px 0;}
+.iq-r{display:grid;grid-template-columns:1fr 110px;gap:10px;align-items:center;} .iq-r small{display:block;color:var(--text-faint);font-size:11px;}
+.iq-r input{text-align:center;font-weight:700;} .iq-tot{display:flex;justify-content:space-between;font-size:13px;padding:6px 0;border-top:1px solid var(--border);}
+.iq-new{padding:10px;border:1px dashed var(--amber,#F2A93B);border-radius:10px;margin:8px 0;font-size:12.5px;}
 .stk-t .stk-c-note{min-width:220px;max-width:360px;}
 .stk-t .stk-c-arch{min-width:180px;} .stk-c-arch small{display:block;color:var(--text-dim);}
 .stk-t .stk-c-act{width:34px;text-align:center;}
@@ -9650,7 +9658,7 @@ function renderInvRows(){
       <td><input type="number" step="0.5" min="0" value="${it.H||''}" data-f="H" style="width:64px;${missing?'border-color:var(--amber)':''}"></td>
       <td><input type="number" step="0.1" min="0" value="${it.weight||''}" data-f="weight" style="width:70px;"></td>
       <td><input type="number" step="1" min="0" value="${it.power||''}" data-f="power" placeholder="—" style="width:76px;" title="Galingumas, W (1 vnt.)"></td>
-      <td style="color:var(--text-dim)">${it.qty}${grOut(it.id) ? ` <span class="inv-stk bad" title="Sugadinta / dingo (Įranga) – naudoti galima ${stockOf(it)}">${slIcon('alert')} −${grOut(it.id)}</span>` : ''}${(()=>{ const c = typeof stkInvFor==='function' ? stkInvFor(it.id, it.qty) : null; return c ? (c.ok ? ` <span class="inv-stk ok" title="${esc(stkInvText(c))}">✓</span>` : ` <span class="inv-stk bad" title="${esc(stkInvText(c))}">⚠ ${esc(stkFmt(c.inv))}</span>`) : ''; })()}</td>
+      <td style="color:var(--text-dim)" class="inv-qtyc"><span class="inv-qtyv">${it.qty}</span>${canEdit('inventory') ? `<button type="button" class="icon-btn inv-qed" data-qed="${esc(String(it.id))}" data-ro-ok title="Keisti vienetų skaičių (su komentaru)">${slIcon('pencil')}</button>` : ''}${grOut(it.id) ? ` <span class="inv-stk bad" title="Sugadinta / dingo (Įranga) – naudoti galima ${stockOf(it)}">${slIcon('alert')} −${grOut(it.id)}</span>` : ''}${(()=>{ const c = typeof stkInvFor==='function' ? stkInvFor(it.id, it.qty) : null; return c ? (c.ok ? ` <span class="inv-stk ok" title="${esc(stkInvText(c))}">✓</span>` : ` <span class="inv-stk bad" title="${esc(stkInvText(c))}">⚠ ${esc(stkFmt(c.inv))}</span>`) : ''; })()}${(()=>{ const L = typeof stkQLast==='function' ? stkQLast() : null; return L ? stkQLastHtml(L.byItem[String(it.id)], it.qty) : ''; })()}</td>
       ${ipCan() ? `<td class="ip-td"><input type="text" inputmode="decimal" class="ip-in" data-price="${esc(String(it.id))}" value="${IP.map[String(it.id)]!=null ? offerPlain(IP.map[String(it.id)]) : ''}" placeholder="—" data-ro-ok></td>` : ''}
       <td><input type="checkbox" data-f="orientationLocked" ${it.orientationLocked?'checked':''} title="Negalima vartyti — laikyti šia puse aukštyn"></td>
       <td><button type="button" class="btn small sf-btn ${stackFacesSummary(it).cls}" data-sf="${esc(String(it.id))}" data-ro-ok title="Atidaryti 3D: pažymėti, ant kurių plokštumų galima krauti">${slIcon('package')}<span>${esc(stackFacesSummary(it).t)}</span></button></td>
@@ -9674,6 +9682,7 @@ let INV_RT = 0;
 function invBindRows(tbody){
   tbody.querySelectorAll('[data-price]').forEach(el=>el.addEventListener('change', ()=>ipSet(el.dataset.price, el.value, el)));
   tbody.querySelectorAll('[data-acc]').forEach(b=>b.addEventListener('click', ()=>invAccModal(b.dataset.acc)));
+  tbody.querySelectorAll('[data-qed]').forEach(b=>b.addEventListener('click', ()=>invQtyModal(b.dataset.qed)));
   tbody.querySelectorAll('[data-rfid]').forEach(b=>b.addEventListener('click', ()=>rfidItemModal(b.dataset.rfid)));
   tbody.querySelectorAll('[data-ren]').forEach(b=>b.addEventListener('click', async ()=>{ const it = getItem(b.dataset.ren); if(!it) return;
     const nv = await uiPrompt('Daikto pavadinimas – pasikeis visur (sandėlyje, inventorizacijoje, projektuose, renginiuose)', it.name); if(nv==null || !nv.trim() || nv.trim()===it.name) return;
@@ -26764,7 +26773,7 @@ function tkNotify(id, event){ try{ notifyCall({ kind:'task', task_id:id, event }
    only admins see them and answer: fixed / accepted / rejected. The author
    gets a notification and a note in the app when it is answered.
    ============================================================ */
-const APP_VER = 'v845';
+const APP_VER = 'v846';
 const FB = { ok:null, list:[], ch:null, errs:[], filter:'new', kind:'', open:null };
 const FB_ST = {
   new:{ t:'Naujas', c:'var(--warn)' }, progress:{ t:'Taisoma', c:'#4E9BC9' },
@@ -46054,6 +46063,7 @@ async function stkLoad(force){
       // the section list and order (stk_sheets.sql); before that SQL the sections come from the items only
       const sh = await sb.from('stk_sheets').select('*').order('sort'); STK.sheetRows = sh.error ? [] : (sh.data||[]); STK.noSheets = !!sh.error;
       await stkAutoGroup();
+      try{ await stkQLogLoad(); }catch(e){ STK.qlog = []; }
     }catch(e){ STK.err = /does not exist|relation/i.test(e.message||'') ? 'Supabase dar nėra inventorizacijos lentelių: paleisk supabase/sql/stocktake.sql.' : (e.message||String(e)); }
     STK.loaded = true; STK.loading = null; STK.stamp = (STK.stamp||0) + 1;
   })();
@@ -46087,6 +46097,104 @@ async function stkLogAdd(entries){
   const rows = entries.map(e=>Object.assign({ by_name:by }, e));
   const { error } = await sb.from('stk_log').insert(rows);
   if(error) console.warn('stk_log', error.message);
+  else if(STK.qlog){ const at = new Date().toISOString(); rows.slice().reverse().forEach(r=>{ if(STK_QACT.has(r.action)) STK.qlog.unshift(Object.assign({ at }, r)); }); STK.qlogV = (STK.qlogV||0) + 1; }
+}
+/* ---- when a quantity last changed (Įranga and Inventorizacija): the newest stk_log entry – date, the number it became, who ---- */
+const STK_QACT = new Set(['qty', 'warehouse_qty', 'add']);
+async function stkQLogLoad(){
+  const sb = getSb(); if(!sb) return;
+  const { data, error } = await sb.from('stk_log').select('stk_id,name,action,to_v,by_name,at,reason').in('action', [...STK_QACT]).order('at', { ascending:false }).limit(5000);
+  if(error){ STK.qlog = []; return; }
+  STK.qlog = data||[]; STK.qlogV = (STK.qlogV||0) + 1;
+}
+// stk row id → newest entry; Įranga item id → newest entry (through its rows, or by name when the entry has no row)
+function stkQLast(){
+  if(!STK.qlog) return null;
+  const key = STK.qlogV+':'+STK.stamp; if(STK._ql && STK._qlKey===key) return STK._ql;
+  const byRow = {}, byItem = {}, rowOf = new Map(STK.items.map(i=>[i.id, i])), byName = {};
+  allItems(false).forEach(w=>{ byName[normalizeText(w.name)] = String(w.id); });
+  STK.qlog.forEach(l=>{   // newest first: the first one seen wins
+    if(l.stk_id && l.action!=='warehouse_qty' && !byRow[l.stk_id]) byRow[l.stk_id] = l;
+    const r = l.stk_id ? rowOf.get(l.stk_id) : null, wid = r && r.item_id ? String(r.item_id) : (!l.stk_id ? byName[normalizeText(l.name||'')] : null);
+    if(wid && !byItem[wid]) byItem[wid] = l; });
+  STK._ql = { byRow, byItem }; STK._qlKey = key; return STK._ql;
+}
+/* Įranga → ✎ prie kiekio: change the number of units with a required comment. The inventory is the source:
+   the linked inventory rows change (an item not in the inventory yet is added there), Įranga follows (stkWhSync), stk_log keeps who / when / why */
+async function invQtyModal(id){
+  const it = getItem(id); if(!it || !canEdit('inventory')) return;
+  if(!STK.loaded){ toast('Kraunama inventorizacija…'); await stkLoad(); }
+  const can = !STK.err, rows = can ? STK.items.filter(i=>String(i.item_id||'')===String(id) && !i.archived && !i.parent_id) : [];
+  const hasKids = r=>STK.items.some(k=>k.parent_id===r.id && !k.archived);
+  // a new inventory row: the section where items of the same category / folder already are
+  const guess = ()=>{ const cnt = {}, sec = {};
+    STK.items.forEach(r=>{ if(!r.item_id || r.archived || r.parent_id) return; const w = getItem(r.item_id); if(!w || w.group!==it.group) return;
+      cnt[r.sheet] = (cnt[r.sheet]||0) + 1 + (w.folder && w.folder===it.folder ? 5 : 0);
+      if(w.folder && w.folder===it.folder){ const k = r.sheet+'\u0001'+(r.section||''); sec[k] = (sec[k]||0) + 1; } });
+    const sheets = stkSheets().map(x=>x.name), byG = sheets.find(n=>stkSheetGroups(n).includes(it.group));
+    const sh = Object.keys(cnt).sort((a, b)=>cnt[b]-cnt[a])[0] || byG || sheets[0] || 'Kita';
+    const se = (Object.keys(sec).filter(k=>k.startsWith(sh+'\u0001')).sort((a, b)=>sec[b]-sec[a])[0]||'').split('\u0001')[1] || '';
+    return { sh, se, sheets }; };
+  const g = !rows.length && can ? guess() : null;
+  const cur = rows.length ? rows.reduce((a, r)=>a + (+r.qty||0), 0) : whStoredQty(id);
+  openModal(`<h3>Vienetų skaičius: ${esc(it.name)}</h3>
+    <p class="muted" style="margin:0 0 6px;font-size:12.5px;">Dabar: <b>${esc(stkFmt(Math.round(cur*1000)/1000))} vnt.</b>${can ? ' · keičiama ir Inventorizacijoje – abiejose vietose tas pats skaičius' : ''}</p>
+    ${rows.length > 1 ? `<div class="iq-rows">${rows.map(r=>`<label class="iq-r"><span>${esc(r.name)}<small>${esc(r.sheet)}${r.section ? ' / '+esc(r.section) : ''}${hasKids(r) ? ' · atskiri vienetai – keisk Inventorizacijoje' : ''}</small></span>
+        <input type="text" inputmode="decimal" data-iqr="${esc(r.id)}" value="${esc(stkFmt(r.qty))}" ${hasKids(r) ? 'disabled' : ''}></label>`).join('')}
+        <div class="iq-tot"><span>Iš viso</span><b id="iqTot">${esc(stkFmt(cur))} vnt.</b></div></div>`
+    : `<label class="field">Naujas vienetų skaičius<input type="text" inputmode="decimal" id="iqQ" value="${esc(stkFmt(cur))}" ${rows[0] && hasKids(rows[0]) ? 'disabled' : ''}></label>
+       ${rows[0] && hasKids(rows[0]) ? '<p class="muted" style="font-size:12px;">Šis daiktas inventorizacijoje surašytas atskirais vienetais – kiekį keisk Inventorizacijoje.</p>' : ''}`}
+    ${g ? `<div class="iq-new"><b>Šio daikto Inventorizacijoje dar nėra</b> – išsaugojus jis bus įtrauktas.
+        <div style="display:grid;grid-template-columns:1fr 1fr;margin-top:8px;gap:8px;"><label class="field">Skyrius<select id="iqSh">${g.sheets.concat(g.sheets.includes(g.sh) ? [] : [g.sh]).map(n=>`<option ${n===g.sh?'selected':''}>${esc(n)}</option>`).join('')}</select></label>
+        <label class="field">Grupė skyriuje<input type="text" id="iqSe" value="${esc(g.se)}" placeholder="—"></label></div></div>` : ''}
+    <label class="field" style="margin-top:8px;">Komentaras <small class="muted">(būtinas – kodėl keičiasi)</small><textarea id="iqWhy" rows="2" placeholder="pvz. nupirkta 4 vnt., 1 nurašytas, rasta sandėlyje…"></textarea></label>
+    <div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px;"><button type="button" class="btn" id="iqX">Atšaukti</button><button type="button" class="btn primary" id="iqS">Išsaugoti</button></div>`);
+  const $i = x=>document.getElementById(x);
+  const tot = ()=>{ const t = $i('iqTot'); if(!t) return; let n = 0; document.querySelectorAll('[data-iqr]').forEach(inp=>{ n += stkNum(inp.value)||0; }); t.textContent = stkFmt(Math.round(n*1000)/1000)+' vnt.'; };
+  document.querySelectorAll('[data-iqr]').forEach(inp=>inp.oninput = tot);
+  $i('iqX').onclick = ()=>closeModal();
+  setTimeout(()=>{ const f = $i('iqQ') || document.querySelector('[data-iqr]:not([disabled])'); if(f){ f.focus(); f.select(); } }, 30);
+  $i('iqS').onclick = async ()=>{
+    const why = $i('iqWhy').value.trim();
+    // the new numbers per row (or the one number)
+    const want = [];
+    if(rows.length > 1){ for(const inp of document.querySelectorAll('[data-iqr]:not([disabled])')){ const n = stkNum(inp.value.trim()); if(n==null || n<0){ toast('Kiekis turi būti skaičius.'); inp.focus(); return; }
+      const r = rows.find(x=>x.id===inp.dataset.iqr); if(r && Math.abs((+r.qty||0) - n) > 0.0005 || (r && r.qty==null)) want.push([r, n]); } }
+    else { const inp = $i('iqQ'); if(inp.disabled){ closeModal(); return; } const n = stkNum(inp.value.trim()); if(n==null || n<0){ toast('Kiekis turi būti skaičius.'); inp.focus(); return; }
+      if(rows[0]){ if(rows[0].qty==null || Math.abs((+rows[0].qty||0) - n) > 0.0005) want.push([rows[0], n]); }
+      else if(g || Math.abs(whStoredQty(id) - n) > 0.0005) want.push([null, n]); }
+    if(!want.length){ toast('Kiekis nepasikeitė.'); return; }
+    if(why.length < STK_REASON_MIN){ toast('Įrašyk komentarą – kodėl keičiasi kiekis.'); $i('iqWhy').focus(); return; }
+    $i('iqS').disabled = true;
+    const log = [];
+    try{
+      if(!can){   // no inventory (tables / rights): Įranga only, still logged
+        const n = want[0][1], was = whStoredQty(id); updateItem(id, { qty:n });
+        log.push({ stk_id:null, sheet:'', name:it.name, action:'warehouse_qty', from_v:stkFmt(was), to_v:stkFmt(n), reason:why });
+      } else if(!rows.length){
+        const sh = $i('iqSh').value, se = $i('iqSe').value.trim(), n = want[0][1];
+        const same = STK.items.filter(i=>i.sheet===sh), inSec = same.filter(i=>(i.section||'')===se || (i.section||'').startsWith(se+' / '));
+        const sort = inSec.length ? Math.max(...inSec.map(i=>i.sort)) + 0.001 : (same.length ? Math.max(...same.map(i=>i.sort)) + 1 : (STK.items.length ? Math.max(...STK.items.map(i=>i.sort)) + 1000 : 0));
+        const row = stkFixItem({ id:stkId('i'), sheet:sh, section:se, name:it.name, qty:n, comment:'', extra:{}, color:'', item_id:String(id), archived:false, sort, sheet_sort: same[0] && same[0].sheet_sort!=null ? same[0].sheet_sort : sort });
+        await stkSaveItems([stkRow(row)]); STK.items.push(row);
+        log.push({ stk_id:row.id, sheet:sh, name:it.name, action:'add', from_v:'', to_v:stkFmt(n), reason:'pridėta iš Įrangos: '+why });
+        stkWhSync([id], why, log);
+      } else {
+        const was = {}; want.forEach(([r, n])=>{ was[r.id] = r.qty; log.push({ stk_id:r.id, sheet:r.sheet, name:r.name, action:'qty', from_v:stkFmt(r.qty), to_v:stkFmt(n), reason:why }); r.qty = n; });
+        try{ await stkSaveItems(want.map(([r])=>stkRow(r))); }catch(e){ want.forEach(([r])=>{ r.qty = was[r.id]; }); throw e; }
+        stkWhSync([id], why, log);
+      }
+      await stkLogAdd(log); closeModal();
+      toast('Išsaugota: '+it.name+' – '+stkFmt(getItem(id).qty)+' vnt.'+(can && !rows.length ? ' · įtraukta į Inventorizaciją' : ''));
+      refreshInv();
+    }catch(e){ $i('iqS').disabled = false; toast('Nepavyko išsaugoti: '+e.message); }
+  };
+}
+function stkQWhen(at){ const d = new Date(at); if(isNaN(d)) return ''; const p = n=>String(n).padStart(2, '0'); return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes()); }
+function stkQLastHtml(l, final){
+  if(!l) return '';
+  const v = final!=null ? stkFmt(final) : (l.to_v||'');
+  return `<div class="stk-qlast" title="${esc('Paskutinis kiekio pakeitimas: '+stkQWhen(l.at)+' · '+(l.by_name||'')+(v ? ' · liko '+v+' vnt.' : '')+(l.reason ? '\nKomentaras: '+l.reason : ''))}">${slIcon('clock')}<span>${esc(stkQWhen(l.at))}</span>${v ? `<b>${esc(v)}</b>` : ''}<span>${esc(l.by_name||'')}</span></div>`;
 }
 async function stkSaveItems(rows){
   STK.qv = (STK.qv||0) + 1;   // quantities / links may have changed: Įranga reads them again
@@ -46247,7 +46355,7 @@ function stkRenderTable(box){
     const tint = stkStrong(it.color) ? ` style="--stk-tint:#${esc(it.color)}"` : '';
     let h = `<tr class="stk-row${kid?' stk-kid':''}${p?' pend':''}${stkStrong(it.color)?' tinted':''}${kids.length?' has-kids':''}" data-stk="${esc(it.id)}"${tint}>
       <td class="stk-c-name">${!kid && ed && !STK.arch && !STK.q ? `<span class="stk-drag" data-stkdrag="${esc(it.id)}" title="Tempk aukštyn ar žemyn – ir į kitą grupę">⠿</span>` : ''}${kids.length ? `<button type="button" class="stk-fold${open?' open':''}" data-stkfold="${esc(it.id)}" title="${open?'Sutraukti':'Rodyti atskirus vienetus'}">▸</button>` : ''}<span class="stk-nm">${esc(it.name)}</span>${kids.length ? `<small class="stk-units">${kids.length} atsk. vnt.</small>` : ''}${extra.length ? `<span class="stk-info" title="${esc(extra.map(([k,v])=>k.replace(/:$/,'')+': '+stkFmt(v)).join('\n'))}">ⓘ</span>` : ''}${wh ? `<button type="button" class="stk-link" data-stkask="${esc(it.id)}" title="Susieta su Įrangos daiktu – paspausk, jei reikia pakeisti ar atsieti">↔ ${esc(wh.name)}</button>` : ''}${!kid && !STK.arch && stkNeedsLink(it) && (c=>c.length && !stkSure(c))(stkCandsOf(it)) ? `<button type="button" class="stk-ask-b" data-stkask="${esc(it.id)}" title="Gal tai Įrangos „${esc(stkCandsOf(it)[0].w.name)}“? Paspausk ir patikslink">!</button>` : ''}</td>
-      <td class="stk-c-qty">${ed && !STK.arch ? `<input class="stk-qty" inputmode="decimal" data-stkqty="${esc(it.id)}" value="${esc(stkFmt(qty))}" title="Keičiant kiekį reikės nurodyti priežastį">` : esc(stkFmt(qty!=null ? qty : it.qty_text))}</td>
+      <td class="stk-c-qty">${ed && !STK.arch ? `<input class="stk-qty" inputmode="decimal" data-stkqty="${esc(it.id)}" value="${esc(stkFmt(qty))}" title="Keičiant kiekį reikės nurodyti priežastį">` : esc(stkFmt(qty!=null ? qty : it.qty_text))}${(()=>{ const L = stkQLast(); return L ? stkQLastHtml(L.byRow[it.id]) : ''; })()}</td>
       ${cols.map(s=>{ const v = s.counts[it.id];
         if(draft && s.id===draft.id && ed && !STK.arch){
           const ks = kids.map(k=>stkNum(s.counts[k.id])).filter(x=>x!=null), hint = ks.length ? stkFmt(ks.reduce((a,b)=>a+b,0)) : '–';
@@ -48154,7 +48262,8 @@ const GUIDE = [
      ['Daiktas', 'Kiekis, matmenys, svoris, galia (W), „Kraunama ant“ (3D – ant kurių plokštumų galima krauti), priedai, kainos (mato Admin ir Projektų vadovai), RFID vienetai.'],
      ['Kur suplanuota', 'Mygtukas „Kur suplanuota“ – daiktas ir laikotarpis: visi renginiai, projektai ir Rentman projektai su kiekiais.'],
      ['Daikto kortelė', 'Paieškoje paspaudus daiktą – laisvumas pasirinktą dieną, paskutiniai renginiai, gedimai ir remontai (žr. „Paieška“).']],
-  q:[['Kaip išdavime pasirinkti įrangą?', 'Naujame išdavime (ar išskleistoje kortelėje) į paieškos laukelį rašyk daikto pavadinimą, kodą ar kategoriją → pasirink (Enter arba pele) → įrašyk vienetus. Prie daikto matosi, kiek laisva išdavimo–grąžinimo dienomis; jei neužtenka – raudonai „trūksta N“. Ko nėra sandėlyje – rašyk į „Kita“.'],
+  q:[['Kaip pakeisti daikto vienetų skaičių?', 'Įranga → prie kiekio paspausk pieštuką, įrašyk naują skaičių ir būtiną komentarą (kodėl keičiasi). Kiekis pasikeičia ir Inventorizacijoje; jei daikto ten dar nėra – jis įtraukiamas į pasirinktą skyrių. Po kiekiu matyti paskutinis pakeitimas: data, koks skaičius liko ir kas keitė (užvedus – komentaras).'],
+     ['Kaip išdavime pasirinkti įrangą?', 'Naujame išdavime (ar išskleistoje kortelėje) į paieškos laukelį rašyk daikto pavadinimą, kodą ar kategoriją → pasirink (Enter arba pele) → įrašyk vienetus. Prie daikto matosi, kiek laisva išdavimo–grąžinimo dienomis; jei neužtenka – raudonai „trūksta N“. Ko nėra sandėlyje – rašyk į „Kita“.'],
      ['Kaip sužinoti, kur daiktas suplanuotas?', 'Įranga → „Kur suplanuota“ arba paieškoje paspausk daiktą.'],
      ['Kaip pervadinti daiktą?', 'Įrangoje prie pavadinimo ✎ – naujas pavadinimas pasikeičia visur.']],
   rel:['search','gear','works','stocktake','newproj','rules'], kw:'iranga sandelis daiktas kiekis matmenys svoris galia priedai rinkiniai rfid kodas' },
@@ -48201,7 +48310,8 @@ const GUIDE = [
      ['Užbaigtos inventorizacijos taisymas', 'Prie užbaigtos inventorizacijos datos (stulpelio antraštėje) – 🔧: paspaudus to stulpelio skaičius galima keisti (išsaugoma iš karto, Enter – kitas daiktas), ✓ – baigti. Kiekvienas pakeitimas įsimenamas: kas, kada, iš kiek į kiek. Jei taisyta ne tą dieną, kai inventorizuota, prie skaičiaus atsiranda ✱ – užvedus pelę matosi, kas ir kada taisė. Visi pataisymai – ir Istorijoje.'],
      ['Tvarka', 'Kiekvieną daiktą gali tempti už „⠿“ (kairėje prie pavadinimo) aukštyn ar žemyn. Numetus kitoje grupėje ar pogrupyje (arba ant jo pilkos juostos), daiktas pereina į tą grupę – tai matosi Istorijoje.'],
      ['Grupės', 'Pilkos eilutės – grupės (pvz. „32A 5pol“) ir pogrupiai (pvz. „Spare“). „⋯“ prie jų: pervadinti, priskirti šio skyriaus daiktų, naujas pogrupis, ↑ ↓ tvarka, ištrinti (daiktai lieka be grupės / pakyla į grupę arba archyvuojami su priežastimi). „+ Grupė“ – nauja grupė. Pridedant ar redaguojant daiktą – „Grupė“ ir „Pogrupis“.']],
-  q:[['Kaip pervadinti ar ištrinti inventorizacijos skyrių?', 'Inventorizacija → „⚙ Skyriai“ → „Pervadinti“ arba „Ištrinti“ (įrašai priežastį). Ten pat – „+ Naujas skyrius“ ir tvarka ↑ ↓.'],
+  q:[['Kur matyti, kas ir kada keitė kiekį?', 'Po kiekiu (Inventorizacijoje ir Įrangoje) – paskutinio pakeitimo data, galutinis skaičius ir kas keitė; užvedus pelę – komentaras. Visa istorija – eilutės meniu → „Istorija“.'],
+     ['Kaip pervadinti ar ištrinti inventorizacijos skyrių?', 'Inventorizacija → „⚙ Skyriai“ → „Pervadinti“ arba „Ištrinti“ (įrašai priežastį). Ten pat – „+ Naujas skyrius“ ir tvarka ↑ ↓.'],
      ['Kaip naujam daiktui priskirti RFID žymą?', '„+ Daiktas“ (arba „⋯“ → „Redaguoti“) → laukelis „RFID žymos“: nuskenuok žymas (po kiekvienos – nauja eilutė) → „Pridėti“ / „Išsaugoti“. Jau kitam daiktui priskirta žyma nepriimama.'],
      ['Kaip pakeisti ar atšaukti susiejimą su Įranga?', 'Paspausk „↔ …“ po daikto pavadinimu (arba „⋯“ → „↔ Įrangos daiktas“) → „Atsieti“ arba „Pakeisti į …“ / „Kitas Įrangos daiktas…“.'],
      ['Ką reiškia ✱ prie inventorizacijos skaičiaus?', 'Skaičius pataisytas vėliau, ne tą dieną, kai buvo inventorizacija. Užvesk pelę ant ✱ – matysi, kas, kada ir iš kokio skaičiaus pakeitė.'],
@@ -57420,6 +57530,7 @@ const BTN_ICONS = {"↓": "<path d=\"M12 3v12\"/><path d=\"m7 10 5 5 5-5\"/><pat
 })();
 /* ---------- Atnaujinimai: kas pakeista ir pridėta (nuo 2026-09-22), naujausi viršuje ---------- */
 const CHANGELOG = [
+  { d:'2026-12-03 15:30', v:'v846', k:'new', t:'Įranga: vienetų skaičius su komentaru ir pakeitimų žyma', f:'Įrangoje prie kiekio – pieštukas: naujas vienetų skaičius ir būtinas komentaras. Kiekis keičiasi ir Inventorizacijoje; daiktas, kurio ten dar nėra, įtraukiamas į pasirinktą skyrių. Po kiekiu (Įrangoje ir Inventorizacijoje) – paskutinio pakeitimo data, galutinis skaičius ir kas keitė; užvedus – komentaras.' },
   { d:'2026-12-03 14:30', v:'v845', k:'new', t:'Projektai: savi daiktai (ne iš sandėlio) įsimenami', f:'Pildant įrangą galima įdėti bet kokį daiktą ne iš sandėlio: kairėje paieškoje įrašyk pavadinimą ir spausk „Savas daiktas“ arba grupėje „+ Kitas daiktas“. Pavadinimas įsimenamas – kitą kartą jis kairėje skiltyje „Savi daiktai“ ir siūlomas rašant (iš visų komandos projektų).' },
   { d:'2026-12-03 13:40', v:'v844', k:'fix', t:'Projektai: sąrašo eilutės kaitaliojasi', f:'Projektų lentelėje eilutės pakaitomis šviesesnės ir tamsesnės (tamsioje temoje kas antra šviesesnė, šviesioje – tamsesnė), kad lengviau atskirti renginius.' },
   { d:'2026-12-03 13:00', v:'v843', k:'fix', t:'Projektai: grupių antraštės išsiskiria', f:'Projekto grupių antraštės (pvz. Šviesa: Prietaisai, FOG/FX, Valdymas…) – atskira juosta: tamsioje temoje šviesesnė, šviesioje – tamsesnė, pavadinimas stambesnis ir ryškesnis; pasirinkta grupė – spalvota juosta. Grupes lengva atskirti nuo daiktų.' },
