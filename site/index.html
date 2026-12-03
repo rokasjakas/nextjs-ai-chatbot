@@ -2,7 +2,7 @@
 <html lang="lt">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-I8QKTXObcBIaskpIf8zmEe/4kzZOKjPyYbtmYSGj0vE=' 'sha256-vv9m+oyPRW68qVUXAMe4y4YDQXQGRw/ssbxG9+ztxp8=' 'sha256-ft7aXfKw9X/cLsrIhdjLexQS+QM8CUd5ST6H4f9qxPU=' 'sha256-146IJ2YFnli0sfqTrrVnh7sGvzREEd2xVPK0YmqhWJo=' 'sha256-EXWfBoTUsRSR4SVoYsW41o/L8GRefsf+sA6ZDxv2lBw=' 'sha256-+5PaZe2lpZEBoJHh6b24mYukkcEUglsBUxpkvFHDpck=' 'sha256-rxFEfFc0A9FWAjsf153/OPwo6XvMlWmnItM1i6NQF5E=' 'sha256-rqMa/sFFVPw79YAOHVFqDwz9jyH9uEkjTfwb71tE8y4=' 'sha256-uhreRvNYTAIbjBaKW8VCwnIdhF2RzdJpjJZSDWh4TSM=' 'sha256-gJgdMdFll5uejkG81JqlQfggHNvSi/OEkX2ehPgXt6A=' 'sha256-fxFYfxPTIVp2xsE7rqj7CNBcj9enSGaipx4YzXXT4y0=' https://cdn.jsdelivr.net https://c.dailywebrtc.net; worker-src 'self' blob: https://cdn.jsdelivr.net https://c.dailywebrtc.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com https://yakmikxkcudwloxruhvx.supabase.co; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' blob: https: wss://yakmikxkcudwloxruhvx.supabase.co wss://*.daily.co wss://*.dailywebrtc.net wss://*.dailywebrtc.com; frame-src 'self' blob: data: https:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-I8QKTXObcBIaskpIf8zmEe/4kzZOKjPyYbtmYSGj0vE=' 'sha256-vv9m+oyPRW68qVUXAMe4y4YDQXQGRw/ssbxG9+ztxp8=' 'sha256-ft7aXfKw9X/cLsrIhdjLexQS+QM8CUd5ST6H4f9qxPU=' 'sha256-146IJ2YFnli0sfqTrrVnh7sGvzREEd2xVPK0YmqhWJo=' 'sha256-EXWfBoTUsRSR4SVoYsW41o/L8GRefsf+sA6ZDxv2lBw=' 'sha256-yaWTQb6LW8ptqehmHHppOXuO2YnC7xKay8l89Mgo3x0=' 'sha256-rxFEfFc0A9FWAjsf153/OPwo6XvMlWmnItM1i6NQF5E=' 'sha256-rqMa/sFFVPw79YAOHVFqDwz9jyH9uEkjTfwb71tE8y4=' 'sha256-uhreRvNYTAIbjBaKW8VCwnIdhF2RzdJpjJZSDWh4TSM=' 'sha256-gJgdMdFll5uejkG81JqlQfggHNvSi/OEkX2ehPgXt6A=' 'sha256-fxFYfxPTIVp2xsE7rqj7CNBcj9enSGaipx4YzXXT4y0=' https://cdn.jsdelivr.net https://c.dailywebrtc.net; worker-src 'self' blob: https://cdn.jsdelivr.net https://c.dailywebrtc.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com https://yakmikxkcudwloxruhvx.supabase.co; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' blob: https: wss://yakmikxkcudwloxruhvx.supabase.co wss://*.daily.co wss://*.dailywebrtc.net wss://*.dailywebrtc.com; frame-src 'self' blob: data: https:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <script>
 // saskaitos.eventsolutions.lt: the freelancers' invoice page (no app account)
 if(/^saskaitos\./.test(location.hostname)) location.replace((location.protocol==='https:' ? '/saskaitos' : '/saskaitos.html')+location.search);
@@ -5360,6 +5360,7 @@ input.np-gname:focus{border-color:var(--border);background:var(--input);}
 @keyframes npFlash{from{background:color-mix(in srgb, var(--accent) 30%, transparent);}to{background:transparent;}}
 .np-icustom{background:none;border:none;color:var(--text-dim);font:12px var(--font-body);cursor:pointer;padding:6px 0 0;}
 .np-icustom:hover{color:var(--text);}
+.np-ti .np-cforget{width:24px;height:24px;padding:0;opacity:.45;flex:none;} .np-ti .np-cforget:hover{opacity:1;}
 .np-crows,.np-frows{display:flex;flex-direction:column;gap:4px;}
 .np-cr{display:grid;grid-template-columns:minmax(120px,1.4fr) minmax(110px,1fr) 70px 90px 110px 30px;gap:6px;align-items:center;}
 .np-ch,.np-fh{font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.04em;}
@@ -17792,15 +17793,22 @@ function npTree(idx){
         const fr = npFree(it.id, sp, idx, null, pr), have = inGrp[it.id]||0, acc = invAcc(it);
         return `<div class="np-ti ${fr.free<0?'bad':fr.free===0?'zero':''}"><span class="np-tin"><b>${npE(it.name)}${fr.inv && !fr.inv.ok ? ` <em class="np-invw" title="${npE(stkInvText(fr.inv)+(fr.inv.inv < fr.inv.wh ? ' – rezervuoti galima tik '+stkFmt(fr.inv.inv) : ''))}">⚠ inv. ${fmt(fr.inv.inv,0)}/${fmt(fr.inv.wh,0)}</em>` : ''}</b><small>${it.code?npE(it.code)+' · ':''}${fr.sub ? 'subnuoma'+(it.pack ? ' · '+npE(it.pack) : '') : `liko <b>${fmt(fr.free,0)}</b> / ${fmt(fr.all,0)}`}${have ? ` · grupėje ${fmt(have,0)}` : ''}${acc.length ? ` · <span class="np-acchint" title="${npE(acc.map(a=>{ const x = getItem(a.id); return (x?x.name:'?')+' × '+a.qty; }).join('\n'))}">🔗 +${acc.length} pried.</span>` : ''}</small></span>
           ${qtyAdd(it.id, 'Pridėti į „'+(g?g.name:'')+'“')}</div>`; }).join('')}</div>`).join('') : ''}</div>`; }).join('');
+  const cust = npCustMem().filter(c=>match(c.name)), qRaw = (NP.whQ||'').trim();
+  const custNew = ed && g && qRaw && !cust.some(c=>normalizeText(c.name)===normalizeText(qRaw)) ? `<div class="np-ti np-subnew"><span class="np-tin"><b>${slIcon('plus')} Savas daiktas: „${npE(qRaw)}“</b><small>ne iš sandėlio – įsimenamas kitiems kartams</small></span>${qtyAdd('cnew:', 'Pridėti kaip savą daiktą')}</div>` : '';
+  const custHtml = (cust.length || custNew) && (words.length || ed) ? `<div class="np-tg ${open('__c')?'open':''}"><button class="np-tgh" data-ro-ok data-tg="__c" style="--c:#9C7BD9"><i class="np-dot"></i>Savi daiktai <span class="count-badge">${cust.length}</span><span class="np-car">›</span></button>
+    ${open('__c') ? custNew + cust.slice(0, 200).map(c=>`<div class="np-ti"><span class="np-tin"><b>${npE(c.name)}</b><small>savas daiktas (ne iš sandėlio)</small></span>${qtyAdd('c:'+c.name, 'Pridėti į „'+(g?g.name:'')+'“')}${ed ? `<button type="button" class="icon-btn np-cforget" data-ro-ok data-cforget="${npE(c.name)}" title="Pamiršti šį pavadinimą (šioje naršyklėje)">${slIcon('close')}</button>` : ''}</div>`).join('') : ''}</div>` : '';
   const wantSub = words.length && (words.some(w=>/nuom/.test(w)) || !items.length);
   const subHtml = wantSub && ed && g ? `<div class="np-tg open"><div class="np-ti np-subnew"><span class="np-tin"><b>↔ Subnuoma</b><small>daiktas iš kito nuomotojo – įvesk kiekį ir spausk +</small></span>${qtyAdd('new:sub', 'Pridėti subnuomą')}</div></div>` : '';
-  box.innerHTML = subHtml + (words.length ? itemsHtml + bundleHtml : bundleHtml + itemsHtml);
+  box.innerHTML = subHtml + (words.length ? itemsHtml + bundleHtml + custHtml : bundleHtml + custHtml + itemsHtml);
   if(!box.innerHTML) box.innerHTML = '<div class="empty-state">Nieko nerasta.</div>';
   box.querySelectorAll('[data-tg]').forEach(b=>b.onclick = ()=>{ NP.whOpen[b.dataset.tg] = !NP.whOpen[b.dataset.tg]; npTree(idx); });
   const add = key=>{ const inp = box.querySelector(`[data-tq="${CSS.escape(key)}"]`), q = Math.round(offerNum(inp ? inp.value : 1));
     if(!(q>0)){ toast('Įrašyk kiekį.'); if(inp){ inp.focus(); inp.select(); } return; }
     if(key==='new:sub'){ npSubrentModal(q, words.some(w=>/nuom/.test(w)) ? '' : NP.whQ.trim()); return; }
+    if(key==='cnew:'){ npAddCustom(NP.whQ, q); return; }
+    if(key.startsWith('c:')){ npAddCustom(key.slice(2), q); return; }
     if(key.startsWith('b:')) npAddBundle(key.slice(2), q); else npAddItem(key, q); };
+  box.querySelectorAll('[data-cforget]').forEach(b=>b.onclick = e=>{ e.stopPropagation(); npCustForget(b.dataset.cforget); toast('Pamiršta: „'+b.dataset.cforget+'“'); npTree(idx); });
   box.querySelectorAll('[data-add]').forEach(b=>b.onclick = ()=>add(b.dataset.add));
   box.querySelectorAll('[data-tq]').forEach(inp=>{
     inp.onfocus = ()=>inp.select();
@@ -17816,6 +17824,36 @@ function npBundleFree(b, sp, idx, pr){
   return v.length ? Math.min(...v) : 0;
 }
 function npSoftSave(){ if(!npEditGate()) return; NP.dirty = true; NP.savedMsg = 'Saugoma…'; clearTimeout(NP.saveT); NP.saveT = setTimeout(npSave, 700); npSavedShow(); }
+// own items (not from the warehouse): every name ever typed – from all projects (the whole team) + this browser; ✕ hides one here
+function npCustMem(){
+  const ls = k=>{ try{ const a = JSON.parse(localStorage.getItem(k)||'[]'); return Array.isArray(a) ? a : []; }catch(e){ return []; } };
+  const hide = new Set(ls('npCustHide').map(x=>normalizeText(x))), m = new Map();
+  const put = (n, w)=>{ n = String(n||'').trim(); if(!n) return; const k = normalizeText(n); if(hide.has(k)) return; const o = m.get(k); if(o) o.n += w; else m.set(k, { name:n, n:w }); };
+  ls('npCustMem').forEach(n=>put(n, 1));
+  (NP.list||[]).concat(NP.cur ? [NP.cur] : []).forEach(p=>((p.data||{}).groups||[]).forEach(g=>(g.items||[]).forEach(r=>{ if((r.item==='' || r.item==null) && !r.bundle && !r.parent) put(r.name, 1); })));
+  return [...m.values()].sort((a, b)=>b.n - a.n || a.name.localeCompare(b.name, 'lt'));
+}
+function npCustRemember(name){
+  name = String(name||'').trim(); if(!name) return; const k = normalizeText(name);
+  let a = []; try{ a = JSON.parse(localStorage.getItem('npCustMem')||'[]'); }catch(e){}
+  a = [name].concat(a.filter(x=>normalizeText(x)!==k)).slice(0, 500); try{ localStorage.setItem('npCustMem', JSON.stringify(a)); }catch(e){}
+  let h = []; try{ h = JSON.parse(localStorage.getItem('npCustHide')||'[]'); }catch(e){}
+  if(h.some(x=>normalizeText(x)===k)) try{ localStorage.setItem('npCustHide', JSON.stringify(h.filter(x=>normalizeText(x)!==k))); }catch(e){}
+}
+function npCustForget(name){
+  const k = normalizeText(name); let a = [], h = [];
+  try{ a = JSON.parse(localStorage.getItem('npCustMem')||'[]'); h = JSON.parse(localStorage.getItem('npCustHide')||'[]'); }catch(e){}
+  try{ localStorage.setItem('npCustMem', JSON.stringify(a.filter(x=>normalizeText(x)!==k))); localStorage.setItem('npCustHide', JSON.stringify(h.concat([name]).slice(-500))); }catch(e){}
+}
+function npAddCustom(name, qty){
+  const g = npActiveGroup(); name = String(name||'').trim(); if(!g || !npGearEd() || !name) return;
+  qty = Math.max(1, Math.round(offerNum(qty))||1); const k = normalizeText(name);
+  let r = g.items.find(x=>!x.parent && (x.item==='' || x.item==null) && !x.bundle && normalizeText(x.name||'')===k);
+  if(r) r.qty = offerNum(r.qty) + qty;
+  else { r = { id:npId('npi'), item:'', name, qty, remark:'' }; if(npNewPrio(NP.cur.data, g)!==Infinity) r.at = new Date().toISOString(); g.items.push(r); }
+  npCustRemember(name); npLog(`${g.name}: +${qty} × ${name} (savas daiktas)`);
+  npSoftSave(); npAfterAdd(r.id);
+}
 function npAfterAdd(rowId){
   const idx = npBusyIndex(); npTree(idx); npGroups(idx); npCounts();
   const row = document.querySelector(`[data-irow="${CSS.escape(String(rowId))}"]`); if(row){ row.classList.remove('np-flash'); void row.offsetWidth; row.classList.add('np-flash'); npRevealRow(row); }
@@ -18015,7 +18053,7 @@ function npGroups(idx){
         const par = r.parent ? g.items.find(x=>x.id===r.parent) : null, li = it ? LI(it.id) : null;
         const ldCls = npRowLoadCls(li) || (npSubUnknown(it) ? 'bad subq' : '');
         return `${accHead}<div class="np-ir ${ldCls || (fr && fr.free<0 ? 'bad' : booked && (it || r.bundle) ? 'booked' : '')} ${par ? 'child' : ''} ${r.bundle ? 'bundle' : ''}" data-irow="${npE(r.id)}">
-          <span class="np-iname">${ed && !par ? `<button type="button" class="np-grip" data-grip="${npE(r.id)}" title="Tempk – perkelti aukštyn / žemyn ar į kitą grupę" aria-label="Perkelti">${slIcon('drag')}</button>` : ''}${par ? '<i class="np-sub-ar">↳</i>' : ''}${r.bundle ? `<b>📦 ${npE(r.name||'Rinkinys')}</b><small>rinkinys · ${g.items.filter(x=>x.parent===r.id).length} daikt.</small>` : it ? `<b class="np-rname">${npE(npRowName(r, it))}${ed ? `<button type="button" class="np-ren" data-iren="${npE(r.id)}" title="Pakeisti pavadinimą šiame projekte / pridėti priesagą">✎</button>` : ''}</b>${r.label ? `<small class="np-orig">sandėlyje: ${npE(it.name)}</small>` : ''}${(()=>{ const c = typeof stkInvFor==='function' ? stkInvFor(it.id, it.qty) : null; return c && !c.ok ? `<small class="np-invw" title="${npE(stkInvText(c))}">⚠ ${npE(stkInvText(c))}</small>` : ''; })()}<small>${par ? (par.bundle ? 'rinkinio dalis' : 'priedas') + (r.per!=null ? ' · '+fmt(r.per,2)+' / vnt.' : '') : npE(GROUP_LABEL[it.group]||'')+' · '+npE(it.folder||'')}</small>${li ? npLoadBadges(li) : ''}${r.acc && Object.keys(r.acc).length ? `<small class="np-accof" title="Bendras priedo kiekis">priedas: ${Object.entries(r.acc).map(([pid, per])=>{ const p = g.items.find(x=>x.id===pid), pi = p && getItem(p.item); return p ? npE(fmt(offerNum(p.qty)*offerNum(per),0)+' × '+(pi ? npRowName(p, pi) : (p.name||'daiktas'))) : ''; }).filter(Boolean).join(', ')}${offerNum(r.own) ? ' · atskirai '+npE(fmt(offerNum(r.own),0)) : ''}</small>` : ''}` : `<input type="text" data-iname="${npE(r.id)}" value="${npE(r.name||'')}" placeholder="Daiktas (ne iš sandėlio)" ${ro}>`}</span>
+          <span class="np-iname">${ed && !par ? `<button type="button" class="np-grip" data-grip="${npE(r.id)}" title="Tempk – perkelti aukštyn / žemyn ar į kitą grupę" aria-label="Perkelti">${slIcon('drag')}</button>` : ''}${par ? '<i class="np-sub-ar">↳</i>' : ''}${r.bundle ? `<b>📦 ${npE(r.name||'Rinkinys')}</b><small>rinkinys · ${g.items.filter(x=>x.parent===r.id).length} daikt.</small>` : it ? `<b class="np-rname">${npE(npRowName(r, it))}${ed ? `<button type="button" class="np-ren" data-iren="${npE(r.id)}" title="Pakeisti pavadinimą šiame projekte / pridėti priesagą">✎</button>` : ''}</b>${r.label ? `<small class="np-orig">sandėlyje: ${npE(it.name)}</small>` : ''}${(()=>{ const c = typeof stkInvFor==='function' ? stkInvFor(it.id, it.qty) : null; return c && !c.ok ? `<small class="np-invw" title="${npE(stkInvText(c))}">⚠ ${npE(stkInvText(c))}</small>` : ''; })()}<small>${par ? (par.bundle ? 'rinkinio dalis' : 'priedas') + (r.per!=null ? ' · '+fmt(r.per,2)+' / vnt.' : '') : npE(GROUP_LABEL[it.group]||'')+' · '+npE(it.folder||'')}</small>${li ? npLoadBadges(li) : ''}${r.acc && Object.keys(r.acc).length ? `<small class="np-accof" title="Bendras priedo kiekis">priedas: ${Object.entries(r.acc).map(([pid, per])=>{ const p = g.items.find(x=>x.id===pid), pi = p && getItem(p.item); return p ? npE(fmt(offerNum(p.qty)*offerNum(per),0)+' × '+(pi ? npRowName(p, pi) : (p.name||'daiktas'))) : ''; }).filter(Boolean).join(', ')}${offerNum(r.own) ? ' · atskirai '+npE(fmt(offerNum(r.own),0)) : ''}</small>` : ''}` : `<input type="text" data-iname="${npE(r.id)}" value="${npE(r.name||'')}" placeholder="Daiktas (ne iš sandėlio)" list="npCustList" autocomplete="off" ${ro}>`}</span>
           <input type="number" min="0" data-iqty="${npE(r.id)}" value="${npE(r.qty)}" ${ro}>
           <span class="np-ifree">${fr && fr.sub ? (npSubUnknown(it) ? `<button type="button" class="np-shortbtn" data-ro-ok data-subedit="${npE(it.id)}" title="Įrašyti, iš ko subnuoma">⚠ iš ko? ›</button>` : `<button type="button" class="np-subtag" data-ro-ok data-subedit="${npE(it.id)}" title="Keisti subnuomos informaciją">subnuoma ✎</button>`) : fr ? (fr.free<0 ? `<button type="button" class="np-shortbtn" data-ro-ok data-npshort="${npE(r.id)}" title="Kur dirba ši įranga? (${npE(holds.map(h=>(h.p.data.name||h.p.name)+': '+h.q).join(', '))})">⚠ trūksta ${fmt(-fr.free,0)} ›</button>` : `${fmt(fr.free,0)} / ${fmt(fr.all,0)}`) : '—'}</span>
           <input type="text" data-irem="${npE(r.id)}" value="${npE(r.remark||'')}" placeholder="—" ${ro}>
@@ -18064,7 +18102,9 @@ function npGroups(idx){
   box.querySelectorAll('[data-subedit]').forEach(b=>b.onclick = e=>{ e.stopPropagation(); npSubrentModal(0, '', b.dataset.subedit); });
   box.querySelectorAll('[data-npshort]').forEach(b=>b.onclick = ()=>{ const [g, r] = R(b.dataset.npshort); if(r) npShortModal(g, r); });
   box.querySelectorAll('[data-irem]').forEach(el=>el.oninput = ()=>{ R(el.dataset.irem)[1].remark = el.value; soft(); });
-  box.querySelectorAll('[data-iname]').forEach(el=>el.oninput = ()=>{ R(el.dataset.iname)[1].name = el.value; soft(); });
+  box.querySelectorAll('[data-iname]').forEach(el=>{ el.oninput = ()=>{ R(el.dataset.iname)[1].name = el.value; soft(); }; el.onchange = ()=>{ npCustRemember(el.value); }; });
+  if(ed){ let dl = document.getElementById('npCustList'); if(!dl){ dl = document.createElement('datalist'); dl.id = 'npCustList'; document.body.appendChild(dl); }
+    dl.innerHTML = npCustMem().slice(0, 300).map(c=>`<option value="${npE(c.name)}">`).join(''); }
   box.querySelectorAll('[data-idel]').forEach(b=>b.onclick = ()=>{ const [g, r] = R(b.dataset.idel); g.items = g.items.filter(x=>x!==r && x.parent!==r.id); npAccDrop(g, r.id); const it = getItem(r.item);
     npLog(`${g.name}: išimta ${it ? it.name : (r.name||'daiktas')}`); soft(); const i2 = npBusyIndex(); npGroups(i2); npTree(i2); npCounts(); });
   box.querySelectorAll('[data-icustom]').forEach(b=>b.onclick = ()=>{ const g = G(b.dataset.icustom); const r = { id:npId('npi'), item:'', name:'', qty:1, remark:'' }; g.items.push(r); NP.grp = g.id; soft(); const i2 = npBusyIndex(); npGroups(i2); npTree(i2);
@@ -26724,7 +26764,7 @@ function tkNotify(id, event){ try{ notifyCall({ kind:'task', task_id:id, event }
    only admins see them and answer: fixed / accepted / rejected. The author
    gets a notification and a note in the app when it is answered.
    ============================================================ */
-const APP_VER = 'v844';
+const APP_VER = 'v845';
 const FB = { ok:null, list:[], ch:null, errs:[], filter:'new', kind:'', open:null };
 const FB_ST = {
   new:{ t:'Naujas', c:'var(--warn)' }, progress:{ t:'Taisoma', c:'#4E9BC9' },
@@ -48089,7 +48129,8 @@ const GUIDE = [
   s:[['Sąrašas', 'Lentelė kaip Rentman: spalva, pavadinimas, būsena, planavimo pradžia ir pabaiga, svoris, tūris, galia, eiga (ar užtenka įrangos, rūšiavimas / krovimas), kas sukūrė, vieta; rikiavimas, Excel, „Ši diena ir ateinantys“.'],
      ['Projektas', '• Bendra (klientas, vieta, datos), Subprojektai su būsena (rezervuoja tik patvirtinti), Laikai.\n• Įranga: kairėje sandėlio paieška ir rinkiniai, grupės (paspaudus pavadinimą – pasirinkti), priedai sumuojami į bendrą eilutę, daiktus galima tempti.\n• Prie kiekvieno daikto – kiek laisva tomis dienomis; trūksta – raudonai. Subnuoma – iš kitų įmonių.\n• „⋯“ – kopijuoti, išsaugoti kaip šabloną, ištrinti.'],
      ['Toliau', 'Projekto įranga → Rūšiavimas (sudėti sandėlyje) → Krovimas (į automobilius). Renginiui susietas projektas duoda renginio įrangos PDF.']],
-  q:[['Kaip sukurti projektą?', 'Projektai → „Naujas“, užpildyk Bendra, pridėk subprojektus, laikus ir įrangą.']],
+  q:[['Kaip sukurti projektą?', 'Projektai → „Naujas“, užpildyk Bendra, pridėk subprojektus, laikus ir įrangą.'],
+     ['Kaip įdėti daiktą, kurio nėra sandėlyje?', 'Įranga → kairėje paieškoje įrašyk bet kokį pavadinimą ir spausk „Savas daiktas: …“ (arba grupėje „+ Kitas daiktas“). Pavadinimas įsimenamas: kitą kartą jis bus kairėje skiltyje „Savi daiktai“ ir siūlomas rašant. ✕ – pamiršti pavadinimą šioje naršyklėje.']],
   rel:['sort','load','inventory','offers','events'], kw:'projektai projektas subprojektas iranga rezervacija sablonas rentman' },
 
 { id:'sort', tab:'sort', g:'Sandėlis', t:'Rūšiavimas', d:'Projekto įrangos surinkimas sandėlyje: kas atrūšiuota, kiek, į kurias dėžes.',
@@ -57379,6 +57420,7 @@ const BTN_ICONS = {"↓": "<path d=\"M12 3v12\"/><path d=\"m7 10 5 5 5-5\"/><pat
 })();
 /* ---------- Atnaujinimai: kas pakeista ir pridėta (nuo 2026-09-22), naujausi viršuje ---------- */
 const CHANGELOG = [
+  { d:'2026-12-03 14:30', v:'v845', k:'new', t:'Projektai: savi daiktai (ne iš sandėlio) įsimenami', f:'Pildant įrangą galima įdėti bet kokį daiktą ne iš sandėlio: kairėje paieškoje įrašyk pavadinimą ir spausk „Savas daiktas“ arba grupėje „+ Kitas daiktas“. Pavadinimas įsimenamas – kitą kartą jis kairėje skiltyje „Savi daiktai“ ir siūlomas rašant (iš visų komandos projektų).' },
   { d:'2026-12-03 13:40', v:'v844', k:'fix', t:'Projektai: sąrašo eilutės kaitaliojasi', f:'Projektų lentelėje eilutės pakaitomis šviesesnės ir tamsesnės (tamsioje temoje kas antra šviesesnė, šviesioje – tamsesnė), kad lengviau atskirti renginius.' },
   { d:'2026-12-03 13:00', v:'v843', k:'fix', t:'Projektai: grupių antraštės išsiskiria', f:'Projekto grupių antraštės (pvz. Šviesa: Prietaisai, FOG/FX, Valdymas…) – atskira juosta: tamsioje temoje šviesesnė, šviesioje – tamsesnė, pavadinimas stambesnis ir ryškesnis; pasirinkta grupė – spalvota juosta. Grupes lengva atskirti nuo daiktų.' },
   { d:'2026-12-03 11:00', v:'v842', k:'fix', t:'Renginio laiškas: datos, komandos, kontaktai, be kuro kortelės', f:'Renginio laiške nebėra kuro kortelės (nei nuorodos, nei vairuotojų kodų). Komandos skirstomos pagal bloką: bet koks montavimas (ir renginio dieną), rūšiavimas, krovimas – MONTAŽAS; demontavimas, išmontavimas, išrinkimas – DEMONTAŽAS; budintys, operatoriai – RENGINYS. Datos imamos iš renginio formos komandos blokų (pvz. montavimas 12–14 d., demontavimas 16 d.), ne spėjamos. Telefonai ir el. paštai: pirmiausia nario profilis, tada Žmonės, tada laiške įrašyti; vairuotojai atpažįstami ir nebedubliuojami gavėjuose.' },
