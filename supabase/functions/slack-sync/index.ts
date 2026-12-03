@@ -369,6 +369,73 @@ async function sweep(): Promise<Record<string, unknown>> {
   return out;
 }
 
+// ---- the app's system notes (the removed chat's channels) → Slack ----
+// #automobiliai (vehicle problems, QR reports, events, fuel) → #transportas; #sandėlio-raktas (lock codes) → #kuro-sandėlio-kodai-info.
+// Called by the database trigger messages_slack_mirror (supabase/sql/slack_mirror.sql, x-cron-secret); slack_mirror keeps message → ts.
+const MIRROR: { title: string; names: string[] }[] = [
+  { title: "automobiliai", names: ["transportas"] },
+  { title: "sandelio-raktas", names: ["kuro-sandėlio-kodai-info", "kuro-sandelio-kodai-info"] },
+];
+const MIRROR_CH: Record<string, string> = {};
+async function channelByNames(names: string[]): Promise<string> {
+  const key = names[0]; if (MIRROR_CH[key]) return MIRROR_CH[key];
+  const want = names.map(norm);
+  for (const types of ["public_channel,private_channel", "public_channel"]) {
+    let cursor = "", listed = true;
+    for (let k = 0; k < 30; k++) {
+      const args: Record<string, string | number | boolean> = { limit: 1000, exclude_archived: true, types }; if (cursor) args.cursor = cursor;
+      const d = await slack("conversations.list", args);
+      if (!d.ok) { listed = false; break; }
+      const f = ((d.channels || []) as { id: string; name: string; is_member?: boolean; is_private?: boolean }[]).find((c) => want.includes(norm(c.name)));
+      if (f) {
+        if (!f.is_member) {
+          const j = await slack("conversations.join", { channel: f.id });
+          if (!j.ok && j.error !== "already_in_channel") throw new UserError(`Botas negali prisijungti prie #${f.name}: ${j.error} – pakviesk jį Slack'e (/invite).`);
+        }
+        return MIRROR_CH[key] = f.id;
+      }
+      cursor = String(((d.response_metadata || {}) as { next_cursor?: string }).next_cursor || ""); if (!cursor) break;
+    }
+    if (listed) break;   // listed fine and not there (a private channel shows only when the bot is in it)
+  }
+  throw new UserError(`Slack kanalas #${names[0]} nerastas – sukurk jį arba pakviesk į jį botą (/invite).`);
+}
+async function signedUrl(bucket: string, path: string): Promise<string> {
+  const key = E("SUPABASE_SERVICE_ROLE_KEY");
+  const r = await fetch(`${E("SUPABASE_URL")}/storage/v1/object/sign/${bucket}/${path.split("/").map(enc).join("/")}`, {
+    method: "POST", headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, body: JSON.stringify({ expiresIn: 60 * 60 * 24 * 365 }) });
+  if (!r.ok) return "";
+  const d = await r.json() as { signedURL?: string };
+  return d.signedURL ? `${E("SUPABASE_URL")}/storage/v1${d.signedURL}` : "";
+}
+type MMsg = { id: string; conversation_id: string; sender_id: string | null; body: string | null; attachments: unknown; guest_name?: string | null; parent_id?: string | null; deleted_at?: string | null };
+async function mirrorMessage(id: string): Promise<Record<string, unknown>> {
+  const [m] = await db<MMsg[]>(`messages?select=*&id=eq.${enc(id)}`);
+  if (!m || m.deleted_at) return { skipped: "žinutės nėra" };
+  const [c] = await db<{ title: string }[]>(`conversations?select=title&id=eq.${enc(m.conversation_id)}`);
+  const t = norm(c?.title).replace(/^#/, "").replace(/ /g, "-");
+  const rule = MIRROR.find((r) => r.title === t); if (!rule) return { skipped: "ne tas kanalas" };
+  const [done] = await db<{ ts: string }[]>(`slack_mirror?select=ts&message_id=eq.${enc(id)}`); if (done) return { skipped: "jau išsiųsta" };
+  const channel = await channelByNames(rule.names);
+  let who = String(m.guest_name || "");
+  if (!who && m.sender_id) {
+    const [p] = await db<{ full_name?: string; first_name?: string; last_name?: string }[]>(`profiles?select=full_name,first_name,last_name&id=eq.${enc(m.sender_id)}`);
+    who = p ? (p.full_name || [p.first_name, p.last_name].filter(Boolean).join(" ")) : "";
+  }
+  const atts = Array.isArray(m.attachments) ? m.attachments as { path?: string; name?: string; type?: string }[] : [];
+  const links: string[] = [];
+  for (const a of atts) { if (!a.path) continue; const u = await signedUrl("chat-files", a.path); if (u) links.push(`<${u}|${md(a.name || (a.type === "image" ? "nuotrauka" : "failas"))}>`); }
+  let text = md(String(m.body || "")).replace(/\*\*(.+?)\*\*/g, "*$1*");
+  if (links.length) text += "\n📎 " + links.join(" · ");
+  if (who) text += `\n_${md(who)}_`;
+  const args: Record<string, string | boolean> = { channel, text: await iconize(text), unfurl_links: false, unfurl_media: true };
+  if (m.parent_id) { const [pp] = await db<{ ts: string; channel: string }[]>(`slack_mirror?select=ts,channel&message_id=eq.${enc(m.parent_id)}`); if (pp && pp.channel === channel) { args.thread_ts = pp.ts; args.reply_broadcast = true; } }
+  const r = await slack("chat.postMessage", args);
+  if (!r.ok) throw new UserError("Slack: " + r.error);
+  await db("slack_mirror", { method: "POST", headers: { Prefer: "return=minimal,resolution=ignore-duplicates" }, body: JSON.stringify({ message_id: id, channel, ts: String(r.ts) }) });
+  return { posted: true, channel };
+}
+
 // ---- Paėmimai: a missing item (the return) → #dingę-daiktai ----
 const LOST_NAMES = ["dingę-daiktai", "dinge-daiktai", "dingę_daiktai", "dinge_daiktai"];
 let LOST_CH = "";
@@ -647,6 +714,13 @@ Deno.serve(async (req) => {
       if (!E("SLACK_BOT_TOKEN")) return json({ ok: true, skipped: "no token" });
       if (action === "meet_tick") return json({ ok: true, sent: await meetTick() });
       return json(await onMeeting(String((b as { meeting_id?: string }).meeting_id || ""), String((b as { mode?: string }).mode || "new")));
+    }
+    // a system note of the app (#automobiliai / #sandėlio-raktas) → its Slack channel (database trigger, same secret)
+    if (action === "mirror") {
+      const s5 = E("CRON_SECRET");
+      if (!s5 || req.headers.get("x-cron-secret") !== s5) return json({ error: "Unauthorized" }, 401);
+      if (!E("SLACK_BOT_TOKEN") || !(await slackOn())) return json({ ok: true, skipped: "Slack išjungtas" });
+      return json({ ok: true, ...(await mirrorMessage(String((b as { message_id?: string }).message_id || ""))) });
     }
     // a missing item from the temporary Paėmimai link (rentals-guest, with the same secret): who reported it is given
     if (action === "missing_internal") {

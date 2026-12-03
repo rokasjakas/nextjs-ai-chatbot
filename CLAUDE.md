@@ -68,4 +68,4 @@
 - The Chatas and Renginiai V2 pages were REMOVED (v855, the user's wish): tabs `chat` and `events2` are in `HIDDEN_TABS` (canView false →
   no rail / header button, no subscriptions, no event / handover channels, no chat notification settings). DB tables are kept. Vehicle QR
   reports (`vehicle_reports`) show in Transportas („Nauji pranešimai iš QR“, `vqrNewLoad`); a problem's files stay with the vehicle
-  (`vlChatCid` → null); key codes live in Raktai → Kodų istorija. Don't bring the chat back unasked.
+  (chat-files, linked from Slack); key codes live in Raktai → Kodų istorija. The notes the app still writes to the hidden chat channels #automobiliai / #sandėlio-raktas are mirrored to Slack #transportas / #kuro-sandėlio-kodai-info (trigger `messages_slack_mirror`, `supabase/sql/slack_mirror.sql` → slack-sync `mirror`, table `slack_mirror`). Don't bring the chat back unasked.
