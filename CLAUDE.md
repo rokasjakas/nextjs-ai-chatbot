@@ -72,5 +72,9 @@
 - Bendri kontaktai (tab `contacts`, own home group like Ofisas / Sandėlis; `renderContactsTab`, `SC`, `scEdit`): table `shared_contacts`
   (`supabase/sql/shared_contacts.sql`, `contacts_viewer()` = admin / pm / office / tech – above Freelance); delete = own or Admin / PM / Office.
 - **Suggestion lists of typed fields ALWAYS open UNDER the field, never above it** (the user's rule): `data-combo` (`comboPlace`) and
-  `input[list]` → `data-dl` (`dlPlace`) both go through `sugBelow(inp, need)`, which scrolls the field up when the keyboard leaves no room.
+  `input[list]` → `data-dl` (`dlPlace`) both go through `sugBelow(inp, need)` (the room down to the keyboard – the field is NOT lifted,
+  the user's wish) and `sugFade` (blurred bottom while more is below, scrolls with a finger). Positions go through `sugY`/`sugX`/`sugH`
+  (measured: the app zoom and the iPhone keyboard pan made lists draw ~100 px too high).
   So do `showIsearch`, client / offer-row / crew suggestions, letter recipients (`placeDd`), `addrSuggest`, @mentions. Any new autocomplete must do the same.
+- **A new web version is a MUST** (`appUpdMust`: full-screen window, one button „Atnaujinti dabar“, no „Vėliau“); `relCheck` runs right at
+  sign-in (`relFirst`), not only after 10 min.
