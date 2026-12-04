@@ -675,8 +675,8 @@ with raw(id, qty) as (values
 ('3098', 16.0),
 ('3099', 1.0)
 ),
-ov as (select key as id, (value->>'qty') as q from public.app_state, jsonb_each(data) where app_state.key = 'itemOverrides'),
-cu as (select e->>'id' as id, e->>'qty' as q, e->>'name' as name from public.app_state, jsonb_array_elements(data) e where app_state.key = 'customItems'),
+ov as (select j.key as id, (j.value->>'qty') as q from public.app_state, jsonb_each(app_state.data) j where app_state.key = 'itemOverrides'),
+cu as (select e->>'id' as id, e->>'qty' as q, e->>'name' as name from public.app_state, jsonb_array_elements(app_state.data) e where app_state.key = 'customItems'),
 inv as (select item_id as id, sum(qty) as s, count(*) as n, count(*) filter (where qty is null) as nnull, min(name) as name
           from public.stk_items where item_id is not null and not archived and parent_id is null group by item_id),
 cmp as (select inv.id, inv.name, inv.s, inv.n, inv.nnull,
