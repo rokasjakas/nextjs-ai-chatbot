@@ -78,3 +78,7 @@
   So do `showIsearch`, client / offer-row / crew suggestions, letter recipients (`placeDd`), `addrSuggest`, @mentions. Any new autocomplete must do the same.
 - **A new web version is a MUST** (`appUpdMust`: full-screen window, one button „Atnaujinti dabar“, no „Vėliau“); `relCheck` runs right at
   sign-in (`relFirst`), not only after 10 min.
+- **Inventorizacija = Įranga** (the user's rule): a linked Įranga item's qty = the sum of its inventory rows' Kiekis (`stkQtyMap`, `stkWhSync`);
+  „Užbaigti inventorizaciją“ (`stkFinishSession`) writes the counts into Kiekis and Įranga. One-time clean-up `stkInvSyncOnce` (marker
+  stk_log `inv_sync_once`): old section „Vaizdas“ archived („Vaizdas NEW“ is the real one), counts applied, rows linked / items made.
+  Shared data (`app_state`) is 3-way merged before a push (`sharedMerge`) – a stale device must not overwrite newer quantities.
