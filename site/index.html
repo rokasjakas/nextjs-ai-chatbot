@@ -2,7 +2,7 @@
 <html lang="lt">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-I8QKTXObcBIaskpIf8zmEe/4kzZOKjPyYbtmYSGj0vE=' 'sha256-EWo4xi0kFZK8mN8dHOunU1kWyx/eLOl3SLHPZoP2B1I=' 'sha256-ft7aXfKw9X/cLsrIhdjLexQS+QM8CUd5ST6H4f9qxPU=' 'sha256-146IJ2YFnli0sfqTrrVnh7sGvzREEd2xVPK0YmqhWJo=' 'sha256-EXWfBoTUsRSR4SVoYsW41o/L8GRefsf+sA6ZDxv2lBw=' 'sha256-9K93zhLdNaJJbj50DSMMjob1I7B0bZ1s8/nsz+4U+LY=' 'sha256-rxFEfFc0A9FWAjsf153/OPwo6XvMlWmnItM1i6NQF5E=' 'sha256-LthL4LE/hYceL8O3CrTaqdf+AkhMJEC2PSY9nVYTPZE=' 'sha256-uhreRvNYTAIbjBaKW8VCwnIdhF2RzdJpjJZSDWh4TSM=' 'sha256-gJgdMdFll5uejkG81JqlQfggHNvSi/OEkX2ehPgXt6A=' 'sha256-fxFYfxPTIVp2xsE7rqj7CNBcj9enSGaipx4YzXXT4y0=' https://cdn.jsdelivr.net https://c.dailywebrtc.net; worker-src 'self' blob: https://cdn.jsdelivr.net https://c.dailywebrtc.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com https://yakmikxkcudwloxruhvx.supabase.co; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' blob: https: wss://yakmikxkcudwloxruhvx.supabase.co wss://*.daily.co wss://*.dailywebrtc.net wss://*.dailywebrtc.com; frame-src 'self' blob: data: https:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-I8QKTXObcBIaskpIf8zmEe/4kzZOKjPyYbtmYSGj0vE=' 'sha256-EWo4xi0kFZK8mN8dHOunU1kWyx/eLOl3SLHPZoP2B1I=' 'sha256-ft7aXfKw9X/cLsrIhdjLexQS+QM8CUd5ST6H4f9qxPU=' 'sha256-146IJ2YFnli0sfqTrrVnh7sGvzREEd2xVPK0YmqhWJo=' 'sha256-EXWfBoTUsRSR4SVoYsW41o/L8GRefsf+sA6ZDxv2lBw=' 'sha256-4cMLSODyfcvMqpLRRAmf/h5o64ij6eznkYatVOywTb0=' 'sha256-rxFEfFc0A9FWAjsf153/OPwo6XvMlWmnItM1i6NQF5E=' 'sha256-LthL4LE/hYceL8O3CrTaqdf+AkhMJEC2PSY9nVYTPZE=' 'sha256-uhreRvNYTAIbjBaKW8VCwnIdhF2RzdJpjJZSDWh4TSM=' 'sha256-gJgdMdFll5uejkG81JqlQfggHNvSi/OEkX2ehPgXt6A=' 'sha256-fxFYfxPTIVp2xsE7rqj7CNBcj9enSGaipx4YzXXT4y0=' https://cdn.jsdelivr.net https://c.dailywebrtc.net; worker-src 'self' blob: https://cdn.jsdelivr.net https://c.dailywebrtc.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com https://yakmikxkcudwloxruhvx.supabase.co; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' blob: https: wss://yakmikxkcudwloxruhvx.supabase.co wss://*.daily.co wss://*.dailywebrtc.net wss://*.dailywebrtc.com; frame-src 'self' blob: data: https:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <script>
 // saskaitos.eventsolutions.lt: the freelancers' invoice page (no app account)
 if(/^saskaitos\./.test(location.hostname)) location.replace((location.protocol==='https:' ? '/saskaitos' : '/saskaitos.html')+location.search);
@@ -5238,6 +5238,11 @@ table.np-t .np-tsep{border-right:1px solid var(--border-2,var(--border));}
 .np-hrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
 input.np-title{flex:1;min-width:180px;font:600 20px var(--font-body);background:transparent;border:1px solid transparent;color:var(--text);padding:4px 6px;}
 input.np-title:hover,input.np-title:focus{border-color:var(--border);background:var(--input);}
+.np-savebtn{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;}
+.np-savebtn svg{width:16px;height:16px;flex:none;}
+.btn.np-savebtn.ok{color:var(--ok, #3fb950) !important;border-color:color-mix(in srgb, var(--ok, #3fb950) 45%, transparent) !important;background:color-mix(in srgb, var(--ok, #3fb950) 10%, transparent) !important;}
+.btn.np-savebtn.busy{color:var(--warn, #e3a008) !important;border-color:color-mix(in srgb, var(--warn, #e3a008) 50%, transparent) !important;background:color-mix(in srgb, var(--warn, #e3a008) 12%, transparent) !important;}
+.btn.np-savebtn.bad{color:var(--danger) !important;border-color:var(--danger) !important;background:color-mix(in srgb, var(--danger) 12%, transparent) !important;}
 .np-saved{font-size:12px;color:var(--text-faint);min-width:90px;text-align:right;}
 .np-saved.bad{color:var(--danger);}
 .np-tabs{display:flex;gap:2px;margin-top:10px;overflow-x:auto;}
@@ -17083,7 +17088,23 @@ async function npSave(){
   if(i>=0) NP.list[i] = copy; else NP.list.unshift(copy);
   npSavedShow();
 }
-function npSavedShow(){ const el = document.getElementById('npSaved'); if(el){ el.textContent = NP.savedMsg||''; el.classList.toggle('bad', /⚠/.test(NP.savedMsg)); } }
+function npSavedShow(){ const el = document.getElementById('npSaved'); if(el){ el.textContent = NP.savedMsg||''; el.classList.toggle('bad', /⚠/.test(NP.savedMsg)); } npSaveBtnShow(); }
+// „Išsaugoti“ next to „Patvirtinta“ (Įranga): green ✓ Išsaugota HH:MM when everything is in the database, amber „Saugoma…“
+// while a change waits (autosave runs 0.7 s after it), red when it failed; a tap saves at once
+function npSaveBtnState(){
+  const bad = /⚠/.test(NP.savedMsg||''), busy = !bad && (NP.dirty || NP.saving);
+  const t = (String(NP.savedMsg||'').match(/\d\d:\d\d/)||[''])[0];
+  return bad ? { k:'bad', ic:'save', l:'Neišsaugota – spausk' } : busy ? { k:'busy', ic:'save', l:'Saugoma…' } : { k:'ok', ic:'check', l:'Išsaugota'+(t ? ' '+t : '') };
+}
+function npSaveBtnHtml(){ const st = npSaveBtnState(); return `<button type="button" class="btn small np-savebtn ${st.k}" id="npSaveBtn" data-ro-ok title="Ar projekto pakeitimai išsaugoti. Paspaudus – išsaugoma iš karto">${slIcon(st.ic)}<span>${st.l}</span></button>`; }
+function npSaveBtnShow(){
+  const b = document.getElementById('npSaveBtn'); if(!b) return;
+  const st = npSaveBtnState(); b.className = 'btn small np-savebtn '+st.k; b.innerHTML = slIcon(st.ic)+'<span>'+st.l+'</span>';
+  if(!b._on){ b._on = true; b.onclick = async ()=>{ if(!NP.cur || !npCanEdit()) return; if(document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    clearTimeout(NP.saveT); NP.saving = true; NP.savedMsg = 'Saugoma…'; npSaveBtnShow();
+    try{ await npSave(); } finally { NP.saving = false; npSavedShow(); }
+    if(!/⚠/.test(NP.savedMsg||'')) toast('✓ Projektas išsaugotas'); }; }
+}
 async function npOpen(id){
   if(NP.cur && NP.dirty) await npSave();
   const p = NP.list.find(x=>x.id===id); if(!p) return;
@@ -17692,7 +17713,7 @@ function npGear(body){
   const idx = npBusyIndex();
   body.innerHTML = `<div class="card np-subchips">${d.subs.map(x=>{ const n = npTotals(d, x.id).count; return `<button class="chip ${x.id===s.id?'active':''}" data-ro-ok data-gsub="${npE(x.id)}" style="--c:${npE(x.color||'#888')}"><i class="np-dot"></i>${npE(x.name)} <span class="count-badge">${fmt(n,0)}</span></button>`; }).join('')}
       <span class="np-subst">${npStatusSelect(s.status||'draft', `id="npGSt" ${ed?'':'disabled'}`)}
-      ${ed && !NP_HOLD.has(s.status) ? `<button class="btn small primary" id="npBook" title="Pažymėti „Patvirtinta“ – įranga rezervuojama">✓ Rezervuoti įrangą</button>` : ''}${ed && NP_HOLD.has(s.status) && npNewRows(d, s).length ? `<button class="btn small primary" id="npBookNew" title="Patvirtinti po patvirtinimo pridėtus daiktus – jie rezervuojami">✓ Patvirtinti naujus daiktus (${npNewRows(d, s).length})</button>` : ''}</span></div>
+      ${ed && !NP_HOLD.has(s.status) ? `<button class="btn small primary" id="npBook" title="Pažymėti „Patvirtinta“ – įranga rezervuojama">✓ Rezervuoti įrangą</button>` : ''}${ed && NP_HOLD.has(s.status) && npNewRows(d, s).length ? `<button class="btn small primary" id="npBookNew" title="Patvirtinti po patvirtinimo pridėtus daiktus – jie rezervuojami">✓ Patvirtinti naujus daiktus (${npNewRows(d, s).length})</button>` : ''}${ed ? npSaveBtnHtml() : ''}</span></div>
     <div class="np-gear">
       <div class="card np-wh">
         <div class="fb-sec" style="margin:0;">Sandėlis</div>
@@ -17709,6 +17730,7 @@ function npGear(body){
   if(lockWho){ const c = body.querySelector('.np-subchips'); if(c) c.insertAdjacentHTML('afterend', `<div class="card np-lockbar">${slIcon('lock')} <span><b>${npE(s.name)}</b> dabar pildo <b>${npE(lockWho.name)}</b> – matai tik skaitymui. Kitas grafas gali pildyti.</span></div>`); body.classList.add('np-ro'); }
   else body.classList.remove('np-ro');
   const gst = document.getElementById('npGSt'); if(gst) gst.onchange = ()=>{ const was = npSetSubStatus(d, s, gst.value); npLog(`${s.name}: ${npSt(was)[1]} → ${npSt(s.status)[1]}`); npTouch(true); };
+  npSaveBtnShow();
   const bk = document.getElementById('npBook'); if(bk) bk.onclick = async ()=>{
     const sh = npShortages(d, idx).filter(x=>x.g.sub===s.id);
     if(sh.length && !(await uiConfirm(`Trūksta ${sh.length} daikt. Vis tiek rezervuoti?`))) return;
@@ -26929,7 +26951,7 @@ function tkNotify(id, event){ try{ notifyCall({ kind:'task', task_id:id, event }
    only admins see them and answer: fixed / accepted / rejected. The author
    gets a notification and a note in the app when it is answered.
    ============================================================ */
-const APP_VER = 'v863';
+const APP_VER = 'v864';
 const FB = { ok:null, list:[], ch:null, errs:[], filter:'new', kind:'', open:null };
 const FB_ST = {
   new:{ t:'Naujas', c:'var(--warn)' }, progress:{ t:'Taisoma', c:'#4E9BC9' },
@@ -48429,7 +48451,8 @@ const GUIDE = [
   s:[['Sąrašas', 'Lentelė kaip Rentman: spalva, pavadinimas, būsena, planavimo pradžia ir pabaiga, svoris, tūris, galia, eiga (ar užtenka įrangos, rūšiavimas / krovimas), kas sukūrė, vieta; rikiavimas, Excel, „Ši diena ir ateinantys“.'],
      ['Projektas', '• Bendra (klientas, vieta, datos), Subprojektai su būsena (rezervuoja tik patvirtinti), Laikai.\n• Įranga: kairėje sandėlio paieška ir rinkiniai, grupės (paspaudus pavadinimą – pasirinkti), priedai sumuojami į bendrą eilutę, daiktus galima tempti.\n• Prie kiekvieno daikto – kiek laisva tomis dienomis; trūksta – raudonai. Subnuoma – iš kitų įmonių.\n• „⋯“ – kopijuoti, išsaugoti kaip šabloną, ištrinti.'],
      ['Toliau', 'Projekto įranga → Rūšiavimas (sudėti sandėlyje) → Krovimas (į automobilius). Renginiui susietas projektas duoda renginio įrangos PDF.']],
-  q:[['Patvirtinau projektą, paskui pridėjau daiktą – kaip jį patvirtinti?','Po patvirtinimo pridėti daiktai rodomi „● naujas · nepatvirtintas“. Šalia būsenos spausk „✓ Patvirtinti naujus daiktus (N)“ – programa patikrina, ar jų užtenka, ir juos patvirtina. Jie rezervuojami nuo pridėjimo momento, todėl anksčiau patvirtinti kiti projektai turi pirmenybę.'],['Kaip sukurti projektą?', 'Projektai → „Naujas“, užpildyk Bendra, pridėk subprojektus, laikus ir įrangą.'],
+  q:[['Kaip žinoti, ar projekto pakeitimai išsaugoti?','Įrangoje šalia būsenos (Patvirtinta) yra mygtukas: žalias „✓ Išsaugota“ su laiku – viskas išsaugota; geltonas „Saugoma…“ – pakeitimas dar keliauja (programa saugo pati po akimirkos); raudonas „Neišsaugota – spausk“ – nepavyko, paspausk dar kartą. Paspaudus mygtuką išsaugoma iš karto.'],
+     ['Patvirtinau projektą, paskui pridėjau daiktą – kaip jį patvirtinti?','Po patvirtinimo pridėti daiktai rodomi „● naujas · nepatvirtintas“. Šalia būsenos spausk „✓ Patvirtinti naujus daiktus (N)“ – programa patikrina, ar jų užtenka, ir juos patvirtina. Jie rezervuojami nuo pridėjimo momento, todėl anksčiau patvirtinti kiti projektai turi pirmenybę.'],['Kaip sukurti projektą?', 'Projektai → „Naujas“, užpildyk Bendra, pridėk subprojektus, laikus ir įrangą.'],
      ['Kodėl PDF nėra datų ir kodų?', 'Daiktų kodai numatytai nerodomi – varnelė „Daiktų kodai“. Laikotarpis (datos prie projekto, subprojektų ir grupių) PDF numatytai nerodomas – įjunk varnelę „Laikotarpis“ PDF lange. Laikai (montavimas ir kt.) – atskira varnelė „Pagrindiniai laikai“.'],
      ['Kaip PDF pakeisti ar paslėpti vadybininką?', 'Projektas → PDF → prie „Projekto informacija“ pasirink Vadybininką: projekto, kitą komandos narį, „Įrašyti kitą…“ arba „Nerodyti“. Pasirinkimas įsimenamas kitam kartui.'],
      ['Kaip įdėti daiktą, kurio nėra sandėlyje?', 'Įranga → kairėje paieškoje įrašyk bet kokį pavadinimą ir spausk „Savas daiktas: …“ (arba grupėje „+ Kitas daiktas“). Pavadinimas įsimenamas: kitą kartą jis bus kairėje skiltyje „Savi daiktai“ ir siūlomas rašant. ✕ – pamiršti pavadinimą šioje naršyklėje.']],
@@ -57848,6 +57871,7 @@ const BTN_ICONS = {"↓": "<path d=\"M12 3v12\"/><path d=\"m7 10 5 5 5-5\"/><pat
 })();
 /* ---------- Atnaujinimai: kas pakeista ir pridėta (nuo 2026-09-22), naujausi viršuje ---------- */
 const CHANGELOG = [
+  { d:'2026-12-04 10:30', v:'v864', k:'new', t:'Projektai: mygtukas „Išsaugoti“', f:'Projekto Įrangoje šalia būsenos (Patvirtinta) – mygtukas, rodantis, ar pakeitimai išsaugoti: žalias „✓ Išsaugota 10:30“, geltonas „Saugoma…“, raudonas „Neišsaugota – spausk“. Paspaudus išsaugoma iš karto (šiaip programa saugo pati).' },
   { d:'2026-12-04 03:10', v:'v863', k:'new', t:'Pasiūlymas be kainų – lengviau skaityti', f:'PDF / PNG be kainų: daiktai pakaitomis šviesesniu ir tamsesniu fonu, po kiekvienu plona linija, antraštė „Pavadinimas“ kairėje virš pavadinimų – lengva matyti, kiek vienetų kuriam daiktui.' },
   { d:'2026-12-04 02:40', v:'v862', k:'fix', t:'Atnaujinimas – privalomas', f:'Kai yra nauja programos versija, telefone ir kompiuteryje atsiranda langas per visą ekraną „Yra nauja programos versija“ su vienu mygtuku „Atnaujinti dabar“ (be „Vėliau“). Neišsaugoti duomenys išsaugomi prieš perkraunant. Išleista versija tikrinama iš karto atsidarius programą, nebe po 10 min. Taip pat pataisyta: kai programoje nustatytas mastelis (didinimas / mažinimas), pasiūlymų sąrašas telefone būdavo nupiešiamas per aukštai ir uždengdavo laukelį – dabar visada tiksliai po juo. Laukelis nebekeliamas į viršų: sąrašas eina iki klaviatūros, jo apačia švelniai išsilieja, o likusius pasirinkimus pasieki slinkdamas sąrašą pirštu.' },
   { d:'2026-12-04 02:10', v:'v861', k:'fix', t:'Visi pasiūlymų sąrašai – po laukeliu', f:'Ta pati taisyklė visur programoje: laiško gavėjai, adresų pasiūlymai, @paminėjimai komentaruose, įrangos paieška, klientai projekte ir pasiūlyme, pasiūlymo eilutės – sąrašas visada PO laukeliu, kuriame rašoma; telefone laukelis pakyla virš klaviatūros, kad sąrašas tilptų.' },
