@@ -15,9 +15,7 @@
     "release": "electron-builder --win --x64 --publish always"
   },
   "dependencies": {
-    "electron-updater": "^6.3.9"
-  },
-  "optionalDependencies": {
+    "electron-updater": "^6.3.9",
     "@stagetimerio/grandiose": "^0.2.1"
   },
   "devDependencies": {
@@ -28,11 +26,27 @@
   "build": {
     "appId": "lt.rokasjakas.resonance",
     "productName": "Resonance",
-    "directories": { "output": "dist", "buildResources": "build" },
-    "files": ["electron/**", "src/**", "package.json"],
-    "asarUnpack": ["**/node_modules/@stagetimerio/grandiose/dist/**"],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "electron/**",
+      "src/**",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "**/node_modules/@stagetimerio/grandiose/dist/**"
+    ],
     "win": {
-      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
       "artifactName": "Resonance-Setup-${version}.${ext}"
     },
     "nsis": {
@@ -42,7 +56,12 @@
       "shortcutName": "Resonance"
     },
     "publish": [
-      { "provider": "github", "owner": "rokasjakas", "repo": "nextjs-ai-chatbot", "releaseType": "release" }
+      {
+        "provider": "github",
+        "owner": "rokasjakas",
+        "repo": "nextjs-ai-chatbot",
+        "releaseType": "release"
+      }
     ]
   }
 }
