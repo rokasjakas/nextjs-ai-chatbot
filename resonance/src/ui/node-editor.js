@@ -46,6 +46,7 @@ export class NodeEditor {
   }
 
   build() {
+    this._wiresKey = null;
     this.canvas.innerHTML = '';
     this.els.clear();
     const patch = this.patch;
@@ -100,13 +101,22 @@ export class NodeEditor {
     const head = h('div', { class: 'ne-head' }, h('span', { class: 'ne-title' }, def.label), outPort);
     const el = h('div', { class: `ne-node kind-${def.kind}${def.type === 'output' ? ' is-output' : ''}${this.selected === n.id ? ' sel' : ''}`, 'data-id': n.id });
     el.append(head);
-    if (def.inputs.length) {
+    if (n.inputNames.length) {
       const box = h('div', { class: 'ne-inputs' });
-      def.inputs.forEach((name, i) => {
+      n.inputNames.forEach((name, i) => {
         const port = h('span', { class: 'ne-port in image', 'data-port': 'in' + i });
         ports.set('in' + i, port);
         box.append(h('div', { class: 'ne-row' }, port, h('span', {}, name)));
       });
+      if (def.multi) {
+        const add = h('button', { class: 'ne-mini', title: 'Add an input', disabled: n.inputCount >= def.multi.max }, '+ input');
+        const rem = h('button', { class: 'ne-mini', title: 'Remove the last input', disabled: n.inputCount <= def.multi.min }, '−');
+        add.addEventListener('pointerdown', (e) => e.stopPropagation());
+        rem.addEventListener('pointerdown', (e) => e.stopPropagation());
+        add.onclick = () => this.setInputs(n, n.inputCount + 1);
+        rem.onclick = () => this.setInputs(n, n.inputCount - 1);
+        box.append(h('div', { class: 'ne-row ne-multi' }, add, rem));
+      }
       el.append(box);
     }
     let prev = null, val = null;
@@ -157,6 +167,12 @@ export class NodeEditor {
     return { el, ports, out: outPort, bars, val, prev };
   }
 
+  setInputs(n, count) {
+    this.patch.setInputCount(n.id, count);
+    this.build();
+    this.app.renderInspector();
+  }
+
   select(id) {
     if (this.selected === id) return;
     this.selected = id;
@@ -193,7 +209,19 @@ export class NodeEditor {
     return [r.left + r.width / 2 - v.left, r.top + r.height / 2 - v.top];
   }
 
+  // only re-layout wires when something that moves them changed (getBoundingClientRect per port is expensive)
+  wiresKey() {
+    const P = this.patch;
+    let k = `${this.pan.x},${this.pan.y},${this.zoom},${this.view.clientWidth},${this.view.clientHeight},${P ? P.version + ':' + P.links.length : ''}`;
+    if (P) for (const n of P.nodes.values()) k += `|${n.x},${n.y}`;
+    if (this.dragLink) k += `|d${this.dragLink.x},${this.dragLink.y}`;
+    return k;
+  }
+
   drawWires() {
+    const key = this.wiresKey();
+    if (key === this._wiresKey) return;
+    this._wiresKey = key;
     const svg = this.svg;
     const v = this.view.getBoundingClientRect();
     svg.setAttribute('width', v.width);
@@ -228,13 +256,18 @@ export class NodeEditor {
     if (this.patch !== (this.app.layer && this.app.layer.patch) || this.layer !== this.app.layer) this.sync(true);
     else if (this.patch && this.patch.version !== this.builtVersion) this.build();
     if (!this.patch) return;
+    this.drawWires();
+    // value readouts at ~30 fps are enough and save a lot of style recalculation
+    this._uf = (this._uf || 0) + 1;
+    if (this._uf % 2) return;
     for (const [id, r] of this.els) {
       const n = this.patch.nodes.get(id);
       if (!n) continue;
       if (r.val) {
         const x = Math.max(0, Math.min(1, n.out));
         r.val.i.style.width = (x * 100).toFixed(1) + '%';
-        r.val.t.textContent = n.out.toFixed(2);
+        const t = n.out.toFixed(2);
+        if (r.val.t.textContent !== t) r.val.t.textContent = t;
       }
       for (const [p, fill] of r.bars) {
         const linked = this.patch.linkTo(id, 'p:' + p.key);
@@ -247,7 +280,6 @@ export class NodeEditor {
       r.el.classList.toggle('err', !!err);
       if (err) r.el.title = err;
     }
-    this.drawWires();
   }
 
   // ------------------------------------------------------------ view (pan / zoom / menus)
@@ -389,6 +421,12 @@ export class NodeEditor {
     const def = n.def;
     const body = [];
     if (def.help) body.push(h('div', { class: 'hint' }, def.help));
+    if (def.multi) {
+      body.push(field('Inputs', h('div', { class: 'group' },
+        h('button', { class: 'small', disabled: n.inputCount <= def.multi.min, onclick: () => this.setInputs(n, n.inputCount - 1) }, '−'),
+        h('span', {}, String(n.inputCount)),
+        h('button', { class: 'small', disabled: n.inputCount >= def.multi.max, onclick: () => this.setInputs(n, n.inputCount + 1) }, '+'))));
+    }
     for (const [k, label] of def.colors) {
       body.push(field(label, h('input', { type: 'color', value: n.colors[k], oninput: (e) => { n.colors[k] = e.target.value; } })));
     }
@@ -402,7 +440,7 @@ export class NodeEditor {
           h('button', { class: 'small', onclick: () => { patch.disconnect(n.id, 'p:' + pd.key); this.app.renderInspector(); } }, 'unlink')));
       }
     }
-    if (!def.params.length && !def.colors.length && def.type === 'output') body.push(h('div', { class: 'hint' }, 'Whatever is wired into Output becomes this layer\'s image. Layer effects, blend mode and mapping apply after it.'));
+    if (def.type === 'output') body.push(h('div', { class: 'hint' }, 'Whatever is wired into Output becomes this layer\'s image (several inputs are layered, the first one at the bottom). Layer effects, blend mode and mapping apply after it.'));
     if (def.type !== 'output') {
       body.push(h('div', { class: 'group' },
         h('button', { onclick: () => this.duplicate(n) }, 'Duplicate'),

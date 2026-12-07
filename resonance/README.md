@@ -2,7 +2,7 @@
 
 Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu mappingu ir **NDI** išvestimi. Windows darbalaukio programa (Electron), kuri pati atsinaujina per internetą.
 
-## Ką moka (v0.1)
+## Ką moka
 
 **Garso analizė**
 - Įvestis: mikrofonas / garso plokštė / **sistemos garsas (ką girdi kompiuteris, Windows loopback)** / audio failas
@@ -23,6 +23,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Vaizdas statomas iš mazgų: **Noise** (5 tipai), **Shape** (apskritimas, kvadratas, daugiakampis, žvaigždė…), **Pattern**, **Gradient**, spalva → **Transform**, **Polar**, **Displace** → **Ramp** (4 savos spalvos), Tint, Levels, Threshold → **Blend**, **Mask** → visi efektai (Feedback, Kaleidoscope…) → **Output**
 - Kiekvienas mazgas rodo gyvą peržiūrą
 - **Automatizacija:** LFO (greitis per beat'ą arba Hz), **Wander** (atsitiktinis judesys), **Random** (šuoliai per beat'ą), **Audio**, **Beat Envelope**, Math, Smooth, Knob. Mėlyna laida prie bet kurio parametro; automatizacijos greitį galima automatizuoti (laida į LFO Speed)
+- **Keli įėjimai:** Blend ir Output mazgai priima iki 8 įėjimų (mygtukas „+ input“ ant mazgo arba Inputs −/+ inspektoriuje)
 - Presetai: Noise Lava, Pulse Shapes, Liquid Rings
 - Dešinys spragtelėjimas / dvigubas spragtelėjimas – pridėti mazgą; tempk nuo ● – sujungti; spragtelk laidą – ištrinti; Del, Ctrl+D
 
@@ -60,6 +61,12 @@ npm install        # parsisiunčia NDI SDK ir sukompiliuoja NDI modulį
 npm start          # paleidžia Electron programą
 npm run web        # naršyklės versija be NDI: http://localhost:5173
 ```
+
+## Greitis
+
+- Programa visada prašo **galingosios vaizdo plokštės** (NVIDIA/AMD) nešiojamuose kompiuteriuose.
+- **Settings → Render quality:** *Auto* (numatyta) pats sumažina vidinę sluoksnių ir mazgų rezoliuciją, kai kadrai lėtėja, ir vėl ją pakelia, kai atsiranda atsargos. Išvestis (output langas, NDI) lieka pilnos rezoliucijos. Taip pat galima rinktis 100 / 75 / 50 %.
+- Settings rodo, ant kokios GPU veikia programa. Jei tai Intel arba software, Windows: *Settings → System → Display → Graphics → Resonance → High performance*.
 
 ## Spartieji klavišai
 

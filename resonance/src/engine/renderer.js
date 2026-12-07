@@ -86,7 +86,18 @@ export class Renderer {
     this.blackTex = createTexture(gl, 1, 1);
 
     this.w = 0; this.h = 0;
+    this.scale = 1; // internal render scale for layers / nodes (composite + mapping + output stay at full res)
+    this.sw = 0; this.sh = 0;
     this.setSize(1920, 1080);
+
+    // which GPU are we on? (software / integrated fallback is the #1 cause of lag)
+    this.gpu = 'unknown';
+    try {
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      this.gpu = String(dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+    } catch (_) {}
+    this.gpuSoftware = /swiftshader|llvmpipe|basic render|software/i.test(this.gpu);
+    this.gpuIntegrated = /intel|uhd|iris|radeon\(tm\) graphics|vega \d+ graphics/i.test(this.gpu) && !/arc a\d/i.test(this.gpu);
 
     // NDI readback state
     this.ndi = { enabled: false, w: 1920, h: 1080, fps: 30, fbo: null, pbo: null, fence: null, busy: false, last: 0, buf: null, sent: 0 };
@@ -102,6 +113,21 @@ export class Renderer {
     const gl = this.gl;
     if (!this.accA) { this.accA = new FBO(gl, w, h); this.accB = new FBO(gl, w, h); this.out = new FBO(gl, w, h); this.test = new FBO(gl, w, h); }
     else { this.accA.resize(w, h); this.accB.resize(w, h); this.out.resize(w, h); this.test.resize(w, h); }
+    this.resizeWork();
+  }
+
+  // scale 0.25..1 of the composition size for every layer / node buffer
+  setScale(s) {
+    s = Math.max(0.25, Math.min(1, s));
+    if (Math.abs(s - this.scale) < 0.001) return;
+    this.scale = s;
+    this.resizeWork();
+  }
+
+  resizeWork() {
+    const w = Math.max(16, Math.round(this.w * this.scale)), h = Math.max(16, Math.round(this.h * this.scale));
+    if (w === this.sw && h === this.sh) return;
+    this.sw = w; this.sh = h;
     for (const st of this.layerState.values()) {
       st.a.resize(w, h); st.b.resize(w, h);
       for (const f of st.hist.values()) f.resize(w, h);
@@ -136,7 +162,7 @@ export class Renderer {
   layerStateFor(layer) {
     let st = this.layerState.get(layer.uid);
     if (!st) {
-      st = { a: new FBO(this.gl, this.w, this.h), b: new FBO(this.gl, this.w, this.h), hist: new Map(), tex: null };
+      st = { a: new FBO(this.gl, this.sw, this.sh), b: new FBO(this.gl, this.sw, this.sh), hist: new Map(), tex: null };
       this.layerState.set(layer.uid, st);
     }
     return st;
@@ -293,7 +319,7 @@ export class Renderer {
           else { p = this.shaderProgram(c.code || ''); defs = parseShaderParams(c.code || ''); }
           uP.fill(0);
           defs.forEach((d, i) => { const prm = layer.sourceParams[d.key]; if (prm) uP[i] = prm.evaluate(m); });
-          p.use().f2('uRes', this.w, this.h).f1('uTime', layer.time).fv('uP', uP).tex('uSpec', 0, this.specTex).tex('uWave', 1, this.waveTex);
+          p.use().f2('uRes', this.sw, this.sh).f1('uTime', layer.time).fv('uP', uP).tex('uSpec', 0, this.specTex).tex('uWave', 1, this.waveTex);
           this.setAudioUniforms(p, a);
           this.quad.draw();
           if (layer.error && c.type === 'shader') layer.error = null;
@@ -318,12 +344,12 @@ export class Renderer {
         uP.fill(0);
         def.params.forEach((d, i) => { uP[i] = fx.params[d.key].evaluate(m); });
         dst.bind();
-        p.use().tex('uTex', 0, src.tex).f2('uRes', this.w, this.h).f1('uTime', now).fv('uP', uP);
+        p.use().tex('uTex', 0, src.tex).f2('uRes', this.sw, this.sh).f1('uTime', now).fv('uP', uP);
         this.setAudioUniforms(p, a);
         let hist = null;
         if (def.feedback) {
           hist = st.hist.get(fx.uid);
-          if (!hist) { hist = new FBO(gl, this.w, this.h); st.hist.set(fx.uid, hist); }
+          if (!hist) { hist = new FBO(gl, this.sw, this.sh); st.hist.set(fx.uid, hist); }
           p.tex('uPrev', 1, hist.tex);
         } else p.tex('uPrev', 1, this.blackTex);
         this.quad.draw();
@@ -344,11 +370,13 @@ export class Renderer {
     this.compTex = acc.tex;
     // mapping editor: grab the raw composition through the canvas before the final output is drawn on it
     if (this.compPreview) {
+      const cp = this.compPreview;
+      const pw = Math.min(this.w, cp.w), ph = Math.min(this.h, cp.h);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.viewport(0, 0, this.w, this.h);
+      gl.viewport(0, 0, pw, ph);
       this.copyP.use().tex('uTex', 0, acc.tex).f1('uFlip', 0);
       this.quad.draw();
-      this.compPreview(this.canvas);
+      cp.draw(this.canvas, this.h - ph, pw, ph);
     }
 
     // 4. mapping
@@ -401,8 +429,9 @@ export class Renderer {
       const def = n.def;
       if (def.kind !== 'image' || n.type === 'output') continue;
       if (need && !need.has(n.id)) continue;
+      const inputs = n.inputNames;
       let ns = st.nodes.get(n.id);
-      if (!ns) { ns = { fbo: new FBO(gl, this.w, this.h), hist: null }; st.nodes.set(n.id, ns); }
+      if (!ns) { ns = { fbo: new FBO(gl, this.sw, this.sh), hist: null }; st.nodes.set(n.id, ns); }
       let p;
       try { p = this.getProgram('node:' + def.type, () => def.fs); } catch (e) { (layer.nodeErrors ||= {})[n.id] = e.message; continue; }
       uP.fill(0);
@@ -411,52 +440,83 @@ export class Renderer {
       def.colors.forEach(([k], i) => { const c = hexToRgb(n.colors[k]); uC[i * 3] = c[0]; uC[i * 3 + 1] = c[1]; uC[i * 3 + 2] = c[2]; });
       ns.fbo.bind();
       gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-      p.use().f2('uRes', this.w, this.h).f1('uTime', layer.time).fv('uP', uP).v3('uC', uC).tex('uSpec', 4, this.specTex).tex('uWave', 5, this.waveTex);
+      p.use().f2('uRes', this.sw, this.sh).f1('uTime', layer.time).fv('uP', uP).v3('uC', uC).tex('uSpec', 8, this.specTex).tex('uWave', 9, this.waveTex);
       this.setAudioUniforms(p, a);
-      def.inputs.forEach((_, i) => {
-        const l = P.linkTo(n.id, 'in' + i);
+      p.i1('uCount', inputs.length);
+      // bind every input slot (unused ones to black) so no stale texture is ever sampled
+      const slots = def.fx ? 1 : def.multi ? 8 : inputs.length;
+      for (let i = 0; i < slots; i++) {
+        const l = i < inputs.length && P.linkTo(n.id, 'in' + i);
         const src = l && st.nodes.get(l.from);
         const t = src ? src.fbo.tex : this.blackTex;
         if (def.fx) p.tex('uTex', 0, t); else p.tex('uIn' + i, i, t);
-      });
+      }
       if (def.feedback) {
-        if (!ns.hist) ns.hist = new FBO(gl, this.w, this.h);
-        p.tex('uPrev', 6, ns.hist.tex);
-      } else if (def.fx) p.tex('uPrev', 6, this.blackTex);
+        if (!ns.hist) ns.hist = new FBO(gl, this.sw, this.sh);
+        p.tex('uPrev', 10, ns.hist.tex);
+      } else if (def.fx) p.tex('uPrev', 10, this.blackTex);
       this.quad.draw();
       if (def.feedback) this.drawCopyAlpha(ns.fbo.tex, ns.hist);
     }
-    const l = P.linkTo(out.id, 'in0');
-    const src = l && st.nodes.get(l.from);
-    if (src) this.drawCopyAlpha(src.fbo.tex, st.a);
-    else st.a.clear(0, 0, 0, 0);
+    if (out.inputCount <= 1) {
+      const l = P.linkTo(out.id, 'in0');
+      const src = l && st.nodes.get(l.from);
+      if (src) this.drawCopyAlpha(src.fbo.tex, st.a);
+      else st.a.clear(0, 0, 0, 0);
+    } else {
+      // several inputs into Output: layer them (first = bottom)
+      const p = this.getProgram('node:output', () => out.def.fs);
+      st.a.bind();
+      gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+      p.use().i1('uCount', out.inputCount);
+      for (let i = 0; i < 8; i++) {
+        const l = i < out.inputCount && P.linkTo(out.id, 'in' + i);
+        const src = l && st.nodes.get(l.from);
+        p.tex('uIn' + i, i, src ? src.fbo.tex : this.blackTex);
+      }
+      this.quad.draw();
+    }
     for (const [id, ns] of st.nodes) if (!P.nodes.has(id)) { ns.fbo.dispose(); ns.hist?.dispose(); st.nodes.delete(id); }
     if (layer.patchPreviews) this.drawPatchPreviews(layer, st);
   }
 
-  // small thumbnails in the node editor (round robin, a few per frame)
+  // node editor thumbnails: every tile is drawn into one strip of the default framebuffer, then the
+  // GL canvas is read back ONCE into a 2D atlas and the tiles are copied out of it (~20 fps)
   drawPatchPreviews(layer, st) {
+    const now = performance.now();
+    if (now - (this._pvT || 0) < 50) return;
+    this._pvT = now;
     const gl = this.gl;
-    const list = [...layer.patchPreviews];
+    const list = [...layer.patchPreviews].filter(([, cv]) => cv.isConnected);
     if (!list.length) return;
-    const pw = 192, ph = Math.max(1, Math.round((192 * this.h) / this.w));
-    const per = Math.min(list.length, 8);
-    this._pv = (this._pv || 0) % list.length;
-    for (let k = 0; k < per; k++) {
-      const [id, cv] = list[(this._pv + k) % list.length];
-      const out = layer.patch.nodes.get(id);
-      let tex = null;
-      if (out && out.type === 'output') tex = st.a.tex;
-      else tex = st.nodes.get(id)?.fbo.tex;
-      if (!tex || !cv.isConnected) continue;
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.viewport(0, 0, pw, ph);
-      this.copyP.use().tex('uTex', 0, tex).f1('uFlip', 0);
+    const pw = 160, ph = Math.max(1, Math.round((pw * this.h) / this.w));
+    const cols = Math.max(1, Math.floor(this.w / pw)), rows = Math.max(1, Math.floor(this.h / ph));
+    const max = Math.min(list.length, cols * rows);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    this.copyP.use().f1('uFlip', 0);
+    const tiles = [];
+    for (let k = 0; k < max; k++) {
+      const [id, cv] = list[k];
+      const node = layer.patch.nodes.get(id);
+      const tex = node && node.type === 'output' ? st.a.tex : st.nodes.get(id)?.fbo.tex;
+      if (!tex) continue;
+      const cx = (k % cols) * pw, cy = Math.floor(k / cols) * ph;
+      gl.viewport(cx, cy, pw, ph);
+      this.copyP.tex('uTex', 0, tex);
       this.quad.draw();
-      const ctx = cv.getContext('2d');
-      ctx.drawImage(this.canvas, 0, this.h - ph, pw, ph, 0, 0, cv.width, cv.height);
+      tiles.push([cv, cx, cy]);
     }
-    this._pv += per;
+    if (!tiles.length) return;
+    const usedRows = Math.ceil(max / cols);
+    const aw = Math.min(max, cols) * pw, ah = usedRows * ph;
+    if (!this._atlas) { this._atlas = document.createElement('canvas'); this._atlasCtx = this._atlas.getContext('2d'); }
+    if (this._atlas.width !== aw || this._atlas.height !== ah) { this._atlas.width = aw; this._atlas.height = ah; }
+    // GL origin is bottom-left; canvas origin is top-left
+    this._atlasCtx.drawImage(this.canvas, 0, this.h - ah, aw, ah, 0, 0, aw, ah);
+    for (const [cv, cx, cy] of tiles) {
+      const ctx = cv.getContext('2d');
+      ctx.drawImage(this._atlas, cx, ah - cy - ph, pw, ph, 0, 0, cv.width, cv.height);
+    }
     gl.viewport(0, 0, this.w, this.h);
   }
 

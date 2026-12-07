@@ -25,6 +25,10 @@ class App {
     this.project = this.loadAutosave() || Project.demo();
     this.renderer = new Renderer($('gl'), this);
     this.renderer.setSize(this.project.resolution.w, this.project.resolution.h);
+    // render quality is a per-computer setting, not part of the project
+    this.quality = localStorage.getItem('resonance.quality') || 'auto';
+    this.autoScale = { refresh: 60, low: 0, high: 0, holdUntil: 0 };
+    if (this.quality !== 'auto') this.renderer.setScale(+this.quality);
     this.selectedUid = this.project.layers[0]?.uid || null;
     this.tab = 'comp';
     this.random = Math.random();
@@ -52,6 +56,9 @@ class App {
     this.renderAll();
     this.layoutStage();
     new ResizeObserver(() => this.layoutStage()).observe($('stage'));
+    if (this.renderer.gpuSoftware || this.renderer.gpuIntegrated) {
+      setTimeout(() => this.toast((this.renderer.gpuSoftware ? 'Running on SOFTWARE rendering' : 'Running on integrated graphics') + ' (' + this.renderer.gpu.slice(0, 60) + '). Open Settings for how to switch to the dedicated GPU.', 9000), 4500);
+    }
 
     this.midi.init().then(() => { $('midi-status').textContent = 'MIDI: ' + this.midi.status; });
     this.midi.actions.push({ midi: null, fn: () => this.audio.tap() });
@@ -100,7 +107,9 @@ class App {
       const dpr = window.devicePixelRatio || 1;
       const w = Math.max(1, Math.round(c.clientWidth * dpr)), hh = Math.max(1, Math.round(c.clientHeight * dpr));
       if (c.width !== w || c.height !== hh) { c.width = w; c.height = hh; }
-      this.renderer.compPreview = (src) => this.compCtx.drawImage(src, 0, 0, w, hh);
+      // ~30 fps is plenty for the mapping preview
+      this._cpFrame = (this._cpFrame || 0) + 1;
+      this.renderer.compPreview = this._cpFrame % 2 ? null : { w, h: hh, draw: (src, sy, sw, sh) => this.compCtx.drawImage(src, 0, sy, sw, sh, 0, 0, w, hh) };
     } else this.renderer.compPreview = null;
 
     try {
@@ -114,7 +123,9 @@ class App {
     this._fpsAcc += rawDt; this._fpsN++;
     if (this._fpsAcc > 0.5) {
       this.fps = this._fpsN / this._fpsAcc; this._fpsAcc = 0; this._fpsN = 0;
-      $('fps').textContent = this.fps.toFixed(0) + ' fps';
+      $('fps').textContent = this.fps.toFixed(0) + ' fps' + (this.renderer.scale < 0.999 ? ` · ${Math.round(this.renderer.scale * 100)}%` : '');
+      $('fps').classList.toggle('warn', this.fps < 40);
+      if (this.quality === 'auto') this.adaptQuality(now);
       for (const l of this.project.layers) { const el = this.errEls.get(l.uid); if (el) el.textContent = l.error ? '⚠ ' + l.error.split('\n')[0].slice(0, 120) : ''; }
     }
     $('bpm').textContent = a.bpm.toFixed(1);
@@ -122,6 +133,28 @@ class App {
     this.drawAudio();
     if (this.tab === 'map') this.mapEditor.draw();
     if (this.tab === 'nodes') this.nodeEditor.update();
+  }
+
+  // Auto quality: lower the internal render scale while frames are slow, raise it again when there is headroom
+  adaptQuality(now) {
+    const q = this.autoScale, r = this.renderer;
+    q.refresh = Math.min(240, Math.max(q.refresh * 0.995, this.fps)); // ≈ display refresh rate
+    const target = Math.min(q.refresh, 60) * 0.88;
+    if (this.fps < target) { q.low++; q.high = 0; } else if (this.fps > Math.min(q.refresh, 60) * 0.96) { q.high++; q.low = 0; } else { q.low = 0; q.high = 0; }
+    if (q.low >= 2 && r.scale > 0.4) {
+      r.setScale(Math.round((r.scale - 0.15) * 20) / 20);
+      q.low = 0; q.holdUntil = now + 8; // don't immediately climb back
+    } else if (q.high >= 8 && r.scale < 1 && now > q.holdUntil) {
+      r.setScale(Math.min(1, Math.round((r.scale + 0.1) * 20) / 20));
+      q.high = 0;
+    }
+  }
+
+  setQuality(v) {
+    this.quality = v;
+    localStorage.setItem('resonance.quality', v);
+    this.autoScale.holdUntil = 0;
+    this.renderer.setScale(v === 'auto' ? 1 : +v);
   }
 
   // ------------------------------------------------------- audio UI
@@ -706,9 +739,14 @@ class App {
       ver = await native.version();
     }
     const upd = native ? h('button', { onclick: async (e) => { e.target.textContent = 'Checking…'; const ok = await native.update.check(); e.target.textContent = ok ? 'Checked ✓ (downloads automatically)' : 'Update check unavailable (dev build?)'; } }, 'Check for updates') : null;
+    const qSel = select([['auto', 'Auto (keeps it smooth)'], ['1', '100% – full'], ['0.75', '75%'], ['0.5', '50% – fastest']], this.quality, (v) => this.setQuality(v));
+    const r = this.renderer;
+    const gpuHint = h('div', { class: 'hint' + (r.gpuSoftware || r.gpuIntegrated ? ' warn' : '') }, 'GPU: ' + r.gpu +
+      (r.gpuSoftware ? ' — SOFTWARE rendering! Update your graphics driver.' : r.gpuIntegrated ? ' — integrated graphics. On a laptop with NVIDIA/AMD: Windows Settings → System → Display → Graphics → Resonance → High performance, then restart.' : ''));
     this.openModal('Settings', [
       h('div', { class: 'grid2' },
-        h('div', { class: 'sec-body' }, h('b', {}, 'Composition / output'), field('Resolution', resSel), h('div', { class: 'hint' }, 'Rendering resolution for layers, mapping, the output window and the preview.')),
+        h('div', { class: 'sec-body' }, h('b', {}, 'Composition / output'), field('Resolution', resSel), h('div', { class: 'hint' }, 'Rendering resolution for the composition, mapping, the output window and NDI.'),
+          field('Render quality', qSel), h('div', { class: 'hint' }, 'Internal resolution of layers and nodes. Lower = faster; the output stays at full resolution.'), gpuHint),
         h('div', { class: 'sec-body' }, h('b', {}, 'NDI output'), field('Source name', ndiName), field('Resolution', ndiRes), field('Frame rate', ndiFps), h('div', { class: 'hint' }, ndiInfo)),
         h('div', { class: 'sec-body' }, h('b', {}, 'MIDI'), h('div', { class: 'hint' }, 'Status: ' + this.midi.status + '. Right-click any slider, then move a knob/fader to map it. Right-click TAP to map a pad to tap tempo. Shift+right-click removes a mapping.')),
         h('div', { class: 'sec-body' }, h('b', {}, 'App'), h('div', { class: 'hint' }, `Resonance ${ver}. Updates download automatically in the background and install on restart.`), upd),

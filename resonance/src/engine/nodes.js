@@ -9,7 +9,12 @@ const P = (key, label, min, max, value, extra = {}) => ({ key, label, min, max, 
 const OPT = (key, label, options, value = 0) => ({ key, label, min: 0, max: options.length - 1, value, int: true, options: options.map((o, i) => [i, o]) });
 
 const NODE_PRELUDE = PRELUDE + `
-uniform sampler2D uIn0, uIn1, uIn2, uIn3;
+uniform sampler2D uIn0, uIn1, uIn2, uIn3, uIn4, uIn5, uIn6, uIn7;
+uniform int uCount;
+// sampler arrays cannot be indexed by a loop variable in GLSL ES 3.0, so select by hand
+vec4 inN(int i, vec2 uv){
+  if(i==0) return texture(uIn0,uv); if(i==1) return texture(uIn1,uv); if(i==2) return texture(uIn2,uv); if(i==3) return texture(uIn3,uv);
+  if(i==4) return texture(uIn4,uv); if(i==5) return texture(uIn5,uv); if(i==6) return texture(uIn6,uv); return texture(uIn7,uv); }
 uniform vec3 uC[4];
 float luma(vec3 c){ return dot(c, vec3(0.299,0.587,0.114)); }
 vec2 aspect(){ return vec2(uRes.x/uRes.y, 1.0); }
@@ -168,18 +173,21 @@ const IMAGE_NODES = [
   },
   // --------------------------------------------------------- combine
   {
-    type: 'blend', cat: 'Combine', label: 'Blend', inputs: ['A (bottom)', 'B (top)'],
+    type: 'blend', cat: 'Combine', label: 'Blend', inputs: ['A (bottom)', 'B (top)'], multi: { min: 2, max: 8 },
+    help: 'Stacks all inputs: the first is the bottom, each next one is blended on top with the chosen mode. Use + input on the node for more.',
     params: [OPT('mode', 'Mode', ['Over', 'Add', 'Screen', 'Multiply', 'Overlay', 'Difference', 'Lighten', 'Darken', 'Subtract']), P('mix', 'Mix', 0, 1, 1)],
     frag: `vec3 bl(vec3 b, vec3 s, int m){
       if(m==1) return b+s; if(m==2) return 1.0-(1.0-b)*(1.0-s); if(m==3) return b*s;
       if(m==4) return mix(2.0*b*s, 1.0-2.0*(1.0-b)*(1.0-s), step(0.5,b)); if(m==5) return abs(b-s);
       if(m==6) return max(b,s); if(m==7) return min(b,s); if(m==8) return max(b-s,0.0); return s; }
-    void main(){ vec4 A = texture(uIn0, vUv), B = texture(uIn1, vUv); int m = int(uP[0]+0.5); float k = uP[1];
-      vec4 o;
-      if(m==0){ o = A*(1.0-B.a*k) + B*k; }
-      else if(m==3){ vec3 bb = B.a > 0.0 ? B.rgb/B.a : vec3(0.0); o = vec4(mix(A.rgb, A.rgb*bb, B.a*k), A.a); }
-      else { o = vec4(mix(A.rgb, bl(A.rgb, B.rgb, m), k), max(A.a, B.a*k)); }
-      fragColor = clamp(o, 0.0, 1.0); }`,
+    void main(){ vec4 o = texture(uIn0, vUv); int m = int(uP[0]+0.5); float k = uP[1];
+      for(int i=1;i<8;i++){ if(i>=uCount) break;
+        vec4 B = inN(i, vUv);
+        if(m==0){ o = o*(1.0-B.a*k) + B*k; }
+        else if(m==3){ vec3 bb = B.a > 0.0 ? B.rgb/B.a : vec3(0.0); o = vec4(mix(o.rgb, o.rgb*bb, B.a*k), o.a); }
+        else { o = vec4(mix(o.rgb, bl(o.rgb, B.rgb, m), k), max(o.a, B.a*k)); }
+        o = clamp(o, 0.0, 1.0); }
+      fragColor = o; }`,
   },
   {
     type: 'mask', cat: 'Combine', label: 'Mask / Mix', inputs: ['A', 'B', 'mask'],
@@ -198,7 +206,11 @@ for (const g of GENERATORS) {
 for (const e of EFFECTS) {
   IMAGE_NODES.push({ type: 'fx:' + e.id, cat: 'Filter', label: e.name, inputs: ['in'], params: e.params, fs: FX_PRELUDE + e.frag, fx: true, feedback: !!e.feedback });
 }
-IMAGE_NODES.push({ type: 'output', cat: null, label: 'Output', inputs: ['in'], params: [] });
+IMAGE_NODES.push({
+  type: 'output', cat: null, label: 'Output', inputs: ['in'], params: [], multi: { min: 1, max: 8 },
+  // several inputs are layered over each other (first = bottom)
+  frag: `void main(){ vec4 o = vec4(0); for(int i=0;i<8;i++){ if(i>=uCount) break; vec4 B = inN(i, vUv); o = o*(1.0-B.a) + B; } fragColor = clamp(o,0.0,1.0); }`,
+});
 
 // ------------------------------------------------------------ value nodes
 const TRIG = ['Tempo beat', 'Every 2 beats', 'Every bar (4)', 'Detected kick'];
@@ -331,13 +343,24 @@ export class PatchNode {
     this.x = saved.x ?? 0;
     this.y = saved.y ?? 0;
     this.params = makeParams(def.params, saved.params || {});
+    this.inputCount = def.multi ? Math.min(def.multi.max, Math.max(def.multi.min, saved.inputs ?? def.inputs.length)) : def.inputs.length;
     this.colors = {};
     for (const [k, , dflt] of def.colors) this.colors[k] = (saved.colors && saved.colors[k]) || dflt;
     this.state = {};
     this.out = 0;
   }
   get label() { return this.def.label; }
-  toJSON() { return { id: this.id, type: this.type, x: Math.round(this.x), y: Math.round(this.y), params: paramsToJSON(this.params), colors: { ...this.colors } }; }
+  // input names (multi-input nodes can grow)
+  get inputNames() {
+    const d = this.def;
+    if (!d.multi) return d.inputs;
+    return Array.from({ length: this.inputCount }, (_, i) => d.inputs[i] || (this.type === 'output' ? 'in ' + (i + 1) : 'layer ' + (i + 1)));
+  }
+  toJSON() {
+    const j = { id: this.id, type: this.type, x: Math.round(this.x), y: Math.round(this.y), params: paramsToJSON(this.params), colors: { ...this.colors } };
+    if (this.def.multi) j.inputs = this.inputCount;
+    return j;
+  }
   dispose() { disposeParams(this.params); }
 }
 
@@ -355,6 +378,16 @@ export class Patch {
   get output() { return [...this.nodes.values()].find((n) => n.type === 'output'); }
   addNodeObj(n) { this.nodes.set(n.id, n); this.changed(); return n; }
   addNode(type, x, y, saved) { return this.addNodeObj(new PatchNode(NODE_DEFS[type], { ...(saved || {}), x, y, id: undefined })); }
+  // grow / shrink a multi-input node; removing drops the wire on the last input
+  setInputCount(id, count) {
+    const n = this.nodes.get(id);
+    if (!n || !n.def.multi) return;
+    count = Math.min(n.def.multi.max, Math.max(n.def.multi.min, count));
+    n.inputCount = count;
+    this.links = this.links.filter((l) => !(l.to === id && /^in\d+$/.test(l.port) && +l.port.slice(2) >= count));
+    this.changed();
+  }
+
   removeNode(id) {
     const n = this.nodes.get(id);
     if (!n || n.type === 'output') return;
