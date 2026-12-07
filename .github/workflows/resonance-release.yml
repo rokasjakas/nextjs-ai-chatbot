@@ -3,13 +3,14 @@ name: Resonance Windows release
 # Builds the Resonance Windows installer and publishes it as a GitHub Release.
 # Installed apps check these releases and update themselves automatically.
 #
-# Release a new version:
-#   1. bump "version" in resonance/package.json (e.g. 0.1.1)
-#   2. commit, then push a matching tag:  git tag v0.1.1 && git push origin v0.1.1
-# Or run it manually from the Actions tab (workflow_dispatch) to just build the installer.
+# Release a new version: bump "version" in resonance/package.json (e.g. 0.1.1) and push.
+# The build creates the GitHub Release "v<version>" itself; if that version is already
+# released, the build still runs but publishes nothing new.
 
 on:
   push:
+    branches: [main, 'claude/ecstatic-knuth-00by7t']
+    paths: ['resonance/**', '.github/workflows/resonance-release.yml']
     tags: ['v*']
   workflow_dispatch:
 
@@ -46,16 +47,10 @@ jobs:
       - name: Rebuild native modules for Electron
         run: npx electron-rebuild -f -w @stagetimerio/grandiose
 
-      - name: Build installer (and publish release on tags)
+      - name: Build installer and publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: bash
-        run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            npx electron-builder --win --x64 --publish always
-          else
-            npx electron-builder --win --x64 --publish never
-          fi
+        run: npx electron-builder --win --x64 --publish always
 
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
