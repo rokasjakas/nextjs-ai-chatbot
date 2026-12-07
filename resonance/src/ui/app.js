@@ -9,6 +9,9 @@ import { makeSlice, resampleSlice } from '../engine/mapping.js';
 import { Midi } from '../engine/midi.js';
 import { h, select, field, paramControl, updateLive, openPopover, closePopover } from './widgets.js';
 import { MappingEditor } from './mapping-editor.js';
+import { NodeEditor } from './node-editor.js';
+import { playSplash } from './splash.js';
+import { PATCH_PRESETS } from '../engine/nodes.js';
 
 const $ = (id) => document.getElementById(id);
 const native = window.resonanceNative || null;
@@ -38,6 +41,8 @@ class App {
     this.mapEditor.selectedId = this.project.mapping.slices[0]?.id;
     this.onMappingSelect = () => { if (this.tab === 'map') this.renderInspector(); };
     this.compCtx = $('comp-preview').getContext('2d');
+    this.nodeEditor = new NodeEditor(this);
+    this.lastBeatCount = 0;
 
     this.setupAudioParams();
     this.setupTopbar();
@@ -81,9 +86,12 @@ class App {
     const dt = Math.min(0.1, rawDt);
     this.last = now;
     const a = this.audio;
-    if (a.phase < this.lastPhase - 0.5) this.beatInt++;
+    const clockBeat = a.phase < this.lastPhase - 0.5;
+    if (clockBeat) this.beatInt++;
     this.lastPhase = a.phase;
-    const m = { bass: a.bass, mid: a.mid, high: a.high, level: a.level, beat: a.beat, beats: this.beatInt + a.phase, random: this.random };
+    const kick = a.beatCount !== this.lastBeatCount;
+    this.lastBeatCount = a.beatCount;
+    const m = { bass: a.bass, mid: a.mid, high: a.high, level: a.level, beat: a.beat, beats: this.beatInt + a.phase, random: this.random, clockBeat, kick };
     this.syncAudioParams();
     this.project.stepTransition(dt);
 
@@ -113,6 +121,7 @@ class App {
     $('beat-lamp').classList.toggle('on', a.beat > 0.6);
     this.drawAudio();
     if (this.tab === 'map') this.mapEditor.draw();
+    if (this.tab === 'nodes') this.nodeEditor.update();
   }
 
   // ------------------------------------------------------- audio UI
@@ -358,6 +367,8 @@ class App {
         this.tab = b.dataset.tab;
         document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === b));
         document.body.classList.toggle('mode-map', this.tab === 'map');
+        document.body.classList.toggle('mode-nodes', this.tab === 'nodes');
+        if (this.tab === 'nodes') this.nodeEditor.show(); else this.nodeEditor.hide();
         this.layoutStage();
         this.renderInspector();
       };
@@ -517,6 +528,12 @@ class App {
       pop.append(gens);
       const mk = (label, fn) => h('button', { onclick: () => { closePopover(); fn(); } }, label);
       pop.append(
+        select([['', 'Node patch…'], ...Object.keys(PATCH_PRESETS).map((k) => [k, k === 'Empty' ? 'Empty patch' : 'Patch: ' + k])], '', (v) => {
+          if (!v) return;
+          closePopover();
+          layer.addClip({ type: 'patch', name: v === 'Empty' ? 'Patch' : v, patch: JSON.parse(JSON.stringify(PATCH_PRESETS[v])) });
+          this.afterClipChange(layer);
+        }),
         mk('Custom GLSL scene', () => { layer.addClip({ type: 'shader', name: 'GLSL', code: DEFAULT_SHADER }); this.afterClipChange(layer); this.openShaderEditor(layer); }),
         mk('Video file…', () => this.pickMedia('video', (d) => { layer.addClip(d); this.afterClipChange(layer); })),
         mk('Image…', () => this.pickMedia('image', (d) => { layer.addClip(d); this.afterClipChange(layer); })),
@@ -550,6 +567,7 @@ class App {
     box.innerHTML = '';
     closePopover();
     if (this.tab === 'map') { this.renderMappingInspector(box); return; }
+    if (this.tab === 'nodes') { this.nodeEditor.sync(); this.nodeEditor.renderInspector(box); return; }
     const l = this.layer;
     if (!l) { box.append(h('div', { class: 'hint', style: 'padding:12px' }, 'Select a layer.')); return; }
     const c = l.clip;
@@ -558,13 +576,15 @@ class App {
     // source
     const srcBody = [];
     srcBody.push(field('Type', select(SOURCE_TYPES, c.type, (v) => {
-      const d = v === 'generator' ? { type: v, genId: 'plasma' } : v === 'shader' ? { type: v, name: 'GLSL', code: DEFAULT_SHADER } : { type: v };
+      const d = v === 'generator' ? { type: v, genId: 'plasma' } : v === 'shader' ? { type: v, name: 'GLSL', code: DEFAULT_SHADER } : v === 'patch' ? { type: v, name: 'Noise Lava', patch: JSON.parse(JSON.stringify(PATCH_PRESETS['Noise Lava'])) } : { type: v };
       if (v === 'video' || v === 'image') { this.pickMedia(v, (desc) => { l.setSource(desc); this.afterClipChange(l); }); return; }
       l.setSource(d);
       this.afterClipChange(l);
     })));
     if (c.type === 'generator') {
       srcBody.push(field('Generator', select(GENERATORS.map((g) => [g.id, g.name]), c.genId, (v) => { l.setSource({ type: 'generator', genId: v }); this.afterClipChange(l); })));
+    } else if (c.type === 'patch') {
+      srcBody.push(h('button', { onclick: () => document.querySelector('.tab[data-tab=nodes]').click() }, 'Open node editor'));
     } else if (c.type === 'shader') {
       srcBody.push(field('Name', h('input', { type: 'text', value: c.name || 'GLSL', onchange: (e) => { c.name = e.target.value; this.renderLayers(); } })));
       srcBody.push(h('button', { onclick: () => this.openShaderEditor(l) }, 'Edit GLSL code…'));
@@ -750,10 +770,11 @@ function clipStyle(c) {
     for (const ch of c.genId) hsh = (hsh * 31 + ch.charCodeAt(0)) % 360;
     return `background: linear-gradient(135deg, hsl(${hsh},60%,22%), hsl(${(hsh + 60) % 360},60%,12%))`;
   }
-  const colors = { shader: '#3a2a10', video: '#10283a', image: '#1d3a10', camera: '#3a1030', ndi: '#103a35' };
+  const colors = { patch: '#2c1446', shader: '#3a2a10', video: '#10283a', image: '#1d3a10', camera: '#3a1030', ndi: '#103a35' };
   return `background:${colors[c.type] || '#222'}`;
 }
 
+playSplash();
 try {
   window.app = new App();
 } catch (e) {

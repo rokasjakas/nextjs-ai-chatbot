@@ -2,6 +2,7 @@
 import { makeParams, paramsToJSON, disposeParams } from './params.js';
 import { GENERATOR_MAP } from './generators.js';
 import { EFFECT_MAP } from './effects.js';
+import { Patch } from './nodes.js';
 
 export const BLEND_MODES = [
   'Normal', 'Add', 'Screen', 'Multiply', 'Overlay', 'Difference', 'Lighten', 'Darken', 'Subtract', 'Exclusion', 'Color Dodge', 'Luma Mask',
@@ -9,6 +10,7 @@ export const BLEND_MODES = [
 
 export const SOURCE_TYPES = [
   ['generator', 'Generator'],
+  ['patch', 'Node patch'],
   ['shader', 'Custom GLSL'],
   ['video', 'Video file'],
   ['image', 'Image'],
@@ -52,6 +54,7 @@ const MEDIA_COMMON = [
 export function sourceParamDefs(desc) {
   if (desc.type === 'generator') return [...SOURCE_COMMON, ...(GENERATOR_MAP[desc.genId]?.params || [])];
   if (desc.type === 'shader') return [...SOURCE_COMMON, ...parseShaderParams(desc.code || '')];
+  if (desc.type === 'patch') return SOURCE_COMMON;
   if (desc.type === 'video') return MEDIA_COMMON;
   return MEDIA_COMMON.slice(0, 1);
 }
@@ -60,6 +63,7 @@ export function clipLabel(desc) {
   switch (desc.type) {
     case 'generator': return GENERATOR_MAP[desc.genId]?.name || desc.genId;
     case 'shader': return desc.name || 'GLSL';
+    case 'patch': return desc.name || 'Patch';
     case 'video': return desc.name || 'Video';
     case 'image': return desc.name || 'Image';
     case 'camera': return desc.name || 'Camera';
@@ -117,6 +121,8 @@ export class Layer {
     if (this.sourceParams) disposeParams(this.sourceParams);
     const c = this.clip;
     this.sourceParams = makeParams(sourceParamDefs(c), c.params || {});
+    if (this.patch) this.patch.dispose();
+    this.patch = c.type === 'patch' ? new Patch(c.patch || {}) : null;
     this.version++;
     this.error = null;
   }
@@ -124,6 +130,7 @@ export class Layer {
   // persist runtime params into the current clip descriptor
   syncClip() {
     if (this.sourceParams) this.clip.params = paramsToJSON(this.sourceParams);
+    if (this.patch) this.clip.patch = this.patch.toJSON();
   }
 
   launchClip(i) {
@@ -178,6 +185,7 @@ export class Layer {
   dispose() {
     disposeParams(this.params);
     if (this.sourceParams) disposeParams(this.sourceParams);
+    if (this.patch) this.patch.dispose();
     this.effects.forEach((e) => e.dispose());
   }
 }

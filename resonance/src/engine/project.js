@@ -2,6 +2,9 @@
 import { Layer } from './layers.js';
 import { makeParams, paramsToJSON } from './params.js';
 import { makeSlice, sliceToJSON } from './mapping.js';
+import { PATCH_PRESETS } from './nodes.js';
+
+const preset = (name) => ({ type: 'patch', name, params: {}, patch: JSON.parse(JSON.stringify(PATCH_PRESETS[name])) });
 
 const MASTER_PARAMS = [
   { key: 'fade', label: 'Master fade', min: 0, max: 1, value: 1 },
@@ -30,7 +33,7 @@ export class Project {
       new Layer({ name: 'Spectrum', blend: 1, clips: [{ type: 'generator', genId: 'radial', params: {} }, { type: 'generator', genId: 'bars', params: {} }, { type: 'generator', genId: 'scope', params: {} }] }),
       new Layer({
         name: 'Shapes', blend: 2, params: { opacity: { value: 0.8 } },
-        clips: [{ type: 'generator', genId: 'rings', params: {} }, { type: 'generator', genId: 'stars', params: {} }],
+        clips: [{ type: 'generator', genId: 'rings', params: {} }, { type: 'generator', genId: 'stars', params: {} }, preset('Pulse Shapes')],
         effects: [{ fxId: 'feedback', params: { amount: { value: 0.8 } } }],
       }),
       new Layer({
@@ -40,6 +43,8 @@ export class Project {
           { type: 'generator', genId: 'tunnel', params: {} },
           { type: 'generator', genId: 'fractal', params: {} },
           { type: 'generator', genId: 'synth', params: {} },
+          preset('Noise Lava'),
+          preset('Liquid Rings'),
         ],
         params: { opacity: { value: 0.9, mod: { src: 'bass', amount: 0.3, rate: 1 } } },
       }),
@@ -100,6 +105,14 @@ export class Project {
         collect(L.params, tl.params, pairs);
         collect(L.sourceParams, tl.clips[tl.activeClip].params || {}, pairs);
         L.effects.forEach((fx, n) => { fx.enabled = tl.effects[n].enabled; collect(fx.params, tl.effects[n].params, pairs); });
+        const tp = tl.clips[tl.activeClip].patch;
+        if (L.patch && tp) for (const nj of tp.nodes) {
+          const node = L.patch.nodes.get(nj.id);
+          if (!node) continue;
+          collect(node.params, nj.params || {}, pairs);
+          Object.assign(node.colors, nj.colors || {});
+          node.x = nj.x; node.y = nj.y;
+        }
       });
       collect(this.master, sc.master || {}, pairs);
       this.transition = { t: 0, dur: this.sceneFade, pairs };
@@ -125,6 +138,10 @@ function sameStructure(json, layer) {
   const c = json.clips[json.activeClip];
   const lc = layer.clip;
   if (json.activeClip !== layer.activeClip || c.type !== lc.type || c.genId !== lc.genId || (c.code || '') !== (lc.code || '')) return false;
+  if (c.type === 'patch') {
+    const key = JSON.stringify([(c.patch?.nodes || []).map((n) => n.id + n.type), c.patch?.links || []]);
+    if (!layer.patch || key !== layer.patch.structureKey()) return false;
+  }
   if (json.effects.length !== layer.effects.length) return false;
   return json.effects.every((e, i) => e.fxId === layer.effects[i].fxId);
 }

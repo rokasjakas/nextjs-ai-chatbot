@@ -46,6 +46,7 @@ export class Program {
   f3(n, a, b, c) { const l = this.u(n); if (l) this.gl.uniform3f(l, a, b, c); return this; }
   f4(n, a, b, c, d) { const l = this.u(n); if (l) this.gl.uniform4f(l, a, b, c, d); return this; }
   i1(n, v) { const l = this.u(n); if (l) this.gl.uniform1i(l, v); return this; }
+  v3(n, arr) { const l = this.u(n); if (l) this.gl.uniform3fv(l, arr); return this; }
   fv(n, arr) { const l = this.u(n); if (l) this.gl.uniform1fv(l, arr); return this; }
   m3(n, m) { const l = this.u(n); if (l) this.gl.uniformMatrix3fv(l, false, m); return this; }
   tex(n, unit, texture) {

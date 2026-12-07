@@ -19,6 +19,13 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 
 **Efektai (grandinė kiekvienam sluoksniui):** Feedback, Kaleidoscope, Mirror, RGB Shift, Pixelate, Color Adjust, Invert, Edge Detect, Blur, Glow/Bloom, Wave Distort, Posterize, Tile, Luma Key, Chroma Key, Vignette, Zoom Blur
 
+**Node editorius (kaip TouchDesigner / Notch)** – skirtukas **Nodes**
+- Vaizdas statomas iš mazgų: **Noise** (5 tipai), **Shape** (apskritimas, kvadratas, daugiakampis, žvaigždė…), **Pattern**, **Gradient**, spalva → **Transform**, **Polar**, **Displace** → **Ramp** (4 savos spalvos), Tint, Levels, Threshold → **Blend**, **Mask** → visi efektai (Feedback, Kaleidoscope…) → **Output**
+- Kiekvienas mazgas rodo gyvą peržiūrą
+- **Automatizacija:** LFO (greitis per beat'ą arba Hz), **Wander** (atsitiktinis judesys), **Random** (šuoliai per beat'ą), **Audio**, **Beat Envelope**, Math, Smooth, Knob. Mėlyna laida prie bet kurio parametro; automatizacijos greitį galima automatizuoti (laida į LFO Speed)
+- Presetai: Noise Lava, Pulse Shapes, Liquid Rings
+- Dešinys spragtelėjimas / dvigubas spragtelėjimas – pridėti mazgą; tempk nuo ● – sujungti; spragtelk laidą – ištrinti; Del, Ctrl+D
+
 **Moduliacija:** kiekvienas slankiklis (mygtukas `~`) gali būti valdomas Bass/Mid/High/Level/Beat arba LFO (sine/saw/tri/square/random), sinchronizuotu su BPM.
 
 **MIDI:** dešinys pelės klavišas ant slankiklio → pajudink MIDI kontrolerio rankenėlę (MIDI learn).
@@ -39,12 +46,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 Installerį GitHub'e sukuria automatinis build'as (`.github/workflows/resonance-release.yml`):
 
 1. GitHub → **Actions** → „Resonance Windows release“ → **Run workflow** → gausi installerį kaip artifact, arba
-2. Išleisk versiją (atsiras kaip Release, iš kurio programa pati atsinaujina):
-   ```
-   # resonance/package.json -> "version": "0.1.1"
-   git tag v0.1.1
-   git push origin v0.1.1
-   ```
+2. Išleisk versiją: padidink `"version"` faile `resonance/package.json` ir išsiųsk (push). Build'as pats sukuria Release `v<versija>`, iš kurio programa atsinaujina.
 
 ## Atnaujinimai
 
@@ -75,7 +77,6 @@ src/ui/                sąsaja: app.js, slankikliai, mapping redaktorius
 
 ## Planas (kitas etapas)
 
-- **Node editorius** (kaip TouchDesigner / cables.gl / Notch): mazgų grafas, kurio rezultatas yra sluoksnio šaltinis
 - 3D scenos (modeliai, kameros, šviesos, dalelės)
 - Spout įvestis/išvestis, video BPM sync, OSC
 - Maskės mappinge, keli output'ai

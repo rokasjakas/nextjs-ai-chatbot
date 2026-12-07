@@ -102,7 +102,11 @@ export class Renderer {
     const gl = this.gl;
     if (!this.accA) { this.accA = new FBO(gl, w, h); this.accB = new FBO(gl, w, h); this.out = new FBO(gl, w, h); this.test = new FBO(gl, w, h); }
     else { this.accA.resize(w, h); this.accB.resize(w, h); this.out.resize(w, h); this.test.resize(w, h); }
-    for (const st of this.layerState.values()) { st.a.resize(w, h); st.b.resize(w, h); for (const f of st.hist.values()) f.resize(w, h); }
+    for (const st of this.layerState.values()) {
+      st.a.resize(w, h); st.b.resize(w, h);
+      for (const f of st.hist.values()) f.resize(w, h);
+      if (st.nodes) for (const ns of st.nodes.values()) { ns.fbo.resize(w, h); ns.hist?.resize(w, h); }
+    }
   }
 
   // ------------------------------------------------------ program cache
@@ -143,6 +147,7 @@ export class Renderer {
     if (st) {
       st.a.dispose(); st.b.dispose();
       for (const f of st.hist.values()) f.dispose();
+      if (st.nodes) for (const ns of st.nodes.values()) { ns.fbo.dispose(); ns.hist?.dispose(); }
       if (st.tex) this.gl.deleteTexture(st.tex);
       this.layerState.delete(uid);
     }
@@ -260,7 +265,9 @@ export class Renderer {
       const opacity = layer.params.opacity.evaluate(m);
       const active = layer.visible && (!anySolo || layer.solo) && opacity > 0.001;
       const c = layer.clip;
-      const isMedia = c.type !== 'generator' && c.type !== 'shader';
+      const isMedia = c.type !== 'generator' && c.type !== 'shader' && c.type !== 'patch';
+      // value nodes (LFOs, audio followers...) keep running even while the layer is hidden
+      if (c.type === 'patch' && layer.patch) layer.patch.evaluateValues({ dt, bpm: a.bpm, audio: a, clockBeat: m.clockBeat, kick: m.kick }, m);
       if (isMedia) {
         const md = this.ensureMedia(layer);
         if (md.el && md.el.playbackRate !== undefined && c.type === 'video') {
@@ -278,7 +285,9 @@ export class Renderer {
       src.bind();
       gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
       try {
-        if (c.type === 'generator' || c.type === 'shader') {
+        if (c.type === 'patch') {
+          if (layer.patch) this.renderPatch(layer, st, a, m);
+        } else if (c.type === 'generator' || c.type === 'shader') {
           let p, defs;
           if (c.type === 'generator') { const g = GENERATOR_MAP[c.genId]; if (!g) continue; p = this.genProgram(c.genId); defs = g.params; }
           else { p = this.shaderProgram(c.code || ''); defs = parseShaderParams(c.code || ''); }
@@ -377,6 +386,80 @@ export class Renderer {
     this.ndiStep(now);
   }
 
+  // ------------------------------------------------------ node patches
+  renderPatch(layer, st, a, m) {
+    const gl = this.gl;
+    const P = layer.patch;
+    if (!st.nodes) st.nodes = new Map();
+    const out = P.output;
+    // while the node editor shows this patch, render every node (for previews); otherwise only what reaches Output
+    const need = layer.patchPreviews ? null : P.upstream(out.id);
+    const uP = this._nodeP || (this._nodeP = new Float32Array(8));
+    const uC = this._nodeC || (this._nodeC = new Float32Array(12));
+    layer.nodeErrors = null;
+    for (const n of P.order()) {
+      const def = n.def;
+      if (def.kind !== 'image' || n.type === 'output') continue;
+      if (need && !need.has(n.id)) continue;
+      let ns = st.nodes.get(n.id);
+      if (!ns) { ns = { fbo: new FBO(gl, this.w, this.h), hist: null }; st.nodes.set(n.id, ns); }
+      let p;
+      try { p = this.getProgram('node:' + def.type, () => def.fs); } catch (e) { (layer.nodeErrors ||= {})[n.id] = e.message; continue; }
+      uP.fill(0);
+      def.params.forEach((d, i) => { if (i < 8) uP[i] = P.paramValue(n, d.key, m); });
+      uC.fill(0);
+      def.colors.forEach(([k], i) => { const c = hexToRgb(n.colors[k]); uC[i * 3] = c[0]; uC[i * 3 + 1] = c[1]; uC[i * 3 + 2] = c[2]; });
+      ns.fbo.bind();
+      gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+      p.use().f2('uRes', this.w, this.h).f1('uTime', layer.time).fv('uP', uP).v3('uC', uC).tex('uSpec', 4, this.specTex).tex('uWave', 5, this.waveTex);
+      this.setAudioUniforms(p, a);
+      def.inputs.forEach((_, i) => {
+        const l = P.linkTo(n.id, 'in' + i);
+        const src = l && st.nodes.get(l.from);
+        const t = src ? src.fbo.tex : this.blackTex;
+        if (def.fx) p.tex('uTex', 0, t); else p.tex('uIn' + i, i, t);
+      });
+      if (def.feedback) {
+        if (!ns.hist) ns.hist = new FBO(gl, this.w, this.h);
+        p.tex('uPrev', 6, ns.hist.tex);
+      } else if (def.fx) p.tex('uPrev', 6, this.blackTex);
+      this.quad.draw();
+      if (def.feedback) this.drawCopyAlpha(ns.fbo.tex, ns.hist);
+    }
+    const l = P.linkTo(out.id, 'in0');
+    const src = l && st.nodes.get(l.from);
+    if (src) this.drawCopyAlpha(src.fbo.tex, st.a);
+    else st.a.clear(0, 0, 0, 0);
+    for (const [id, ns] of st.nodes) if (!P.nodes.has(id)) { ns.fbo.dispose(); ns.hist?.dispose(); st.nodes.delete(id); }
+    if (layer.patchPreviews) this.drawPatchPreviews(layer, st);
+  }
+
+  // small thumbnails in the node editor (round robin, a few per frame)
+  drawPatchPreviews(layer, st) {
+    const gl = this.gl;
+    const list = [...layer.patchPreviews];
+    if (!list.length) return;
+    const pw = 192, ph = Math.max(1, Math.round((192 * this.h) / this.w));
+    const per = Math.min(list.length, 8);
+    this._pv = (this._pv || 0) % list.length;
+    for (let k = 0; k < per; k++) {
+      const [id, cv] = list[(this._pv + k) % list.length];
+      const out = layer.patch.nodes.get(id);
+      let tex = null;
+      if (out && out.type === 'output') tex = st.a.tex;
+      else tex = st.nodes.get(id)?.fbo.tex;
+      if (!tex || !cv.isConnected) continue;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, pw, ph);
+      this.copyP.use().tex('uTex', 0, tex).f1('uFlip', 0);
+      this.quad.draw();
+      const ctx = cv.getContext('2d');
+      ctx.drawImage(this.canvas, 0, this.h - ph, pw, ph, 0, 0, cv.width, cv.height);
+    }
+    this._pv += per;
+    gl.viewport(0, 0, this.w, this.h);
+  }
+
   drawCopyAlpha(tex, target) {
     // copy including alpha (feedback history)
     const gl = this.gl;
@@ -458,6 +541,11 @@ precision highp float; in vec2 vUv; out vec4 fragColor; uniform sampler2D uTex; 
     n.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     gl.flush();
   }
+}
+
+function hexToRgb(hex) {
+  const v = parseInt(String(hex || '#ffffff').slice(1), 16);
+  return [((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255];
 }
 
 function hashString(s) {

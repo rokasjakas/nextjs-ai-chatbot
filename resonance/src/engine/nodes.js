@@ -1,0 +1,497 @@
+// Node patch system (TouchDesigner / Notch style).
+// Image nodes render to their own texture (GPU); value nodes compute numbers each frame (CPU)
+// and can drive any numeric parameter of any node through a wire.
+import { makeParams, paramsToJSON, disposeParams } from './params.js';
+import { PRELUDE, GENERATORS } from './generators.js';
+import { EFFECTS, FX_PRELUDE } from './effects.js';
+
+const P = (key, label, min, max, value, extra = {}) => ({ key, label, min, max, value, ...extra });
+const OPT = (key, label, options, value = 0) => ({ key, label, min: 0, max: options.length - 1, value, int: true, options: options.map((o, i) => [i, o]) });
+
+const NODE_PRELUDE = PRELUDE + `
+uniform sampler2D uIn0, uIn1, uIn2, uIn3;
+uniform vec3 uC[4];
+float luma(vec3 c){ return dot(c, vec3(0.299,0.587,0.114)); }
+vec2 aspect(){ return vec2(uRes.x/uRes.y, 1.0); }
+vec2 h2(vec2 p){ p = vec2(dot(p,vec2(127.1,311.7)), dot(p,vec2(269.5,183.3))); return -1.0+2.0*fract(sin(p)*43758.5453); }
+float gnoise(vec2 p){ vec2 i=floor(p), f=fract(p); vec2 u=f*f*(3.0-2.0*f);
+  return mix(mix(dot(h2(i),f), dot(h2(i+vec2(1,0)),f-vec2(1,0)),u.x), mix(dot(h2(i+vec2(0,1)),f-vec2(0,1)), dot(h2(i+vec2(1,1)),f-vec2(1,1)),u.x),u.y); }
+float fbmN(vec2 p, float oct, float t){ float v=0.0, a=0.5, n=0.0;
+  for(int i=0;i<8;i++){ if(float(i)>=oct) break; v += a*gnoise(p + t*vec2(0.7,-0.4)*(1.0+float(i)*0.37)); n += a; p = rot(0.5)*p*2.02; a *= 0.5; }
+  return v/n; }
+`;
+
+// ------------------------------------------------------------ image nodes
+const IMAGE_NODES = [
+  {
+    type: 'noise', cat: 'Generate', label: 'Noise', inputs: [],
+    help: 'Animated noise field (grayscale). Feed it into Ramp to give it colors.',
+    params: [OPT('mode', 'Type', ['Smooth', 'Ridged', 'Billow', 'Cells', 'Warped']), P('scale', 'Scale', 0.2, 20, 3), P('detail', 'Detail', 1, 8, 5, { int: true }),
+      P('speed', 'Speed', 0, 3, 0.3), P('seed', 'Seed', 0, 100, 0), P('contrast', 'Contrast', 0.2, 4, 1.2), P('x', 'Offset X', -4, 4, 0), P('y', 'Offset Y', -4, 4, 0)],
+    frag: `void main(){
+      vec2 p = (vUv-0.5)*aspect()*uP[1] + vec2(uP[6],uP[7]) + uP[4]*vec2(13.17,7.73);
+      float t = uTime*uP[3]; int m = int(uP[0]+0.5); float v;
+      if(m==0) v = fbmN(p,uP[2],t)*1.3+0.5;
+      else if(m==1) v = pow(1.0-abs(fbmN(p,uP[2],t))*1.8, 2.0);
+      else if(m==2) v = abs(fbmN(p,uP[2],t))*2.2;
+      else if(m==3){ vec2 i=floor(p), f=fract(p); float d=8.0;
+        for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ vec2 g=vec2(x,y); vec2 o=0.5+0.45*sin(t*2.0+TAU*vec2(hash(i+g),hash(i+g+3.1))); d=min(d,length(g+o-f)); }
+        v = d; }
+      else { vec2 q = vec2(fbmN(p,uP[2],t), fbmN(p+vec2(5.2,1.3),uP[2],t)); v = fbmN(p+3.0*q,uP[2],t*0.7)*1.4+0.5; }
+      v = clamp((v-0.5)*uP[5]+0.5, 0.0, 1.0);
+      fragColor = vec4(vec3(v),1.0); }`,
+  },
+  {
+    type: 'shape', cat: 'Generate', label: 'Shape', inputs: [], colors: [['fill', 'Color', '#ffffff']],
+    help: 'Vector shape with soft edges. Outline > 0 turns it into a ring/outline.',
+    params: [OPT('shape', 'Shape', ['Circle', 'Square', 'Polygon', 'Star', 'Cross', 'Line']), P('size', 'Size', 0, 2, 0.5), P('soft', 'Softness', 0.001, 0.5, 0.01),
+      P('rotate', 'Rotate', -1, 1, 0), P('sides', 'Sides / points', 3, 12, 5, { int: true }), P('outline', 'Outline', 0, 1, 0), P('x', 'Position X', -1, 1, 0), P('y', 'Position Y', -1, 1, 0)],
+    frag: `float sdBox(vec2 p, vec2 b){ vec2 d=abs(p)-b; return length(max(d,0.0))+min(max(d.x,d.y),0.0); }
+    float sdPoly(vec2 p, float r, float n){ float a=atan(p.x,p.y)+PI; float s=TAU/n; return cos(floor(0.5+a/s)*s-a)*length(p)-r; }
+    float sdStar(vec2 p, float r, float n){ float an=PI/n; float en=PI/(n*0.5+1.0); vec2 acs=vec2(cos(an),sin(an)), ecs=vec2(cos(en),sin(en));
+      float bn=mod(atan(p.x,p.y),2.0*an)-an; p=length(p)*vec2(cos(bn),abs(sin(bn))); p-=r*acs; p+=ecs*clamp(-dot(p,ecs),0.0,r*acs.y/ecs.y); return length(p)*sign(p.x); }
+    void main(){
+      vec2 p = (vUv-0.5)*aspect()*2.0 - vec2(uP[6]*aspect().x, uP[7]);
+      p = rot(uP[3]*PI)*p; float r = uP[1]; int m = int(uP[0]+0.5); float d;
+      if(m==0) d = length(p)-r;
+      else if(m==1) d = sdBox(p, vec2(r));
+      else if(m==2) d = sdPoly(p, r, uP[4]);
+      else if(m==3) d = sdStar(p, r, uP[4]);
+      else if(m==4) d = min(sdBox(p, vec2(r, r*0.25)), sdBox(p, vec2(r*0.25, r)));
+      else d = sdBox(p, vec2(r*2.0, max(0.002, r*0.05)));
+      if(uP[5] > 0.0) d = abs(d) - uP[5]*r*0.5;
+      float a = 1.0 - smoothstep(-uP[2], uP[2], d);
+      fragColor = vec4(uC[0]*a, a); }`,
+  },
+  {
+    type: 'pattern', cat: 'Generate', label: 'Pattern', inputs: [],
+    help: 'Repeating stripes, checkers, dots, grids, waves or rings (grayscale).',
+    params: [OPT('mode', 'Pattern', ['Stripes', 'Checker', 'Dots', 'Grid', 'Waves', 'Rings']), P('scale', 'Scale', 1, 60, 10), P('angle', 'Angle', 0, 1, 0),
+      P('width', 'Width', 0, 1, 0.5), P('soft', 'Softness', 0, 0.5, 0.05), P('speed', 'Scroll speed', -4, 4, 0.3)],
+    frag: `void main(){
+      vec2 p = rot(uP[2]*TAU)*((vUv-0.5)*aspect())*uP[1]; float t = uTime*uP[5]; int m = int(uP[0]+0.5);
+      float w = uP[3], s = max(uP[4], 0.001); float v;
+      if(m==0){ float d = abs(fract(p.x+t)-0.5)*2.0; v = 1.0-smoothstep(w-s,w+s,d); }
+      else if(m==1){ vec2 q = floor(p+vec2(t,0.0)); v = mod(q.x+q.y,2.0); }
+      else if(m==2){ float d = length(fract(p+vec2(t,0.0))-0.5)*2.0; v = 1.0-smoothstep(w-s,w+s,d); }
+      else if(m==3){ vec2 g = abs(fract(p+vec2(t,0.0))-0.5)*2.0; float d = max(g.x,g.y); v = smoothstep(1.0-w*0.3-s,1.0-w*0.3+s,d); }
+      else if(m==4){ float d = abs(fract(p.y + sin(p.x*0.6+t*3.0)*0.8)-0.5)*2.0; v = 1.0-smoothstep(w-s,w+s,d); }
+      else { float d = abs(fract(length(p)*0.3-t)-0.5)*2.0; v = 1.0-smoothstep(w-s,w+s,d); }
+      fragColor = vec4(vec3(v),1.0); }`,
+  },
+  {
+    type: 'gradient', cat: 'Generate', label: 'Gradient', inputs: [], colors: [['a', 'Color A', '#1b0b3a'], ['b', 'Color B', '#ff6a3d']],
+    help: 'Two-color gradient: linear, radial, angular or diamond. Repeat + speed make it scroll.',
+    params: [OPT('mode', 'Type', ['Linear', 'Radial', 'Angular', 'Diamond']), P('angle', 'Angle', 0, 1, 0.25), P('offset', 'Offset', -1, 1, 0),
+      P('repeat', 'Repeat', 1, 12, 1), P('speed', 'Speed', -2, 2, 0)],
+    frag: `void main(){
+      vec2 p = (vUv-0.5)*aspect(); int m = int(uP[0]+0.5); float t;
+      if(m==0) t = dot(p, vec2(cos(uP[1]*TAU), sin(uP[1]*TAU)))+0.5;
+      else if(m==1) t = length(p)*1.6;
+      else if(m==2) t = fract(atan(p.y,p.x)/TAU + uP[1]);
+      else t = (abs(p.x)+abs(p.y))*1.4;
+      float x = t*uP[3] + uP[2] + uTime*uP[4];
+      float k = 1.0-abs(mod(x,2.0)-1.0);
+      fragColor = vec4(mix(uC[0], uC[1], k), 1.0); }`,
+  },
+  {
+    type: 'color', cat: 'Generate', label: 'Solid Color', inputs: [], colors: [['c', 'Color', '#ff6a3d']],
+    params: [P('alpha', 'Alpha', 0, 1, 1)],
+    frag: `void main(){ fragColor = vec4(uC[0]*uP[0], uP[0]); }`,
+  },
+  // --------------------------------------------------------- transform
+  {
+    type: 'transform', cat: 'Transform', label: 'Transform', inputs: ['in'],
+    help: 'Move / scale / rotate the input. Spin rotates continuously. Wrap tiles it.',
+    params: [P('x', 'Position X', -1, 1, 0), P('y', 'Position Y', -1, 1, 0), P('scale', 'Scale', 0.05, 10, 1), P('rotate', 'Rotate', -1, 1, 0),
+      P('spin', 'Spin (turns/s)', -2, 2, 0), OPT('wrap', 'Wrap', ['None', 'Repeat', 'Mirror'])],
+    frag: `void main(){
+      vec2 c = (vUv-0.5)*aspect() - vec2(uP[0],uP[1])*aspect()*0.5;
+      c = rot(-(uP[3]*0.5 + uTime*uP[4])*TAU)*c / uP[2];
+      vec2 uv = c/aspect()+0.5; int w = int(uP[5]+0.5);
+      if(w==1) uv = fract(uv); else if(w==2) uv = 1.0-abs(mod(uv,2.0)-1.0);
+      else if(uv.x<0.0||uv.x>1.0||uv.y<0.0||uv.y>1.0){ fragColor = vec4(0); return; }
+      fragColor = texture(uIn0, uv); }`,
+  },
+  {
+    type: 'polar', cat: 'Transform', label: 'Polar', inputs: ['in'],
+    help: 'Wraps the image around the center (tunnels, radial patterns) or unwraps it.',
+    params: [OPT('mode', 'Mode', ['To polar (wrap)', 'From polar (unwrap)']), P('repeat', 'Repeat', 1, 12, 1, { int: true }), P('zoom', 'Zoom', 0.1, 4, 1), P('twist', 'Twist', -4, 4, 0), P('speed', 'Speed', -2, 2, 0)],
+    frag: `void main(){ vec2 uv;
+      if(uP[0] < 0.5){ vec2 p = (vUv-0.5)*aspect(); float r = length(p)*uP[2]; float a = atan(p.y,p.x)/TAU+0.5;
+        uv = vec2(fract(a*uP[1] + r*uP[3]), fract(r - uTime*uP[4])); }
+      else { float a = (vUv.x-0.5)*TAU/uP[1]; float r = vUv.y*0.5/uP[2]; uv = vec2(cos(a),sin(a))*r/aspect()+0.5; }
+      fragColor = texture(uIn0, uv); }`,
+  },
+  {
+    type: 'displace', cat: 'Transform', label: 'Displace', inputs: ['in', 'map'],
+    help: 'Warps the first input using the brightness/colors of the second (e.g. Noise).',
+    params: [P('amount', 'Amount', -0.5, 0.5, 0.05), OPT('mode', 'Mode', ['Luma angle', 'RG vector', 'Luma radial']), P('angle', 'Angle', 0, 1, 0)],
+    frag: `void main(){ vec4 d = texture(uIn1, vUv); vec2 off; int m = int(uP[1]+0.5);
+      if(m==0){ float a = luma(d.rgb)*TAU + uP[2]*TAU; off = vec2(cos(a),sin(a)); }
+      else if(m==1) off = d.rg*2.0-1.0;
+      else off = normalize(vUv-0.5+1e-5)*luma(d.rgb);
+      fragColor = texture(uIn0, vUv + off*uP[0]/aspect()); }`,
+  },
+  // --------------------------------------------------------- color
+  {
+    type: 'ramp', cat: 'Color', label: 'Ramp (colorize)', inputs: ['in'],
+    colors: [['c1', 'Color 1', '#0b0320'], ['c2', 'Color 2', '#6d1aa8'], ['c3', 'Color 3', '#ff5a36'], ['c4', 'Color 4', '#ffe08a']],
+    help: 'Maps brightness to a 4-color palette. Offset/Speed cycle the colors.',
+    params: [P('pos2', 'Stop 2', 0, 1, 0.33), P('pos3', 'Stop 3', 0, 1, 0.66), P('offset', 'Offset', -1, 1, 0), P('speed', 'Cycle speed', -2, 2, 0),
+      P('repeat', 'Repeat', 1, 8, 1), OPT('alpha', 'Alpha', ['From input', 'From brightness', 'Opaque'], 2)],
+    frag: `vec3 ramp(float t){ float a = uP[0], b = max(uP[1], uP[0]+0.001);
+      if(t < a) return mix(uC[0], uC[1], t/max(a,0.001));
+      if(t < b) return mix(uC[1], uC[2], (t-a)/(b-a));
+      return mix(uC[2], uC[3], (t-b)/max(1.0-b,0.001)); }
+    void main(){ vec4 c = texture(uIn0, vUv); float l = luma(c.rgb);
+      float x = l*uP[4] + uP[2] + uTime*uP[3]; float t = 1.0-abs(mod(x,2.0)-1.0);
+      vec3 col = ramp(t); int m = int(uP[5]+0.5);
+      if(m==0) fragColor = vec4(col*c.a, c.a); else if(m==1) fragColor = vec4(col*l, l); else fragColor = vec4(col, 1.0); }`,
+  },
+  {
+    type: 'tint', cat: 'Color', label: 'Tint', inputs: ['in'], colors: [['c', 'Color', '#38bdf8']],
+    params: [P('amount', 'Amount', 0, 1, 1)],
+    frag: `void main(){ vec4 c = texture(uIn0, vUv); fragColor = vec4(c.rgb*mix(vec3(1.0), uC[0], uP[0]), c.a); }`,
+  },
+  {
+    type: 'threshold', cat: 'Color', label: 'Threshold', inputs: ['in'],
+    params: [P('level', 'Level', 0, 1, 0.5), P('soft', 'Softness', 0, 0.5, 0.02), OPT('invert', 'Invert', ['No', 'Yes'])],
+    frag: `void main(){ vec4 c = texture(uIn0, vUv); float v = smoothstep(uP[0]-uP[1]-1e-4, uP[0]+uP[1]+1e-4, luma(c.rgb)); if(uP[2]>0.5) v = 1.0-v;
+      fragColor = vec4(vec3(v), v); }`,
+  },
+  {
+    type: 'levels', cat: 'Color', label: 'Levels', inputs: ['in'],
+    params: [P('black', 'Black', 0, 1, 0), P('white', 'White', 0, 1, 1), P('gamma', 'Gamma', 0.1, 4, 1), P('bright', 'Brightness', 0, 3, 1)],
+    frag: `void main(){ vec4 c = texture(uIn0, vUv); vec3 v = clamp((c.rgb-uP[0])/max(uP[1]-uP[0],0.001),0.0,1.0);
+      fragColor = vec4(pow(v, vec3(1.0/uP[2]))*uP[3], c.a); }`,
+  },
+  // --------------------------------------------------------- combine
+  {
+    type: 'blend', cat: 'Combine', label: 'Blend', inputs: ['A (bottom)', 'B (top)'],
+    params: [OPT('mode', 'Mode', ['Over', 'Add', 'Screen', 'Multiply', 'Overlay', 'Difference', 'Lighten', 'Darken', 'Subtract']), P('mix', 'Mix', 0, 1, 1)],
+    frag: `vec3 bl(vec3 b, vec3 s, int m){
+      if(m==1) return b+s; if(m==2) return 1.0-(1.0-b)*(1.0-s); if(m==3) return b*s;
+      if(m==4) return mix(2.0*b*s, 1.0-2.0*(1.0-b)*(1.0-s), step(0.5,b)); if(m==5) return abs(b-s);
+      if(m==6) return max(b,s); if(m==7) return min(b,s); if(m==8) return max(b-s,0.0); return s; }
+    void main(){ vec4 A = texture(uIn0, vUv), B = texture(uIn1, vUv); int m = int(uP[0]+0.5); float k = uP[1];
+      vec4 o;
+      if(m==0){ o = A*(1.0-B.a*k) + B*k; }
+      else if(m==3){ vec3 bb = B.a > 0.0 ? B.rgb/B.a : vec3(0.0); o = vec4(mix(A.rgb, A.rgb*bb, B.a*k), A.a); }
+      else { o = vec4(mix(A.rgb, bl(A.rgb, B.rgb, m), k), max(A.a, B.a*k)); }
+      fragColor = clamp(o, 0.0, 1.0); }`,
+  },
+  {
+    type: 'mask', cat: 'Combine', label: 'Mask / Mix', inputs: ['A', 'B', 'mask'],
+    help: 'Shows A where the mask is dark and B where it is bright.',
+    params: [OPT('source', 'Mask from', ['Brightness', 'Alpha']), OPT('invert', 'Invert', ['No', 'Yes']), P('soft', 'Contrast', 0.1, 8, 1)],
+    frag: `void main(){ vec4 A = texture(uIn0, vUv), B = texture(uIn1, vUv), M = texture(uIn2, vUv);
+      float m = uP[0] < 0.5 ? luma(M.rgb) : M.a; if(uP[1] > 0.5) m = 1.0-m; m = clamp((m-0.5)*uP[2]+0.5, 0.0, 1.0);
+      fragColor = mix(A, B, m); }`,
+  },
+];
+
+// wrap the existing generators and effects as nodes
+for (const g of GENERATORS) {
+  IMAGE_NODES.push({ type: 'gen:' + g.id, cat: 'Generators', label: g.name, inputs: [], params: g.params, fs: PRELUDE + g.frag });
+}
+for (const e of EFFECTS) {
+  IMAGE_NODES.push({ type: 'fx:' + e.id, cat: 'Filter', label: e.name, inputs: ['in'], params: e.params, fs: FX_PRELUDE + e.frag, fx: true, feedback: !!e.feedback });
+}
+IMAGE_NODES.push({ type: 'output', cat: null, label: 'Output', inputs: ['in'], params: [] });
+
+// ------------------------------------------------------------ value nodes
+const TRIG = ['Tempo beat', 'Every 2 beats', 'Every bar (4)', 'Detected kick'];
+function triggered(st, mode, ctx) {
+  if (mode === 3) return ctx.kick;
+  if (!ctx.clockBeat) return false;
+  st.n = (st.n || 0) + 1;
+  const every = [1, 2, 4][mode] || 1;
+  return st.n % every === 0;
+}
+function vnoise(x) {
+  const i = Math.floor(x), f = x - i;
+  const h = (n) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+  const u = f * f * (3 - 2 * f);
+  return h(i) * (1 - u) + h(i + 1) * u;
+}
+
+const VALUE_NODES = [
+  {
+    type: 'lfo', label: 'LFO', help: 'Repeating automation. Speed is cycles per beat (Tempo) or per second. Wire anything into Speed to change the automation speed live.',
+    params: [OPT('shape', 'Shape', ['Sine', 'Triangle', 'Saw up', 'Saw down', 'Square', 'Smooth random']), P('speed', 'Speed', 0, 8, 0.25), OPT('sync', 'Sync', ['Tempo (per beat)', 'Seconds (Hz)']),
+      P('phase', 'Phase', 0, 1, 0), P('min', 'Min', 0, 1, 0), P('max', 'Max', 0, 1, 1)],
+    eval(st, v, ctx) {
+      st.ph = (st.ph || 0) + ctx.dt * v('speed') * (v('sync') < 0.5 ? ctx.bpm / 60 : 1);
+      const x = st.ph + v('phase');
+      const f = x - Math.floor(x);
+      let w;
+      switch (Math.round(v('shape'))) {
+        case 0: w = 0.5 - 0.5 * Math.cos(x * Math.PI * 2); break;
+        case 1: w = f < 0.5 ? f * 2 : 2 - f * 2; break;
+        case 2: w = f; break;
+        case 3: w = 1 - f; break;
+        case 4: w = f < 0.5 ? 1 : 0; break;
+        default: w = vnoise(x * 2);
+      }
+      return v('min') + (v('max') - v('min')) * w;
+    },
+  },
+  {
+    type: 'wander', label: 'Wander (random motion)', help: 'Smooth organic random movement. Use two for X and Y of a Transform.',
+    params: [P('speed', 'Speed', 0, 5, 0.4), P('amount', 'Amount', 0, 1, 0.8), P('center', 'Center', 0, 1, 0.5), P('seed', 'Seed', 0, 100, 1, { int: true })],
+    eval(st, v, ctx) {
+      st.t = (st.t || 0) + ctx.dt * v('speed');
+      const s = v('seed') * 17.3;
+      const n = vnoise(st.t + s) * 0.6 + vnoise(st.t * 2.1 + s + 5) * 0.3 + vnoise(st.t * 4.3 + s + 9) * 0.1;
+      // blended noise clusters around 0.5: stretch it so Amount 1 covers the full 0..1 range
+      return v('center') + Math.max(-1, Math.min(1, (n - 0.5) * 3.2)) * v('amount') * 0.5;
+    },
+  },
+  {
+    type: 'random', label: 'Random (steps)', help: 'Jumps to a new random value on each trigger. Glide smooths the jump.',
+    params: [OPT('trigger', 'Trigger', TRIG), P('glide', 'Glide (s)', 0, 2, 0.1), P('min', 'Min', 0, 1, 0), P('max', 'Max', 0, 1, 1)],
+    eval(st, v, ctx) {
+      if (st.target === undefined) { st.target = Math.random(); st.v = st.target; }
+      if (triggered(st, Math.round(v('trigger')), ctx)) st.target = Math.random();
+      const g = v('glide');
+      st.v = g <= 0.001 ? st.target : st.v + (st.target - st.v) * (1 - Math.exp(-ctx.dt / (g / 4)));
+      return v('min') + (v('max') - v('min')) * st.v;
+    },
+  },
+  {
+    type: 'audio', label: 'Audio', help: 'Follows the music: a frequency band or the beat.',
+    params: [OPT('band', 'Band', ['Bass', 'Mid', 'High', 'Level', 'Beat']), P('gain', 'Gain', 0, 4, 1), P('smooth', 'Smoothing', 0, 0.99, 0.3), P('min', 'Min', 0, 1, 0), P('max', 'Max', 0, 1, 1)],
+    eval(st, v, ctx) {
+      const a = ctx.audio;
+      const raw = [a.bass, a.mid, a.high, a.level, a.beat][Math.round(v('band'))] || 0;
+      const x = Math.min(1, raw * v('gain'));
+      const k = Math.pow(v('smooth'), ctx.dt * 60);
+      st.v = st.v === undefined ? x : st.v * k + x * (1 - k);
+      return v('min') + (v('max') - v('min')) * st.v;
+    },
+  },
+  {
+    type: 'envelope', label: 'Beat Envelope', help: 'A pulse on every trigger: rises over Attack, falls over Decay.',
+    params: [OPT('trigger', 'Trigger', TRIG), P('attack', 'Attack (s)', 0, 1, 0.01), P('decay', 'Decay (s)', 0.01, 4, 0.4), P('min', 'Min', 0, 1, 0), P('max', 'Max', 0, 1, 1)],
+    eval(st, v, ctx) {
+      if (triggered(st, Math.round(v('trigger')), ctx)) st.age = 0;
+      st.age = (st.age ?? 99) + ctx.dt;
+      const at = v('attack'), dc = v('decay');
+      const e = st.age < at ? st.age / at : Math.exp(((st.age - at) / dc) * -3);
+      return v('min') + (v('max') - v('min')) * e;
+    },
+  },
+  {
+    type: 'math', label: 'Math', help: 'Combine two values. Wire value nodes into A and B.',
+    params: [OPT('op', 'Operation', ['Add', 'Subtract', 'Multiply', 'Min', 'Max', 'Average', 'Difference', '1 − A']), P('a', 'A', 0, 1, 0.5), P('b', 'B', 0, 1, 0.5), P('scale', 'Scale', 0, 4, 1)],
+    eval(st, v) {
+      const a = v('a'), b = v('b');
+      const r = [a + b, a - b, a * b, Math.min(a, b), Math.max(a, b), (a + b) / 2, Math.abs(a - b), 1 - a][Math.round(v('op'))];
+      return r * v('scale');
+    },
+  },
+  {
+    type: 'smooth', label: 'Smooth / Steps', help: 'Smooths a jumpy value (lag) and can quantize it into steps.',
+    params: [P('input', 'Input', 0, 1, 0), P('lag', 'Lag (s)', 0, 3, 0.3), P('steps', 'Steps (0 = off)', 0, 16, 0, { int: true })],
+    eval(st, v, ctx) {
+      let x = v('input');
+      const s = v('steps');
+      if (s > 0) x = Math.round(x * s) / s;
+      const lag = v('lag');
+      st.v = st.v === undefined || lag <= 0.001 ? x : st.v + (x - st.v) * (1 - Math.exp(-ctx.dt / (lag / 4)));
+      return st.v;
+    },
+  },
+  {
+    type: 'knob', label: 'Knob', help: 'A plain value - map it to a MIDI controller (right-click the slider) and wire it to several params.',
+    params: [P('value', 'Value', 0, 1, 0.5)],
+    eval(st, v) { return v('value'); },
+  },
+];
+
+export const NODE_DEFS = {};
+for (const d of IMAGE_NODES) {
+  d.kind = 'image';
+  d.colors = d.colors || [];
+  if (!d.fs && d.frag) d.fs = NODE_PRELUDE + d.frag;
+  NODE_DEFS[d.type] = d;
+}
+for (const d of VALUE_NODES) { d.kind = 'value'; d.cat = 'Animate'; d.inputs = []; d.colors = []; NODE_DEFS[d.type] = d; }
+
+export const NODE_CATEGORIES = ['Generate', 'Generators', 'Transform', 'Color', 'Combine', 'Filter', 'Animate'];
+
+// ------------------------------------------------------------------ Patch
+let nodeSeq = 1;
+export class PatchNode {
+  constructor(def, saved = {}) {
+    this.def = def;
+    this.type = def.type;
+    this.id = saved.id || 'n' + Date.now().toString(36) + (nodeSeq++).toString(36);
+    this.x = saved.x ?? 0;
+    this.y = saved.y ?? 0;
+    this.params = makeParams(def.params, saved.params || {});
+    this.colors = {};
+    for (const [k, , dflt] of def.colors) this.colors[k] = (saved.colors && saved.colors[k]) || dflt;
+    this.state = {};
+    this.out = 0;
+  }
+  get label() { return this.def.label; }
+  toJSON() { return { id: this.id, type: this.type, x: Math.round(this.x), y: Math.round(this.y), params: paramsToJSON(this.params), colors: { ...this.colors } }; }
+  dispose() { disposeParams(this.params); }
+}
+
+export class Patch {
+  constructor(json = {}) {
+    this.nodes = new Map();
+    for (const n of json.nodes || []) { const d = NODE_DEFS[n.type]; if (d) this.addNodeObj(new PatchNode(d, n)); }
+    this.links = (json.links || []).filter((l) => this.nodes.has(l.from) && this.nodes.has(l.to));
+    if (![...this.nodes.values()].some((n) => n.type === 'output')) this.addNode('output', 700, 120);
+    this.version = 1;
+    this._order = null;
+    this.lastBeat = null;
+  }
+
+  get output() { return [...this.nodes.values()].find((n) => n.type === 'output'); }
+  addNodeObj(n) { this.nodes.set(n.id, n); this.changed(); return n; }
+  addNode(type, x, y, saved) { return this.addNodeObj(new PatchNode(NODE_DEFS[type], { ...(saved || {}), x, y, id: undefined })); }
+  removeNode(id) {
+    const n = this.nodes.get(id);
+    if (!n || n.type === 'output') return;
+    n.dispose();
+    this.nodes.delete(id);
+    this.links = this.links.filter((l) => l.from !== id && l.to !== id);
+    this.changed();
+  }
+  changed() { this.version = (this.version || 0) + 1; this._order = null; }
+
+  linkTo(to, port) { return this.links.find((l) => l.to === to && l.port === port) || null; }
+  disconnect(to, port) { this.links = this.links.filter((l) => !(l.to === to && l.port === port)); this.changed(); }
+
+  // returns error string or null
+  connect(from, to, port) {
+    const a = this.nodes.get(from), b = this.nodes.get(to);
+    if (!a || !b || from === to) return 'Invalid connection';
+    const isParam = port.startsWith('p:');
+    if (isParam && a.def.kind !== 'value') return 'Only value nodes (LFO, Audio, Wander…) can drive parameters';
+    if (!isParam && a.def.kind !== 'image') return 'Value nodes connect to parameters, not image inputs';
+    if (this.reaches(to, from)) return 'That would create a loop (use a Feedback node for feedback)';
+    this.links = this.links.filter((l) => !(l.to === to && l.port === port));
+    this.links.push({ from, to, port });
+    this.changed();
+    return null;
+  }
+  // is `target` downstream of `start`?
+  reaches(start, target) {
+    const seen = new Set([start]);
+    const stack = [start];
+    while (stack.length) {
+      const id = stack.pop();
+      if (id === target) return true;
+      for (const l of this.links) if (l.from === id && !seen.has(l.to)) { seen.add(l.to); stack.push(l.to); }
+    }
+    return false;
+  }
+
+  order() {
+    if (this._order) return this._order;
+    const out = [], mark = new Map();
+    const visit = (id) => {
+      if (mark.get(id) === 2) return;
+      if (mark.get(id) === 1) return; // cycle guard
+      mark.set(id, 1);
+      for (const l of this.links) if (l.to === id) visit(l.from);
+      mark.set(id, 2);
+      out.push(this.nodes.get(id));
+    };
+    for (const id of this.nodes.keys()) visit(id);
+    this._order = out.filter(Boolean);
+    return this._order;
+  }
+
+  upstream(id) {
+    const set = new Set([id]);
+    const stack = [id];
+    while (stack.length) {
+      const x = stack.pop();
+      for (const l of this.links) if (l.to === x && !set.has(l.from)) { set.add(l.from); stack.push(l.from); }
+    }
+    return set;
+  }
+
+  // effective value of a node parameter: wire (normalized 0..1 -> range) or slider (+ ~ modulation)
+  paramValue(node, key, m) {
+    const p = node.params[key];
+    if (!p) return 0;
+    const l = this.linkTo(node.id, 'p:' + key);
+    if (l) {
+      const src = this.nodes.get(l.from);
+      let x = Math.min(1, Math.max(0, src ? src.out : 0));
+      let v = p.min + x * (p.max - p.min);
+      if (p.int) v = Math.round(v);
+      p.current = v;
+      return v;
+    }
+    return p.evaluate(m);
+  }
+
+  evaluateValues(ctx, m) {
+    for (const n of this.order()) {
+      if (n.def.kind !== 'value') continue;
+      n.out = n.def.eval(n.state, (k) => this.paramValue(n, k, m), ctx);
+    }
+  }
+
+  toJSON() { return { nodes: [...this.nodes.values()].map((n) => n.toJSON()), links: this.links.map((l) => ({ ...l })) }; }
+  structureKey() { return JSON.stringify([[...this.nodes.values()].map((n) => n.id + n.type), this.links]); }
+  dispose() { for (const n of this.nodes.values()) n.dispose(); }
+}
+
+// ---------------------------------------------------------------- presets
+export const PATCH_PRESETS = {
+  'Noise Lava': {
+    nodes: [
+      { id: 'noise', type: 'noise', x: 40, y: 60, params: { mode: 4, scale: 2.2, speed: 0.25, contrast: 1.4 } },
+      { id: 'ramp', type: 'ramp', x: 330, y: 60, params: {} },
+      { id: 'audio', type: 'audio', x: 40, y: 430, params: { band: 0, smooth: 0.5, min: 0.25, max: 0.6 } },
+      { id: 'lfo', type: 'lfo', x: 330, y: 430, params: { speed: 0.125, min: 0.3, max: 0.7 } },
+      { id: 'out', type: 'output', x: 640, y: 120 },
+    ],
+    links: [
+      { from: 'noise', to: 'ramp', port: 'in0' }, { from: 'ramp', to: 'out', port: 'in0' },
+      { from: 'audio', to: 'noise', port: 'p:contrast' }, { from: 'lfo', to: 'ramp', port: 'p:offset' },
+    ],
+  },
+  'Pulse Shapes': {
+    nodes: [
+      { id: 'shape', type: 'shape', x: 40, y: 40, params: { shape: 2, sides: 6, outline: 0.15, size: 0.45 }, colors: { fill: '#ff6a3d' } },
+      { id: 'xf', type: 'transform', x: 330, y: 40, params: {} },
+      { id: 'fb', type: 'fx:feedback', x: 620, y: 40, params: { amount: 0.9, zoom: 1.03, rotate: 0.02, hue: 0.02 } },
+      { id: 'kal', type: 'fx:kaleido', x: 900, y: 40, params: { segments: 6 } },
+      { id: 'env', type: 'envelope', x: 40, y: 480, params: { trigger: 0, decay: 0.35, min: 0.25, max: 0.8 } },
+      { id: 'wx', type: 'wander', x: 330, y: 440, params: { speed: 0.3, amount: 0.6, seed: 3 } },
+      { id: 'wy', type: 'wander', x: 330, y: 600, params: { speed: 0.3, amount: 0.6, seed: 11 } },
+      { id: 'lfo', type: 'lfo', x: 620, y: 440, params: { shape: 1, speed: 0.125 } },
+      { id: 'out', type: 'output', x: 1180, y: 80 },
+    ],
+    links: [
+      { from: 'shape', to: 'xf', port: 'in0' }, { from: 'xf', to: 'fb', port: 'in0' }, { from: 'fb', to: 'kal', port: 'in0' }, { from: 'kal', to: 'out', port: 'in0' },
+      { from: 'env', to: 'shape', port: 'p:size' }, { from: 'wx', to: 'xf', port: 'p:x' }, { from: 'wy', to: 'xf', port: 'p:y' }, { from: 'lfo', to: 'xf', port: 'p:rotate' },
+    ],
+  },
+  'Liquid Rings': {
+    nodes: [
+      { id: 'pat', type: 'pattern', x: 40, y: 40, params: { mode: 5, scale: 18, width: 0.35, speed: 0.4 } },
+      { id: 'noise', type: 'noise', x: 40, y: 360, params: { mode: 0, scale: 1.5, speed: 0.4 } },
+      { id: 'disp', type: 'displace', x: 330, y: 120, params: { amount: 0.12 } },
+      { id: 'ramp', type: 'ramp', x: 620, y: 120, params: { speed: 0.1 }, colors: { c1: '#02010a', c2: '#0e4d92', c3: '#38bdf8', c4: '#e0fbff' } },
+      { id: 'audio', type: 'audio', x: 330, y: 470, params: { band: 0, min: 0.55, max: 0.8 } },
+      { id: 'out', type: 'output', x: 900, y: 160 },
+    ],
+    links: [
+      { from: 'pat', to: 'disp', port: 'in0' }, { from: 'noise', to: 'disp', port: 'in1' }, { from: 'disp', to: 'ramp', port: 'in0' }, { from: 'ramp', to: 'out', port: 'in0' },
+      { from: 'audio', to: 'disp', port: 'p:amount' },
+    ],
+  },
+  Empty: { nodes: [{ id: 'out', type: 'output', x: 640, y: 120 }], links: [] },
+};
