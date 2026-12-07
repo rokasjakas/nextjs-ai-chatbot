@@ -1,0 +1,267 @@
+// Audio analysis: input selection, FFT, bands with auto-gain, beat detection, BPM, tap tempo.
+export const SPECTRUM_BINS = 256;
+
+export class AudioEngine {
+  constructor() {
+    this.ctx = null;
+    this.analyser = null;
+    this.source = null;
+    this.stream = null;
+    this.mediaEl = null;
+    this.monitorGain = null;
+    this.inputGain = null;
+    this.gain = 1;
+    this.smoothing = 0.6;
+    this.sensitivity = { bass: 1, mid: 1, high: 1 };
+    this.agc = true;
+    this.beatThreshold = 1.6; // power ratio over running average
+    this.inputLabel = 'None';
+
+    this.freq = null;
+    this.time = null;
+    this.spectrum = new Uint8Array(SPECTRUM_BINS); // log mapped 0..255
+    this.wave = new Uint8Array(SPECTRUM_BINS);
+    this.wave.fill(128);
+
+    // outputs (0..1)
+    this.bass = 0; this.mid = 0; this.high = 0; this.level = 0;
+    this.beat = 0;        // decays from 1 after each beat
+    this.beatCount = 0;
+    this.onBeat = null;
+    this._peaks = { bass: 0.2, mid: 0.2, high: 0.2, level: 0.2 };
+    this._bassHist = [];
+    this._lastBeatT = 0;
+    this._beatTimes = [];
+
+    // tempo
+    this.bpm = 120;
+    this.bpmSource = 'auto'; // 'auto' | 'tap'
+    this._taps = [];
+    this.phase = 0; // beat phase 0..1 (free running at bpm, re-synced on beats)
+    this._lastT = performance.now() / 1000;
+    // analysis runs on its own fixed clock so beat detection does not depend on render fps
+    this._timer = setInterval(() => this.update(), 10);
+  }
+
+  async ensureCtx() {
+    if (!this.ctx) {
+      this.ctx = new AudioContext({ latencyHint: 'interactive' });
+      this.analyser = this.ctx.createAnalyser();
+      this.analyser.fftSize = 2048;
+      this.analyser.smoothingTimeConstant = 0.5;
+      this.inputGain = this.ctx.createGain();
+      this.inputGain.connect(this.analyser);
+      this.monitorGain = this.ctx.createGain();
+      this.monitorGain.gain.value = 0;
+      this.inputGain.connect(this.monitorGain);
+      this.monitorGain.connect(this.ctx.destination);
+      // separate unsmoothed analyser for transient (beat) detection
+      this.beatAnalyser = this.ctx.createAnalyser();
+      this.beatAnalyser.fftSize = 1024;
+      this.beatAnalyser.smoothingTimeConstant = 0;
+      this.inputGain.connect(this.beatAnalyser);
+      this.beatFreq = new Float32Array(this.beatAnalyser.frequencyBinCount);
+      this.freq = new Uint8Array(this.analyser.frequencyBinCount);
+      this.time = new Uint8Array(this.analyser.fftSize);
+    }
+    if (this.ctx.state !== 'running') await this.ctx.resume();
+  }
+
+  async listInputs() {
+    try {
+      const devs = await navigator.mediaDevices.enumerateDevices();
+      return devs.filter((d) => d.kind === 'audioinput').map((d, i) => ({ id: d.deviceId, label: d.label || `Input ${i + 1}` }));
+    } catch (_) {
+      return [];
+    }
+  }
+
+  _disconnect() {
+    if (this.source) { try { this.source.disconnect(); } catch (_) {} }
+    if (this.stream) this.stream.getTracks().forEach((t) => t.stop());
+    if (this.mediaEl) { this.mediaEl.pause(); this.mediaEl.src = ''; }
+    this.source = null; this.stream = null; this.mediaEl = null;
+  }
+
+  async useDevice(deviceId, label) {
+    await this.ensureCtx();
+    this._disconnect();
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        deviceId: deviceId ? { exact: deviceId } : undefined,
+        echoCancellation: false, noiseSuppression: false, autoGainControl: false,
+      },
+    });
+    this.stream = stream;
+    this.source = this.ctx.createMediaStreamSource(stream);
+    this.source.connect(this.inputGain);
+    this.monitorGain.gain.value = 0;
+    this.inputLabel = label || 'Microphone';
+  }
+
+  // Windows: capture what is playing on the system (Electron grants 'loopback')
+  async useSystemAudio() {
+    await this.ensureCtx();
+    this._disconnect();
+    const stream = await navigator.mediaDevices.getDisplayMedia({ audio: true, video: true });
+    stream.getVideoTracks().forEach((t) => t.stop());
+    if (!stream.getAudioTracks().length) throw new Error('No system audio track available');
+    this.stream = stream;
+    this.source = this.ctx.createMediaStreamSource(stream);
+    this.source.connect(this.inputGain);
+    this.monitorGain.gain.value = 0;
+    this.inputLabel = 'System audio';
+  }
+
+  async useFile(file) {
+    await this.ensureCtx();
+    this._disconnect();
+    const el = new Audio();
+    el.src = URL.createObjectURL(file);
+    el.loop = true;
+    el.crossOrigin = 'anonymous';
+    this.mediaEl = el;
+    this.source = this.ctx.createMediaElementSource(el);
+    this.source.connect(this.inputGain);
+    this.monitorGain.gain.value = 1; // you want to hear a file
+    await el.play();
+    this.inputLabel = file.name;
+  }
+
+  stop() { this._disconnect(); this.inputLabel = 'None'; }
+
+  tap() {
+    const t = performance.now() / 1000;
+    if (this._taps.length && t - this._taps[this._taps.length - 1] > 2) this._taps = [];
+    this._taps.push(t);
+    if (this._taps.length > 8) this._taps.shift();
+    if (this._taps.length >= 2) {
+      const iv = [];
+      for (let i = 1; i < this._taps.length; i++) iv.push(this._taps[i] - this._taps[i - 1]);
+      const avg = iv.reduce((a, b) => a + b, 0) / iv.length;
+      this.bpm = Math.max(40, Math.min(220, 60 / avg));
+      this.bpmSource = 'tap';
+    }
+    this.phase = 0;
+    this._fireBeat(t, true);
+  }
+
+  resync() { this.phase = 0; }
+
+  _fireBeat(t, manual = false) {
+    this.beat = 1;
+    this.beatCount++;
+    this._lastBeatT = t;
+    if (!manual) {
+      this._beatTimes.push(t);
+      if (this._beatTimes.length > 24) this._beatTimes.shift();
+      if (this.bpmSource === 'auto') this._estimateBpm();
+      // soft phase sync
+      if (this.phase > 0.5) this.phase = this.phase + (1 - this.phase) * 0.5; else this.phase *= 0.5;
+    }
+    if (this.onBeat) this.onBeat();
+  }
+
+  _estimateBpm() {
+    const bt = this._beatTimes;
+    if (bt.length < 6) return;
+    const iv = [];
+    for (let i = 1; i < bt.length; i++) {
+      let d = bt[i] - bt[i - 1];
+      if (d <= 0) continue;
+      // fold into 70..180 bpm range
+      while (60 / d < 70) d /= 2;
+      while (60 / d > 180) d *= 2;
+      iv.push(d);
+    }
+    if (iv.length < 4) return;
+    iv.sort((a, b) => a - b);
+    const med = iv[Math.floor(iv.length / 2)];
+    const bpm = 60 / med;
+    this.bpm = this.bpm * 0.8 + bpm * 0.2;
+  }
+
+  update() {
+    const t = performance.now() / 1000;
+    const dt = Math.min(0.1, t - this._lastT);
+    this._lastT = t;
+    this.phase += dt * (this.bpm / 60);
+    if (this.phase >= 1) this.phase -= Math.floor(this.phase);
+    this.beat = Math.max(0, this.beat - dt * 4);
+
+    if (!this.analyser || !this.source) {
+      const k = Math.pow(0.02, dt);
+      this.bass *= k; this.mid *= k; this.high *= k; this.level *= k;
+      this.spectrum.fill(0);
+      return;
+    }
+    this.inputGain.gain.value = this.gain;
+    this.analyser.getByteFrequencyData(this.freq);
+    this.analyser.getByteTimeDomainData(this.time);
+
+    const n = this.freq.length; // 1024 bins
+    const nyq = this.ctx.sampleRate / 2;
+    const binHz = nyq / n;
+    const band = (lo, hi) => {
+      const a = Math.max(1, Math.floor(lo / binHz));
+      const b = Math.min(n - 1, Math.ceil(hi / binHz));
+      let s = 0;
+      for (let i = a; i <= b; i++) s += this.freq[i];
+      return s / ((b - a + 1) * 255);
+    };
+    let rb = band(20, 150), rm = band(150, 2000), rh = band(2000, 12000);
+    let sumSq = 0;
+    for (let i = 0; i < this.time.length; i += 2) { const v = (this.time[i] - 128) / 128; sumSq += v * v; }
+    let rl = Math.sqrt(sumSq / (this.time.length / 2)) * 2.5;
+
+    // auto gain control: normalise each band to its recent peak
+    const norm = (key, v) => {
+      if (!this.agc) return v;
+      const p = this._peaks;
+      p[key] = Math.max(v, p[key] * Math.pow(0.5, dt / 4), 0.04);
+      return v / p[key];
+    };
+    const bass = Math.min(1, norm('bass', rb) * this.sensitivity.bass);
+    const mid = Math.min(1, norm('mid', rm) * this.sensitivity.mid);
+    const high = Math.min(1, norm('high', rh) * this.sensitivity.high);
+    const level = Math.min(1, norm('level', rl));
+
+    const sm = this.smoothing;
+    const attack = (prev, v) => (v > prev ? prev + (v - prev) * (1 - sm * 0.5) : prev + (v - prev) * (1 - sm));
+    this.bass = attack(this.bass, bass);
+    this.mid = attack(this.mid, mid);
+    this.high = attack(this.high, high);
+    this.level = attack(this.level, level);
+
+    // beat detection: linear bass power (unsmoothed) vs. its recent average
+    this.beatAnalyser.getFloatFrequencyData(this.beatFreq);
+    const bHz = nyq / this.beatFreq.length;
+    let e = 0;
+    for (let i = Math.max(1, Math.floor(40 / bHz)); i <= Math.ceil(140 / bHz); i++) e += Math.pow(10, this.beatFreq[i] / 10);
+    e *= this.gain * this.gain;
+    const h = this._bassHist;
+    h.push(e);
+    if (h.length > 100) h.shift(); // ~1 s at 100 Hz
+    const avg = h.reduce((x, y) => x + y, 0) / h.length;
+    const rising = e > (this._prevE || 0);
+    this._prevE = e;
+    if (rising && e > avg * this.beatThreshold && e > 1e-7 && t - this._lastBeatT > 60 / 200) this._fireBeat(t);
+
+    // log-frequency spectrum (for shaders + UI)
+    const fMin = 30, fMax = Math.min(16000, nyq);
+    for (let i = 0; i < SPECTRUM_BINS; i++) {
+      const f0 = fMin * Math.pow(fMax / fMin, i / SPECTRUM_BINS);
+      const f1 = fMin * Math.pow(fMax / fMin, (i + 1) / SPECTRUM_BINS);
+      const a = Math.floor(f0 / binHz), b = Math.max(a, Math.floor(f1 / binHz));
+      let m = 0;
+      for (let k = a; k <= b && k < n; k++) m = Math.max(m, this.freq[k]);
+      this.spectrum[i] = Math.min(255, m * this.gain);
+    }
+    const step = this.time.length / SPECTRUM_BINS;
+    for (let i = 0; i < SPECTRUM_BINS; i++) this.wave[i] = this.time[Math.floor(i * step)];
+  }
+
+  get values() {
+    return { bass: this.bass, mid: this.mid, high: this.high, level: this.level, beat: this.beat, phase: this.phase, bpm: this.bpm };
+  }
+}

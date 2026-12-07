@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Resonance Output</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
+    video { width: 100%; height: 100%; object-fit: contain; display: block; }
+    #msg { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; color: #555; font: 14px 'Segoe UI', sans-serif; }
+  </style>
+</head>
+<body>
+  <video id="v" autoplay muted playsinline></video>
+  <div id="msg">Waiting for Resonance…</div>
+  <script>
+    const v = document.getElementById('v');
+    function attach() {
+      try {
+        const s = window.opener && window.opener.resonanceGetStream && window.opener.resonanceGetStream();
+        if (s) { v.srcObject = s; v.play().catch(() => {}); document.getElementById('msg').remove(); return; }
+      } catch (e) { console.error(e); }
+      setTimeout(attach, 300);
+    }
+    attach();
+    // browser: double-click toggles fullscreen
+    document.addEventListener('dblclick', () => {
+      if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {});
+    });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.fullscreenElement) window.close(); });
+  </script>
+</body>
+</html>

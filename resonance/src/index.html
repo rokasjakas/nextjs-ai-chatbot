@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Resonance</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header id="topbar">
+    <div class="brand"><span class="logo"></span>RESONANCE</div>
+    <div class="group">
+      <button id="btn-new" title="New project">New</button>
+      <button id="btn-open" title="Open project (Ctrl+O)">Open</button>
+      <button id="btn-save" title="Save project (Ctrl+S)">Save</button>
+    </div>
+    <div class="group tempo">
+      <span class="beat-lamp" id="beat-lamp"></span>
+      <span id="bpm" class="bpm">120.0</span><span class="unit">BPM</span>
+      <button id="btn-tap" title="Tap tempo (T)">TAP</button>
+      <button id="btn-resync" title="Resync phase to now">SYNC</button>
+      <button id="btn-autobpm" title="Back to automatic BPM detection" class="toggle on">AUTO</button>
+    </div>
+    <div class="group meters" id="top-meters"></div>
+    <div class="spacer"></div>
+    <div class="group">
+      <span id="fps" class="dim">-- fps</span>
+      <button id="btn-ndi" class="toggle" title="NDI output">NDI OUT</button>
+      <span id="ndi-status" class="dim"></span>
+      <button id="btn-output" title="Open the output window (fullscreen on a projector/display)">OUTPUT WINDOW</button>
+      <button id="btn-settings" title="Settings">&#9881;</button>
+      <button id="btn-update" class="update hidden"></button>
+    </div>
+  </header>
+
+  <main id="main">
+    <aside id="left" class="panel">
+      <div class="panel-head">
+        <span>LAYERS</span>
+        <button id="btn-add-layer" title="Add layer">+ Layer</button>
+      </div>
+      <div id="layers" class="scroll"></div>
+    </aside>
+
+    <section id="center">
+      <div class="tabs">
+        <button data-tab="comp" class="tab active">Composition</button>
+        <button data-tab="map" class="tab">Mapping</button>
+        <div class="spacer"></div>
+        <label class="chk map-only"><input type="checkbox" id="chk-test" /> Test pattern</label>
+        <span class="dim map-only">Drag points. Shift = fine. Arrow keys nudge. Double-click mesh to select.</span>
+      </div>
+      <div id="stage">
+        <div class="pane map-only" id="pane-input">
+          <div class="pane-label">INPUT (composition crop)</div>
+          <div class="fit" id="fit-input"><canvas id="comp-preview"></canvas><canvas class="overlay" id="ov-input"></canvas></div>
+        </div>
+        <div class="pane" id="pane-output">
+          <div class="pane-label map-only">OUTPUT (warp)</div>
+          <div class="fit" id="fit-output"><canvas id="gl"></canvas><canvas class="overlay" id="ov-output"></canvas></div>
+        </div>
+      </div>
+      <div id="bottom-strip">
+        <div class="scenes">
+          <span class="lbl">SCENES</span>
+          <div id="scene-slots"></div>
+          <span class="lbl">fade</span><input id="scene-fade" type="number" min="0" max="30" step="0.5" value="1.5" />s
+        </div>
+        <div id="master" class="master"></div>
+      </div>
+    </section>
+
+    <aside id="right" class="panel">
+      <div id="inspector" class="scroll"></div>
+    </aside>
+  </main>
+
+  <footer id="audio-bar">
+    <div class="group">
+      <span class="lbl">AUDIO IN</span>
+      <select id="audio-input"></select>
+      <button id="btn-audio-file" title="Play an audio file">File…</button>
+      <input type="file" id="audio-file" accept="audio/*" hidden />
+      <span id="audio-label" class="dim"></span>
+    </div>
+    <div class="group" id="audio-controls"></div>
+    <canvas id="spectrum" width="600" height="60"></canvas>
+    <div class="group bands" id="bands"></div>
+    <div class="group"><span class="dim" id="midi-status">MIDI: off</span></div>
+  </footer>
+
+  <div id="popover" class="popover hidden"></div>
+  <div id="modal" class="modal hidden"><div class="modal-box"><div class="modal-head"><span id="modal-title"></span><button id="modal-close">✕</button></div><div id="modal-body"></div></div></div>
+  <div id="toast" class="toast hidden"></div>
+  <input type="file" id="media-file" hidden />
+  <input type="file" id="project-file" accept=".json,application/json" hidden />
+
+  <script type="module" src="ui/app.js"></script>
+</body>
+</html>

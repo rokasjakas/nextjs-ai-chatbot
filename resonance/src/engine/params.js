@@ -1,0 +1,102 @@
+// Parameters with audio/LFO modulation and MIDI mapping.
+export const MOD_SOURCES = [
+  ['none', '—'],
+  ['bass', 'Bass'],
+  ['mid', 'Mid'],
+  ['high', 'High'],
+  ['level', 'Level'],
+  ['beat', 'Beat'],
+  ['sine', 'LFO Sine'],
+  ['saw', 'LFO Saw'],
+  ['tri', 'LFO Tri'],
+  ['square', 'LFO Square'],
+  ['random', 'Random (per beat)'],
+];
+export const LFO_RATES = [0.25, 0.5, 1, 2, 4, 8, 16]; // beats per cycle
+
+let nextId = 1;
+export const registry = new Map(); // id -> Param (for MIDI)
+
+export class Param {
+  constructor(def, saved) {
+    this.id = 'p' + nextId++;
+    this.key = def.key;
+    this.label = def.label || def.key;
+    this.min = def.min ?? 0;
+    this.max = def.max ?? 1;
+    this.step = def.step ?? (def.int ? 1 : 0.001);
+    this.int = !!def.int;
+    this.options = def.options || null; // [[value,label],...] => select
+    this.default = def.value ?? def.default ?? this.min;
+    this.value = this.default;
+    this.mod = { src: 'none', amount: 0.5, rate: 1 };
+    this.midi = null; // {type:'cc'|'note', ch, num}
+    this.current = this.value; // value after modulation (for UI meters)
+    if (saved) this.load(saved);
+    registry.set(this.id, this);
+  }
+  load(s) {
+    if (typeof s === 'number') { this.value = s; return; }
+    if (s.value !== undefined) this.value = s.value;
+    if (s.mod) this.mod = { ...this.mod, ...s.mod };
+    if (s.midi) this.midi = s.midi;
+  }
+  toJSON() {
+    const o = { value: this.value };
+    if (this.mod.src !== 'none') o.mod = this.mod;
+    if (this.midi) o.midi = this.midi;
+    return o;
+  }
+  set(v) {
+    v = Math.min(this.max, Math.max(this.min, Number(v)));
+    if (this.int) v = Math.round(v);
+    this.value = v;
+  }
+  setNormalized(n) { this.set(this.min + n * (this.max - this.min)); }
+  get normalized() { return (this.value - this.min) / (this.max - this.min || 1); }
+  evaluate(m) {
+    let v = this.value;
+    const src = this.mod.src;
+    if (src !== 'none' && !this.options) {
+      const s = modSignal(src, m, this.mod.rate);
+      v += this.mod.amount * (this.max - this.min) * s;
+      v = Math.min(this.max, Math.max(this.min, v));
+    }
+    if (this.int) v = Math.round(v);
+    this.current = v;
+    return v;
+  }
+  dispose() { registry.delete(this.id); }
+}
+
+function frac(x) { return x - Math.floor(x); }
+export function modSignal(src, m, rate = 1) {
+  switch (src) {
+    case 'bass': return m.bass;
+    case 'mid': return m.mid;
+    case 'high': return m.high;
+    case 'level': return m.level;
+    case 'beat': return m.beat;
+    case 'sine': return 0.5 + 0.5 * Math.sin((m.beats / rate) * Math.PI * 2);
+    case 'saw': return frac(m.beats / rate);
+    case 'tri': { const p = frac(m.beats / rate); return p < 0.5 ? p * 2 : 2 - p * 2; }
+    case 'square': return frac(m.beats / rate) < 0.5 ? 1 : 0;
+    case 'random': return m.random;
+    default: return 0;
+  }
+}
+
+// Build a param set from defs, optionally restoring saved values
+export function makeParams(defs, saved = {}) {
+  const out = {};
+  for (const d of defs) out[d.key] = new Param(d, saved[d.key]);
+  return out;
+}
+export function paramsToJSON(params) {
+  const o = {};
+  for (const k in params) o[k] = params[k].toJSON();
+  return o;
+}
+export function disposeParams(params) {
+  for (const k in params) params[k].dispose();
+}

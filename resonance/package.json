@@ -1,0 +1,48 @@
+{
+  "name": "resonance",
+  "productName": "Resonance",
+  "version": "0.1.0",
+  "description": "Resonance - audio-reactive generative visuals, layers, projection mapping and NDI output",
+  "main": "electron/main.js",
+  "author": "rokasjakas",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "web": "npx --yes http-server src -p 5173 -c-1",
+    "rebuild": "electron-rebuild -f -w @stagetimerio/grandiose",
+    "dist": "electron-builder --win --x64",
+    "release": "electron-builder --win --x64 --publish always"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
+  },
+  "optionalDependencies": {
+    "@stagetimerio/grandiose": "^0.2.1"
+  },
+  "devDependencies": {
+    "@electron/rebuild": "^3.7.1",
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "lt.rokasjakas.resonance",
+    "productName": "Resonance",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["electron/**", "src/**", "package.json"],
+    "asarUnpack": ["**/node_modules/@stagetimerio/grandiose/dist/**"],
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "artifactName": "Resonance-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Resonance"
+    },
+    "publish": [
+      { "provider": "github", "owner": "rokasjakas", "repo": "nextjs-ai-chatbot", "releaseType": "release" }
+    ]
+  }
+}

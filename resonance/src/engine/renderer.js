@@ -1,0 +1,472 @@
+// Renderer: layers -> effects -> blend composite -> mapping slices -> canvas + NDI readback.
+import { Program, FBO, createQuad, createTexture, FULLSCREEN_VS } from './gl.js';
+import { PRELUDE, GENERATOR_MAP, TEST_PATTERN } from './generators.js';
+import { FX_PRELUDE } from './effects.js';
+import { SPECTRUM_BINS } from './audio.js';
+import { parseShaderParams } from './layers.js';
+import { buildSliceMesh } from './mapping.js';
+
+const COPY_FS = `#version 300 es
+precision highp float; in vec2 vUv; out vec4 fragColor; uniform sampler2D uTex; uniform float uFlip;
+void main(){ vec2 uv = vUv; if(uFlip>0.5) uv.y = 1.0-uv.y; fragColor = vec4(texture(uTex, uv).rgb, 1.0); }`;
+
+const MEDIA_FS = `#version 300 es
+precision highp float; in vec2 vUv; out vec4 fragColor;
+uniform sampler2D uTex; uniform float uFit, uMediaAspect, uCompAspect, uFlip;
+void main(){ vec2 uv = vUv; float r = uMediaAspect/uCompAspect;
+  if(uFit < 0.5){ if(r>1.0) uv.x = (uv.x-0.5)/r+0.5; else uv.y = (uv.y-0.5)*r+0.5; }
+  else if(uFit < 1.5){ if(r>1.0) uv.y = (uv.y-0.5)*r+0.5; else uv.x = (uv.x-0.5)/r+0.5; }
+  if(uFlip>0.5) uv.y = 1.0-uv.y;
+  if(uv.x<0.0||uv.x>1.0||uv.y<0.0||uv.y>1.0){ fragColor = vec4(0); return; }
+  fragColor = texture(uTex, uv); }`;
+
+const COMPOSITE_FS = `#version 300 es
+precision highp float; in vec2 vUv; out vec4 fragColor;
+uniform sampler2D uBase, uLayer; uniform float uOpacity, uAspect; uniform int uMode; uniform vec4 uXf;
+float luma(vec3 c){ return dot(c, vec3(0.299,0.587,0.114)); }
+vec3 blend(vec3 b, vec3 s, int m){
+  if(m==1) return b+s;
+  if(m==2) return 1.0-(1.0-b)*(1.0-s);
+  if(m==3) return b*s;
+  if(m==4) return mix(2.0*b*s, 1.0-2.0*(1.0-b)*(1.0-s), step(0.5,b));
+  if(m==5) return abs(b-s);
+  if(m==6) return max(b,s);
+  if(m==7) return min(b,s);
+  if(m==8) return max(b-s,0.0);
+  if(m==9) return b+s-2.0*b*s;
+  if(m==10) return min(b/(1.0-s+1e-3),1.0);
+  return s; }
+void main(){
+  vec4 base = texture(uBase, vUv);
+  vec2 c = (vUv-0.5)*vec2(uAspect,1.0) - vec2(uXf.x*uAspect*0.5, uXf.y*0.5);
+  float a = -uXf.w*3.14159265; c = mat2(cos(a),-sin(a),sin(a),cos(a))*c / uXf.z;
+  vec2 luv = c/vec2(uAspect,1.0)+0.5;
+  vec4 s = (luv.x<0.0||luv.x>1.0||luv.y<0.0||luv.y>1.0) ? vec4(0) : texture(uLayer, luv);
+  if(uMode==11){ fragColor = vec4(base.rgb*mix(1.0, luma(s.rgb)*s.a, uOpacity), base.a); return; }
+  float al = s.a*uOpacity;
+  fragColor = vec4(clamp(mix(base.rgb, blend(base.rgb, s.rgb, uMode), al),0.0,1.0), max(base.a, al)); }`;
+
+const MAP_VS = `#version 300 es
+in vec2 aPos; in vec2 aUv; in vec2 aSt; out vec2 vUv; out vec2 vSt;
+void main(){ vUv = aUv; vSt = aSt; gl_Position = vec4(aPos,0.0,1.0); }`;
+const MAP_FS = `#version 300 es
+precision highp float; in vec2 vUv; in vec2 vSt; out vec4 fragColor;
+uniform sampler2D uTex; uniform vec4 uFeather; uniform float uGamma, uBright;
+float edge(float x, float w){ return w <= 0.0 ? 1.0 : clamp(x/w, 0.0, 1.0); }
+void main(){
+  float f = edge(vSt.x,uFeather.x)*edge(1.0-vSt.x,uFeather.y)*edge(1.0-vSt.y,uFeather.w)*edge(vSt.y,uFeather.z);
+  f = pow(f*f*(3.0-2.0*f), uGamma*0.5);
+  vec3 c = texture(uTex, vUv).rgb * uBright * f;
+  fragColor = vec4(c, 1.0); }`;
+
+export class Renderer {
+  constructor(canvas, app) {
+    this.canvas = canvas;
+    this.app = app;
+    const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, preserveDrawingBuffer: false, premultipliedAlpha: false });
+    if (!gl) throw new Error('WebGL2 not supported');
+    this.gl = gl;
+    this.quad = createQuad(gl);
+    this.programs = new Map();
+    this.layerState = new Map();
+    this.media = new Map(); // layer uid -> media runtime
+    this.ndiFrames = new Map(); // layer uid -> latest NDI frame
+    this.meshes = new Map();
+    this.meshVersion = -1;
+
+    this.copyP = new Program(gl, FULLSCREEN_VS, COPY_FS, 'copy');
+    this.mediaP = new Program(gl, FULLSCREEN_VS, MEDIA_FS, 'media');
+    this.compP = new Program(gl, FULLSCREEN_VS, COMPOSITE_FS, 'composite');
+    this.mapP = new Program(gl, MAP_VS, MAP_FS, 'map');
+    this.testP = new Program(gl, FULLSCREEN_VS, TEST_PATTERN, 'test');
+
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    this.specTex = createTexture(gl, SPECTRUM_BINS, 1, { format: 'r8' });
+    this.waveTex = createTexture(gl, SPECTRUM_BINS, 1, { format: 'r8' });
+    this.blackTex = createTexture(gl, 1, 1);
+
+    this.w = 0; this.h = 0;
+    this.setSize(1920, 1080);
+
+    // NDI readback state
+    this.ndi = { enabled: false, w: 1920, h: 1080, fps: 30, fbo: null, pbo: null, fence: null, busy: false, last: 0, buf: null, sent: 0 };
+
+    const native = window.resonanceNative;
+    if (native) native.ndi.onFrame((f) => this.ndiFrames.set(f.id, { ...f, fresh: true }));
+  }
+
+  setSize(w, h) {
+    if (w === this.w && h === this.h) return;
+    this.w = w; this.h = h;
+    this.canvas.width = w; this.canvas.height = h;
+    const gl = this.gl;
+    if (!this.accA) { this.accA = new FBO(gl, w, h); this.accB = new FBO(gl, w, h); this.out = new FBO(gl, w, h); this.test = new FBO(gl, w, h); }
+    else { this.accA.resize(w, h); this.accB.resize(w, h); this.out.resize(w, h); this.test.resize(w, h); }
+    for (const st of this.layerState.values()) { st.a.resize(w, h); st.b.resize(w, h); for (const f of st.hist.values()) f.resize(w, h); }
+  }
+
+  // ------------------------------------------------------ program cache
+  getProgram(key, fsBuilder) {
+    let p = this.programs.get(key);
+    if (p) return p;
+    p = new Program(this.gl, FULLSCREEN_VS, fsBuilder(), key);
+    this.programs.set(key, p);
+    return p;
+  }
+  genProgram(genId) { return this.getProgram('gen:' + genId, () => PRELUDE + GENERATOR_MAP[genId].frag); }
+  fxProgram(def) { return this.getProgram('fx:' + def.id, () => FX_PRELUDE + def.frag); }
+  shaderProgram(code) {
+    const defs = parseShaderParams(code);
+    const key = 'glsl:' + hashString(code);
+    return this.getProgram(key, () => {
+      const lines = code.split('\n').filter((l) => !/^\s*#version/.test(l));
+      const defines = defs.map((d, i) => `#define ${d.key} uP[${i}]`).join('\n');
+      return PRELUDE + defines + '\n#line 1\n' + lines.join('\n');
+    });
+  }
+  // compile check for the editor; returns error string or null
+  tryCompileShader(code) {
+    try { this.shaderProgram(code); return null; } catch (e) { return e.message; }
+  }
+
+  layerStateFor(layer) {
+    let st = this.layerState.get(layer.uid);
+    if (!st) {
+      st = { a: new FBO(this.gl, this.w, this.h), b: new FBO(this.gl, this.w, this.h), hist: new Map(), tex: null };
+      this.layerState.set(layer.uid, st);
+    }
+    return st;
+  }
+
+  releaseLayer(uid) {
+    const st = this.layerState.get(uid);
+    if (st) {
+      st.a.dispose(); st.b.dispose();
+      for (const f of st.hist.values()) f.dispose();
+      if (st.tex) this.gl.deleteTexture(st.tex);
+      this.layerState.delete(uid);
+    }
+    this.teardownMedia(uid);
+  }
+
+  // ---------------------------------------------------------- media
+  teardownMedia(uid) {
+    const m = this.media.get(uid);
+    if (!m) return;
+    if (m.el && m.el.pause) { m.el.pause(); m.el.removeAttribute('src'); m.el.load?.(); }
+    if (m.stream) m.stream.getTracks().forEach((t) => t.stop());
+    if (m.ndi && window.resonanceNative) window.resonanceNative.ndi.receiveStop(uid);
+    this.ndiFrames.delete(uid);
+    this.media.delete(uid);
+  }
+
+  ensureMedia(layer) {
+    const key = layer.version;
+    const cur = this.media.get(layer.uid);
+    if (cur && cur.key === key) return cur;
+    this.teardownMedia(layer.uid);
+    const c = layer.clip;
+    const m = { key, type: c.type, ready: false, aspect: 16 / 9 };
+    this.media.set(layer.uid, m);
+    const src = c.path ? fileUrl(c.path) : c.url;
+    if (c.type === 'video' && src) {
+      const v = document.createElement('video');
+      v.muted = true; v.loop = true; v.playsInline = true; v.crossOrigin = 'anonymous';
+      v.src = src;
+      v.addEventListener('loadeddata', () => { m.ready = true; m.aspect = v.videoWidth / v.videoHeight; });
+      v.addEventListener('error', () => { layer.error = 'Cannot load video'; });
+      v.play().catch(() => {});
+      m.el = v;
+    } else if (c.type === 'image' && src) {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => { m.ready = true; m.aspect = img.naturalWidth / img.naturalHeight; m.dirty = true; };
+      img.onerror = () => { layer.error = 'Cannot load image'; };
+      img.src = src;
+      m.el = img; m.static = true;
+    } else if (c.type === 'camera') {
+      navigator.mediaDevices.getUserMedia({ video: { deviceId: c.deviceId ? { exact: c.deviceId } : undefined, width: { ideal: 1920 }, height: { ideal: 1080 } } })
+        .then((stream) => {
+          if (this.media.get(layer.uid) !== m) { stream.getTracks().forEach((t) => t.stop()); return; }
+          const v = document.createElement('video');
+          v.muted = true; v.playsInline = true; v.srcObject = stream;
+          v.addEventListener('loadeddata', () => { m.ready = true; m.aspect = v.videoWidth / v.videoHeight; });
+          v.play().catch(() => {});
+          m.el = v; m.stream = stream;
+        })
+        .catch((e) => { layer.error = 'Camera: ' + e.message; });
+    } else if (c.type === 'ndi') {
+      if (window.resonanceNative && c.ndiSource) {
+        m.ndi = true;
+        window.resonanceNative.ndi.receiveStart(layer.uid, c.ndiSource).catch((e) => { layer.error = 'NDI: ' + e.message; });
+      } else {
+        layer.error = window.resonanceNative ? 'Select an NDI source' : 'NDI input requires the desktop app';
+      }
+    }
+    return m;
+  }
+
+  uploadMedia(layer, st, m) {
+    const gl = this.gl;
+    if (!st.tex) st.tex = createTexture(gl, 2, 2);
+    gl.bindTexture(gl.TEXTURE_2D, st.tex);
+    if (m.ndi) {
+      const f = this.ndiFrames.get(layer.uid);
+      if (!f) return false;
+      if (f.fresh) {
+        gl.pixelStorei(gl.UNPACK_ROW_LENGTH, f.stride ? f.stride / 4 : 0);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, f.w, f.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(f.data.buffer || f.data, f.data.byteOffset || 0, (f.stride || f.w * 4) * f.h));
+        gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+        f.fresh = false;
+        m.aspect = f.w / f.h;
+      }
+      m.flip = true;
+      return true;
+    }
+    if (!m.ready || !m.el) return false;
+    if (m.static && !m.dirty) return true;
+    if (m.el.readyState !== undefined && m.el.readyState < 2) return false;
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, m.el);
+    m.dirty = false;
+    m.flip = true; // DOM sources are top-down
+    return true;
+  }
+
+  // ----------------------------------------------------- frame render
+  setAudioUniforms(p, a) {
+    p.f1('uBass', a.bass).f1('uMid', a.mid).f1('uHigh', a.high).f1('uLevel', a.level).f1('uBeat', a.beat).f1('uPhase', a.phase);
+  }
+
+  render(state, a, m, dt, now) {
+    const gl = this.gl;
+    const { layers, master } = state;
+    gl.disable(gl.BLEND);
+
+    gl.bindTexture(gl.TEXTURE_2D, this.specTex);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, SPECTRUM_BINS, 1, gl.RED, gl.UNSIGNED_BYTE, this.app.audio.spectrum);
+    gl.bindTexture(gl.TEXTURE_2D, this.waveTex);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, SPECTRUM_BINS, 1, gl.RED, gl.UNSIGNED_BYTE, this.app.audio.wave);
+
+    this.accA.clear(0, 0, 0, 1);
+    let acc = this.accA, accNext = this.accB;
+    const anySolo = layers.some((l) => l.solo);
+    const uP = new Float32Array(8);
+
+    // layers[0] is the top layer: render bottom-up
+    for (let li = layers.length - 1; li >= 0; li--) {
+      const layer = layers[li];
+      const speed = layer.sourceParams._speed ? layer.sourceParams._speed.evaluate(m) : 1;
+      layer.time += dt * speed * master.speed.evaluate(m);
+      const opacity = layer.params.opacity.evaluate(m);
+      const active = layer.visible && (!anySolo || layer.solo) && opacity > 0.001;
+      const c = layer.clip;
+      const isMedia = c.type !== 'generator' && c.type !== 'shader';
+      if (isMedia) {
+        const md = this.ensureMedia(layer);
+        if (md.el && md.el.playbackRate !== undefined && c.type === 'video') {
+          const r = layer.sourceParams.rate ? layer.sourceParams.rate.evaluate(m) : 1;
+          if (Math.abs(md.el.playbackRate - r) > 0.01 && r > 0.06) md.el.playbackRate = r;
+          if (r <= 0.06 && !md.el.paused) md.el.pause(); else if (r > 0.06 && md.el.paused) md.el.play().catch(() => {});
+        }
+      } else if (this.media.has(layer.uid)) this.teardownMedia(layer.uid);
+      if (!active) continue;
+
+      const st = this.layerStateFor(layer);
+      let src = st.a, dst = st.b;
+
+      // 1. source
+      src.bind();
+      gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+      try {
+        if (c.type === 'generator' || c.type === 'shader') {
+          let p, defs;
+          if (c.type === 'generator') { const g = GENERATOR_MAP[c.genId]; if (!g) continue; p = this.genProgram(c.genId); defs = g.params; }
+          else { p = this.shaderProgram(c.code || ''); defs = parseShaderParams(c.code || ''); }
+          uP.fill(0);
+          defs.forEach((d, i) => { const prm = layer.sourceParams[d.key]; if (prm) uP[i] = prm.evaluate(m); });
+          p.use().f2('uRes', this.w, this.h).f1('uTime', layer.time).fv('uP', uP).tex('uSpec', 0, this.specTex).tex('uWave', 1, this.waveTex);
+          this.setAudioUniforms(p, a);
+          this.quad.draw();
+          if (layer.error && c.type === 'shader') layer.error = null;
+        } else {
+          const md = this.media.get(layer.uid);
+          if (md && this.uploadMedia(layer, st, md)) {
+            this.mediaP.use().tex('uTex', 0, st.tex).f1('uFit', layer.sourceParams.fit ? layer.sourceParams.fit.value : 0)
+              .f1('uMediaAspect', md.aspect || 16 / 9).f1('uCompAspect', this.w / this.h).f1('uFlip', 0);
+            this.quad.draw();
+          }
+        }
+      } catch (e) {
+        layer.error = e.message;
+        continue;
+      }
+
+      // 2. effects chain
+      for (const fx of layer.effects) {
+        if (!fx.enabled) continue;
+        const def = fx.def;
+        const p = this.fxProgram(def);
+        uP.fill(0);
+        def.params.forEach((d, i) => { uP[i] = fx.params[d.key].evaluate(m); });
+        dst.bind();
+        p.use().tex('uTex', 0, src.tex).f2('uRes', this.w, this.h).f1('uTime', now).fv('uP', uP);
+        this.setAudioUniforms(p, a);
+        let hist = null;
+        if (def.feedback) {
+          hist = st.hist.get(fx.uid);
+          if (!hist) { hist = new FBO(gl, this.w, this.h); st.hist.set(fx.uid, hist); }
+          p.tex('uPrev', 1, hist.tex);
+        } else p.tex('uPrev', 1, this.blackTex);
+        this.quad.draw();
+        if (hist) this.drawCopyAlpha(dst.tex, hist);
+        [src, dst] = [dst, src];
+      }
+      // drop history buffers of removed effects
+      for (const [uid, f] of st.hist) if (!layer.effects.some((e) => e.uid === uid)) { f.dispose(); st.hist.delete(uid); }
+
+      // 3. composite
+      accNext.bind();
+      this.compP.use().tex('uBase', 0, acc.tex).tex('uLayer', 1, src.tex).f1('uOpacity', opacity).f1('uAspect', this.w / this.h)
+        .i1('uMode', layer.blend)
+        .f4('uXf', layer.params.x.evaluate(m), layer.params.y.evaluate(m), layer.params.scale.evaluate(m), layer.params.rotation.evaluate(m));
+      this.quad.draw();
+      [acc, accNext] = [accNext, acc];
+    }
+    this.compTex = acc.tex;
+    // mapping editor: grab the raw composition through the canvas before the final output is drawn on it
+    if (this.compPreview) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, this.w, this.h);
+      this.copyP.use().tex('uTex', 0, acc.tex).f1('uFlip', 0);
+      this.quad.draw();
+      this.compPreview(this.canvas);
+    }
+
+    // 4. mapping
+    let source = acc.tex;
+    if (state.mapping.testPattern) {
+      this.test.bind();
+      this.testP.use().f2('uRes', this.w, this.h).f1('uTime', now);
+      this.quad.draw();
+      source = this.test.tex;
+    }
+    this.updateMeshes(state.mapping);
+    this.out.clear(0, 0, 0, 1);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE);
+    const mb = master.brightness.evaluate(m) * master.fade.evaluate(m);
+    this.mapP.use().tex('uTex', 0, source);
+    for (const sl of state.mapping.slices) {
+      if (!sl.enabled) continue;
+      const mesh = this.meshes.get(sl.id);
+      if (!mesh) continue;
+      this.mapP.f4('uFeather', sl.feather.l, sl.feather.r, sl.feather.t, sl.feather.b).f1('uGamma', sl.gamma).f1('uBright', sl.brightness * mb);
+      gl.bindVertexArray(mesh.vao);
+      gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+    }
+    gl.bindVertexArray(null);
+    gl.disable(gl.BLEND);
+
+    // 5. present
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, this.w, this.h);
+    this.copyP.use().tex('uTex', 0, this.out.tex).f1('uFlip', 0);
+    this.quad.draw();
+
+    // 6. NDI
+    this.ndiStep(now);
+  }
+
+  drawCopyAlpha(tex, target) {
+    // copy including alpha (feedback history)
+    const gl = this.gl;
+    if (!this.copyAP) this.copyAP = new Program(gl, FULLSCREEN_VS, `#version 300 es
+precision highp float; in vec2 vUv; out vec4 fragColor; uniform sampler2D uTex; void main(){ fragColor = texture(uTex, vUv); }`, 'copyA');
+    target.bind();
+    this.copyAP.use().tex('uTex', 0, tex);
+    this.quad.draw();
+  }
+
+  updateMeshes(mapping) {
+    if (this.meshVersion === mapping.version) return;
+    this.meshVersion = mapping.version;
+    const gl = this.gl;
+    const live = new Set();
+    for (const sl of mapping.slices) {
+      live.add(sl.id);
+      let mesh = this.meshes.get(sl.id);
+      if (!mesh) {
+        mesh = { vao: gl.createVertexArray(), buf: gl.createBuffer(), count: 0 };
+        gl.bindVertexArray(mesh.vao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buf);
+        gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 24, 0);
+        gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 24, 8);
+        gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 24, 16);
+        gl.bindVertexArray(null);
+        this.meshes.set(sl.id, mesh);
+      }
+      const data = buildSliceMesh(sl);
+      gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buf);
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
+      mesh.count = data.length / 6;
+    }
+    for (const [id, mesh] of this.meshes) if (!live.has(id)) { gl.deleteVertexArray(mesh.vao); gl.deleteBuffer(mesh.buf); this.meshes.delete(id); }
+  }
+
+  // ------------------------------------------------- NDI async readback
+  ndiConfigure(opts) { Object.assign(this.ndi, opts); }
+
+  ndiStep(now) {
+    const n = this.ndi;
+    const native = window.resonanceNative;
+    if (!n.enabled || !native) return;
+    const gl = this.gl;
+    // 1. collect a finished readback (pipelined: GPU copy -> CPU buffer -> IPC run in parallel)
+    if (n.fence) {
+      const r = gl.clientWaitSync(n.fence, 0, 0);
+      if (r === gl.ALREADY_SIGNALED || r === gl.CONDITION_SATISFIED) {
+        gl.deleteSync(n.fence); n.fence = null;
+        const size = n.rw * n.rh * 4;
+        if (!n.buf || n.buf.length !== size) n.buf = new Uint8Array(size);
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, n.pbo);
+        gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, n.buf);
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+        n.pending = { w: n.rw, h: n.rh };
+      }
+    }
+    // 2. hand the newest frame to the main process (IPC copies the buffer synchronously)
+    if (n.pending && !n.busy) {
+      const { w, h } = n.pending;
+      n.pending = null;
+      n.busy = true;
+      native.ndi.sendFrame(w, h, n.fps, n.buf).then(() => { n.busy = false; n.sent++; });
+    }
+    // 3. start the next readback when due
+    if (n.fence || now - n.last < 1 / n.fps - 0.004) return;
+    n.last = now;
+    const w = n.w, h = n.h;
+    if (!n.fbo) n.fbo = new FBO(gl, w, h); else n.fbo.resize(w, h);
+    n.fbo.bind();
+    this.copyP.use().tex('uTex', 0, this.out.tex).f1('uFlip', 1); // top row first for NDI
+    this.quad.draw();
+    if (!n.pbo) n.pbo = gl.createBuffer();
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, n.pbo);
+    if (n.pboSize !== w * h * 4) { gl.bufferData(gl.PIXEL_PACK_BUFFER, w * h * 4, gl.STREAM_READ); n.pboSize = w * h * 4; }
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    n.rw = w; n.rh = h;
+    n.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+  }
+}
+
+function hashString(s) {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0).toString(36);
+}
+
+function fileUrl(p) {
+  // served by the desktop app's app:// protocol handler
+  return 'app://resonance/@file/' + encodeURIComponent(p);
+}

@@ -1,0 +1,66 @@
+name: Resonance Windows release
+
+# Builds the Resonance Windows installer and publishes it as a GitHub Release.
+# Installed apps check these releases and update themselves automatically.
+#
+# Release a new version:
+#   1. bump "version" in resonance/package.json (e.g. 0.1.1)
+#   2. commit, then push a matching tag:  git tag v0.1.1 && git push origin v0.1.1
+# Or run it manually from the Actions tab (workflow_dispatch) to just build the installer.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: resonance
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check tag matches package.json version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          PKG=$(node -p "require('./package.json').version")
+          TAG="${GITHUB_REF_NAME#v}"
+          if [ "$PKG" != "$TAG" ]; then echo "package.json version $PKG != tag $TAG"; exit 1; fi
+
+      - name: Install dependencies (downloads the NDI SDK and compiles the NDI addon)
+        run: npm install --no-audit --no-fund
+
+      - name: Verify NDI addon
+        run: node -e "const g=require('@stagetimerio/grandiose'); console.log(g.version())"
+
+      - name: Rebuild native modules for Electron
+        run: npx electron-rebuild -f -w @stagetimerio/grandiose
+
+      - name: Build installer (and publish release on tags)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            npx electron-builder --win --x64 --publish always
+          else
+            npx electron-builder --win --x64 --publish never
+          fi
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Resonance-Windows
+          path: |
+            resonance/dist/*.exe
+            resonance/dist/latest.yml

@@ -1,0 +1,761 @@
+import { AudioEngine } from '../engine/audio.js';
+import { Renderer } from '../engine/renderer.js';
+import { Project, SCENE_SLOTS } from '../engine/project.js';
+import { Layer, Effect, BLEND_MODES, SOURCE_TYPES, DEFAULT_SHADER, clipLabel } from '../engine/layers.js';
+import { GENERATORS } from '../engine/generators.js';
+import { EFFECTS } from '../engine/effects.js';
+import { makeParams } from '../engine/params.js';
+import { makeSlice, resampleSlice } from '../engine/mapping.js';
+import { Midi } from '../engine/midi.js';
+import { h, select, field, paramControl, updateLive, openPopover, closePopover } from './widgets.js';
+import { MappingEditor } from './mapping-editor.js';
+
+const $ = (id) => document.getElementById(id);
+const native = window.resonanceNative || null;
+const AUTOSAVE_KEY = 'resonance.autosave.v1';
+const RESOLUTIONS = [[1280, 720], [1920, 1080], [2560, 1440], [3840, 2160], [1080, 1920], [1920, 1200], [1024, 768]];
+
+class App {
+  constructor() {
+    this.audio = new AudioEngine();
+    this.midi = new Midi();
+    this.project = this.loadAutosave() || Project.demo();
+    this.renderer = new Renderer($('gl'), this);
+    this.renderer.setSize(this.project.resolution.w, this.project.resolution.h);
+    this.selectedUid = this.project.layers[0]?.uid || null;
+    this.tab = 'comp';
+    this.random = Math.random();
+    this.beatInt = 0;
+    this.lastPhase = 0;
+    this.currentScene = -1;
+    this.fps = 0; this._fpsAcc = 0; this._fpsN = 0;
+    this.errEls = new Map();
+    this.topMeters = [];
+    this.bandEls = {};
+    this.audio.onBeat = () => { this.random = Math.random(); };
+
+    this.mapEditor = new MappingEditor(this, $('ov-input'), $('ov-output'));
+    this.mapEditor.selectedId = this.project.mapping.slices[0]?.id;
+    this.onMappingSelect = () => { if (this.tab === 'map') this.renderInspector(); };
+    this.compCtx = $('comp-preview').getContext('2d');
+
+    this.setupAudioParams();
+    this.setupTopbar();
+    this.setupTabs();
+    this.setupAudioBar();
+    this.setupKeys();
+    this.renderAll();
+    this.layoutStage();
+    new ResizeObserver(() => this.layoutStage()).observe($('stage'));
+
+    this.midi.init().then(() => { $('midi-status').textContent = 'MIDI: ' + this.midi.status; });
+    this.midi.actions.push({ midi: null, fn: () => this.audio.tap() });
+
+    setInterval(() => this.autosave(), 5000);
+    window.addEventListener('beforeunload', () => this.autosave());
+    window.resonanceGetStream = () => this.getOutputStream();
+
+    this.last = performance.now() / 1000;
+    requestAnimationFrame((t) => this.frame(t));
+  }
+
+  // ------------------------------------------------------------ util
+  toast(msg, ms = 2600) {
+    const t = $('toast');
+    t.textContent = msg;
+    t.classList.remove('hidden');
+    clearTimeout(this._toastT);
+    this._toastT = setTimeout(() => t.classList.add('hidden'), ms);
+  }
+  get layer() { return this.project.layers.find((l) => l.uid === this.selectedUid) || null; }
+
+  // ------------------------------------------------------------ loop
+  frame(tms) {
+    requestAnimationFrame((t) => this.frame(t));
+    try { this.tick(tms); } catch (e) { console.error(e); }
+  }
+
+  tick(tms) {
+    const now = tms / 1000;
+    const rawDt = Math.max(0, now - this.last);
+    const dt = Math.min(0.1, rawDt);
+    this.last = now;
+    const a = this.audio;
+    if (a.phase < this.lastPhase - 0.5) this.beatInt++;
+    this.lastPhase = a.phase;
+    const m = { bass: a.bass, mid: a.mid, high: a.high, level: a.level, beat: a.beat, beats: this.beatInt + a.phase, random: this.random };
+    this.syncAudioParams();
+    this.project.stepTransition(dt);
+
+    if (this.tab === 'map') {
+      const c = $('comp-preview');
+      const dpr = window.devicePixelRatio || 1;
+      const w = Math.max(1, Math.round(c.clientWidth * dpr)), hh = Math.max(1, Math.round(c.clientHeight * dpr));
+      if (c.width !== w || c.height !== hh) { c.width = w; c.height = hh; }
+      this.renderer.compPreview = (src) => this.compCtx.drawImage(src, 0, 0, w, hh);
+    } else this.renderer.compPreview = null;
+
+    try {
+      this.renderer.render(this.project, a.values, m, dt, now);
+    } catch (e) {
+      console.error(e);
+    }
+
+    // UI
+    updateLive();
+    this._fpsAcc += rawDt; this._fpsN++;
+    if (this._fpsAcc > 0.5) {
+      this.fps = this._fpsN / this._fpsAcc; this._fpsAcc = 0; this._fpsN = 0;
+      $('fps').textContent = this.fps.toFixed(0) + ' fps';
+      for (const l of this.project.layers) { const el = this.errEls.get(l.uid); if (el) el.textContent = l.error ? '⚠ ' + l.error.split('\n')[0].slice(0, 120) : ''; }
+    }
+    $('bpm').textContent = a.bpm.toFixed(1);
+    $('beat-lamp').classList.toggle('on', a.beat > 0.6);
+    this.drawAudio();
+    if (this.tab === 'map') this.mapEditor.draw();
+  }
+
+  // ------------------------------------------------------- audio UI
+  setupAudioParams() {
+    const pa = this.project.audio;
+    this.audioParams = makeParams([
+      { key: 'gain', label: 'Gain', min: 0, max: 8, value: pa.gain },
+      { key: 'smoothing', label: 'Smoothing', min: 0, max: 0.95, value: pa.smoothing },
+      { key: 'bass', label: 'Bass sens', min: 0, max: 3, value: pa.sens.bass },
+      { key: 'mid', label: 'Mid sens', min: 0, max: 3, value: pa.sens.mid },
+      { key: 'high', label: 'High sens', min: 0, max: 3, value: pa.sens.high },
+    ]);
+    this.audio.agc = pa.agc;
+  }
+  syncAudioParams() {
+    const p = this.audioParams, a = this.audio, pa = this.project.audio;
+    a.gain = pa.gain = p.gain.value;
+    a.smoothing = pa.smoothing = p.smoothing.value;
+    a.sensitivity.bass = pa.sens.bass = p.bass.value;
+    a.sensitivity.mid = pa.sens.mid = p.mid.value;
+    a.sensitivity.high = pa.sens.high = p.high.value;
+    pa.agc = a.agc;
+  }
+
+  async setupAudioBar() {
+    const sel = $('audio-input');
+    const refresh = async () => {
+      const devs = await this.audio.listInputs();
+      const cur = sel.value;
+      sel.innerHTML = '';
+      sel.append(h('option', { value: '' }, '— no input —'));
+      sel.append(h('option', { value: '__system' }, native ? 'System audio (what you hear)' : 'Tab / system audio (share)'));
+      for (const d of devs) sel.append(h('option', { value: d.id }, d.label));
+      sel.value = cur;
+    };
+    await refresh();
+    navigator.mediaDevices?.addEventListener?.('devicechange', refresh);
+    sel.addEventListener('change', async () => {
+      try {
+        if (!sel.value) this.audio.stop();
+        else if (sel.value === '__system') await this.audio.useSystemAudio();
+        else await this.audio.useDevice(sel.value, sel.selectedOptions[0].textContent);
+        await refresh();
+        localStorage.setItem('resonance.audioInput', sel.value);
+      } catch (e) {
+        this.toast('Audio input failed: ' + e.message);
+        sel.value = '';
+      }
+      $('audio-label').textContent = this.audio.inputLabel === 'None' ? '' : this.audio.inputLabel;
+    });
+    $('btn-audio-file').onclick = () => $('audio-file').click();
+    $('audio-file').onchange = async (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      try { await this.audio.useFile(f); sel.value = ''; $('audio-label').textContent = '▶ ' + f.name; } catch (err) { this.toast('Cannot play file: ' + err.message); }
+      e.target.value = '';
+    };
+    // restore previous device (needs a user gesture in browsers; Electron allows it)
+    const prev = localStorage.getItem('resonance.audioInput');
+    if (prev && native && prev !== '__system') {
+      sel.value = prev;
+      if (sel.value === prev) sel.dispatchEvent(new Event('change'));
+    }
+
+    const ctr = $('audio-controls');
+    ctr.innerHTML = '';
+    ctr.append(paramControl(this.audioParams.gain, this, { noMod: true }), paramControl(this.audioParams.smoothing, this, { noMod: true }));
+    const agc = h('button', { class: 'toggle small' + (this.audio.agc ? ' on' : ''), title: 'Auto gain: normalise each band to its recent peak' }, 'AGC');
+    agc.onclick = () => { this.audio.agc = !this.audio.agc; agc.classList.toggle('on', this.audio.agc); };
+    ctr.append(agc);
+
+    const bands = $('bands');
+    bands.innerHTML = '';
+    this.bandEls = {};
+    for (const [k, color] of [['bass', '#ff6a3d'], ['mid', '#ffcc4d'], ['high', '#38bdf8'], ['level', '#3ddc97']]) {
+      const i = h('i', { style: `background:${color}` });
+      const b = h('div', { class: 'b', title: k + (this.audioParams[k] ? ' — right-click to set sensitivity' : '') }, h('div', { class: 'bar' }, i), k.toUpperCase().slice(0, 4));
+      if (this.audioParams[k]) b.addEventListener('contextmenu', (e) => { e.preventDefault(); openPopover(b, (pop) => pop.append(paramControl(this.audioParams[k], this, { noMod: true }))); });
+      bands.append(b);
+      this.bandEls[k] = i;
+    }
+    const top = $('top-meters');
+    top.innerHTML = '';
+    this.topMeters = ['bass', 'mid', 'high'].map((k) => { const i = h('i'); top.append(h('div', { class: 'm', title: k }, i)); return [k, i]; });
+  }
+
+  drawAudio() {
+    const a = this.audio;
+    for (const k in this.bandEls) this.bandEls[k].style.height = (a[k] * 100).toFixed(1) + '%';
+    for (const [k, i] of this.topMeters) i.style.height = (a[k] * 100).toFixed(1) + '%';
+    const c = $('spectrum');
+    const dpr = window.devicePixelRatio || 1;
+    const W = Math.round(c.clientWidth * dpr), H = Math.round(c.clientHeight * dpr);
+    if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+    const g = c.getContext('2d');
+    g.clearRect(0, 0, W, H);
+    const n = a.spectrum.length, bw = W / n;
+    for (let i = 0; i < n; i++) {
+      const v = a.spectrum[i] / 255;
+      g.fillStyle = `hsl(${20 + (i / n) * 200}, 90%, ${35 + v * 30}%)`;
+      g.fillRect(i * bw, H - v * H, Math.ceil(bw), v * H);
+    }
+    g.strokeStyle = '#ffffff55';
+    g.beginPath();
+    for (let i = 0; i < n; i++) { const y = (a.wave[i] / 255) * H; i ? g.lineTo(i * bw, y) : g.moveTo(0, y); }
+    g.stroke();
+  }
+
+  // ------------------------------------------------------- top bar
+  setupTopbar() {
+    $('btn-tap').onclick = () => { this.audio.tap(); $('btn-autobpm').classList.remove('on'); };
+    $('btn-tap').addEventListener('contextmenu', (e) => { e.preventDefault(); this.midi.learn(this.midi.actions[0]); this.midi.actions[0].isAction = true; this.toast('MIDI learn: press a pad/key for TAP'); });
+    $('btn-resync').onclick = () => { this.audio.resync(); this.beatInt = Math.ceil(this.beatInt); };
+    $('btn-autobpm').onclick = () => { this.audio.bpmSource = 'auto'; $('btn-autobpm').classList.add('on'); };
+    $('btn-new').onclick = () => { if (confirm('Start a new project? Unsaved changes will be lost.')) this.setProject(Project.demo()); };
+    $('btn-save').onclick = () => this.saveProject();
+    $('btn-open').onclick = () => this.openProject();
+    $('project-file').onchange = async (e) => {
+      const f = e.target.files[0];
+      if (f) this.loadProjectText(await f.text());
+      e.target.value = '';
+    };
+    $('btn-ndi').onclick = () => this.toggleNdi();
+    $('btn-output').onclick = (e) => this.outputMenu(e.currentTarget);
+    $('btn-settings').onclick = () => this.openSettings();
+    $('modal-close').onclick = () => this.closeModal();
+    $('modal').addEventListener('pointerdown', (e) => { if (e.target.id === 'modal') this.closeModal(); });
+
+    if (native) {
+      native.update.onStatus((s) => {
+        const b = $('btn-update');
+        if (s.status === 'available' || s.status === 'downloading') { b.classList.remove('hidden'); b.textContent = `Downloading update ${s.percent ?? 0}%`; b.onclick = null; }
+        else if (s.status === 'ready') { b.classList.remove('hidden'); b.textContent = `Restart to update (v${s.version})`; b.onclick = () => { this.autosave(); native.update.install(); }; }
+        else if (s.status === 'error') { b.classList.add('hidden'); console.warn('update error', s.message); }
+      });
+      setInterval(() => this.pollNdi(), 2000);
+    }
+  }
+
+  // ------------------------------------------------------------ NDI
+  async toggleNdi() {
+    const btn = $('btn-ndi');
+    if (!native) { this.toast('NDI output needs the Resonance desktop app (Windows).'); return; }
+    if (this.renderer.ndi.enabled) {
+      this.renderer.ndiConfigure({ enabled: false });
+      await native.ndi.stop();
+      btn.classList.remove('on');
+      $('ndi-status').textContent = '';
+      return;
+    }
+    try {
+      const st = await native.ndi.status();
+      if (!st.available) { this.toast('NDI runtime not available: ' + (st.error || 'unknown')); return; }
+      const nd = this.project.ndi;
+      const name = await native.ndi.start(nd.name);
+      this.renderer.ndiConfigure({ enabled: true, w: nd.w, h: nd.h, fps: nd.fps });
+      btn.classList.add('on');
+      $('ndi-status').textContent = name;
+    } catch (e) {
+      this.toast('NDI start failed: ' + e.message);
+    }
+  }
+  async pollNdi() {
+    if (!this.renderer.ndi.enabled) return;
+    const st = await native.ndi.status();
+    $('ndi-status').textContent = `${this.project.ndi.name} · ${st.connections} rx`;
+  }
+
+  // ------------------------------------------------- output window
+  getOutputStream() {
+    if (!this.outStream) this.outStream = $('gl').captureStream(60);
+    return this.outStream;
+  }
+  async outputMenu(anchor) {
+    const displays = native ? await native.displays() : [];
+    openPopover(anchor, (pop) => {
+      pop.append(h('div', { style: 'font-weight:700' }, 'Output window'));
+      if (displays.length) {
+        for (const d of displays) pop.append(h('button', { onclick: () => { closePopover(); this.openOutput(d.id, true); } }, 'Fullscreen on ' + d.label));
+      }
+      pop.append(h('button', { onclick: () => { closePopover(); this.openOutput(null, false); } }, 'Open as window'));
+      if (this.outWin && !this.outWin.closed) pop.append(h('button', { class: 'danger', onclick: () => { closePopover(); this.outWin.close(); } }, 'Close output'));
+      pop.append(h('div', { class: 'hint' }, 'The output window shows the mapped result. NDI output works independently.' + (native ? '' : ' In the browser, double-click the window for fullscreen.')));
+    });
+  }
+  openOutput(displayId, fullscreen) {
+    if (!this.outWin || this.outWin.closed) {
+      this.outWin = window.open('output.html', 'resonance-output', 'width=960,height=540');
+      if (!this.outWin) { this.toast('Popup blocked: allow popups for the output window'); return; }
+    } else this.outWin.focus();
+    if (native && displayId != null) setTimeout(() => native.placeOutput(displayId, fullscreen), 300);
+  }
+
+  // ---------------------------------------------------- project I/O
+  autosave() {
+    try { localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(this.project.toJSON())); } catch (_) {}
+  }
+  loadAutosave() {
+    try {
+      const s = localStorage.getItem(AUTOSAVE_KEY);
+      return s ? Project.fromJSON(JSON.parse(s)) : null;
+    } catch (e) {
+      console.warn('autosave ignored', e);
+      return null;
+    }
+  }
+  async saveProject() {
+    const json = JSON.stringify(this.project.toJSON(), null, 1);
+    if (native) {
+      const p = await native.saveJSON('resonance-project.json', json);
+      if (p) this.toast('Saved ' + p);
+    } else {
+      const a = h('a', { href: URL.createObjectURL(new Blob([json], { type: 'application/json' })), download: 'resonance-project.json' });
+      a.click();
+    }
+  }
+  async openProject() {
+    if (native) { const t = await native.openJSON(); if (t) this.loadProjectText(t); }
+    else $('project-file').click();
+  }
+  loadProjectText(t) {
+    try { this.setProject(Project.fromJSON(JSON.parse(t))); this.toast('Project loaded'); } catch (e) { this.toast('Cannot open: ' + e.message); }
+  }
+  setProject(p) {
+    for (const l of this.project.layers) this.renderer.releaseLayer(l.uid);
+    this.project.dispose();
+    this.project = p;
+    this.renderer.setSize(p.resolution.w, p.resolution.h);
+    this.selectedUid = p.layers[0]?.uid || null;
+    this.mapEditor.selectedId = p.mapping.slices[0]?.id;
+    for (const k in this.audioParams) this.audioParams[k].dispose();
+    this.setupAudioParams();
+    this.setupAudioBar();
+    this.renderAll();
+    this.layoutStage();
+    this.autosave();
+  }
+
+  // ---------------------------------------------------- tabs/layout
+  setupTabs() {
+    for (const b of document.querySelectorAll('.tab')) {
+      b.onclick = () => {
+        this.tab = b.dataset.tab;
+        document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === b));
+        document.body.classList.toggle('mode-map', this.tab === 'map');
+        this.layoutStage();
+        this.renderInspector();
+      };
+    }
+    $('chk-test').onchange = (e) => { this.project.mapping.testPattern = e.target.checked; };
+  }
+  layoutStage() {
+    const { w, h: hh } = this.project.resolution;
+    const ar = w / hh;
+    for (const [pane, fit] of [['pane-input', 'fit-input'], ['pane-output', 'fit-output']]) {
+      const p = $(pane);
+      if (!p.offsetParent) continue;
+      const pw = p.clientWidth, ph = p.clientHeight - (this.tab === 'map' ? 16 : 0);
+      let fw = pw, fh = pw / ar;
+      if (fh > ph) { fh = ph; fw = ph * ar; }
+      $(fit).style.width = Math.floor(fw) + 'px';
+      $(fit).style.height = Math.floor(fh) + 'px';
+    }
+  }
+
+  setupKeys() {
+    window.addEventListener('keydown', (e) => {
+      if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) return;
+      if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); this.saveProject(); return; }
+      if ((e.ctrlKey || e.metaKey) && e.key === 'o') { e.preventDefault(); this.openProject(); return; }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 't' || e.key === 'T') this.audio.tap();
+      const n = parseInt(e.code.replace('Digit', ''), 10);
+      if (n >= 1 && n <= SCENE_SLOTS) { if (e.shiftKey) this.storeScene(n - 1); else this.recallScene(n - 1); }
+      if (e.key === 'Escape') { closePopover(); this.closeModal(); this.midi.learnTarget = null; }
+    });
+    document.addEventListener('pointerdown', () => this.audio.ctx?.state === 'suspended' && this.audio.ctx.resume(), { capture: true });
+  }
+
+  // ----------------------------------------------------------- render
+  renderAll() {
+    this.renderLayers();
+    this.renderInspector();
+    this.renderMaster();
+    this.renderScenes();
+  }
+
+  renderMaster() {
+    const m = $('master');
+    m.innerHTML = '';
+    for (const k of ['fade', 'brightness', 'speed']) m.append(paramControl(this.project.master[k], this));
+  }
+
+  renderScenes() {
+    const box = $('scene-slots');
+    box.innerHTML = '';
+    this.project.scenes.forEach((s, i) => {
+      const b = h('button', {
+        class: 'scene' + (s ? ' filled' : '') + (i === this.currentScene ? ' cur' : ''),
+        title: s ? `Recall scene ${i + 1} (${i + 1}) · Shift+click / right-click = overwrite` : `Empty · click or Shift+${i + 1} to store current state`,
+      }, String(i + 1));
+      b.onclick = (e) => { if (e.shiftKey || !s) this.storeScene(i); else this.recallScene(i); };
+      b.oncontextmenu = (e) => { e.preventDefault(); this.storeScene(i); };
+      box.append(b);
+    });
+    const fade = $('scene-fade');
+    fade.value = this.project.sceneFade;
+    fade.onchange = () => { this.project.sceneFade = Math.max(0, +fade.value || 0); };
+  }
+  storeScene(i) { this.project.storeScene(i); this.currentScene = i; this.renderScenes(); this.toast(`Scene ${i + 1} stored`); }
+  recallScene(i) {
+    const r = this.project.recallScene(i, this.renderer);
+    if (!r) return;
+    this.currentScene = i;
+    if (r === 'cut') { if (!this.layer) this.selectedUid = this.project.layers[0]?.uid; }
+    this.renderAll();
+  }
+
+  // ---------------------------------------------------------- layers
+  renderLayers() {
+    const box = $('layers');
+    box.innerHTML = '';
+    this.errEls.clear();
+    $('btn-add-layer').onclick = () => {
+      const l = new Layer({ clips: [{ type: 'generator', genId: GENERATORS[Math.floor(Math.random() * GENERATORS.length)].id, params: {} }], blend: 1 });
+      this.project.layers.unshift(l);
+      this.selectedUid = l.uid;
+      this.renderLayers(); this.renderInspector();
+    };
+    const layers = this.project.layers;
+    layers.forEach((l, idx) => {
+      const sel = l.uid === this.selectedUid;
+      const vis = h('button', { class: 'icon vis' + (l.visible ? '' : ' off'), title: 'Show / hide' }, '👁');
+      vis.onclick = (e) => { e.stopPropagation(); l.visible = !l.visible; vis.classList.toggle('off', !l.visible); };
+      const solo = h('button', { class: 'icon solo' + (l.solo ? ' on' : ''), title: 'Solo' }, 'S');
+      solo.onclick = (e) => { e.stopPropagation(); l.solo = !l.solo; solo.classList.toggle('on', l.solo); };
+      const name = h('span', { class: 'name', title: 'Double-click to rename' }, l.name);
+      name.ondblclick = () => { const n = prompt('Layer name', l.name); if (n) { l.name = n; this.renderLayers(); } };
+      const blend = select(BLEND_MODES.map((b, i) => [String(i), b]), String(l.blend), (v) => { l.blend = +v; if (sel) this.renderInspector(); }, { title: 'Blend mode' });
+      const up = h('button', { class: 'icon', title: 'Move up', disabled: idx === 0 }, '▲');
+      up.onclick = (e) => { e.stopPropagation(); [layers[idx - 1], layers[idx]] = [layers[idx], layers[idx - 1]]; this.renderLayers(); };
+      const down = h('button', { class: 'icon', title: 'Move down', disabled: idx === layers.length - 1 }, '▼');
+      down.onclick = (e) => { e.stopPropagation(); [layers[idx + 1], layers[idx]] = [layers[idx], layers[idx + 1]]; this.renderLayers(); };
+      const del = h('button', { class: 'icon danger', title: 'Delete layer' }, '✕');
+      del.onclick = (e) => {
+        e.stopPropagation();
+        if (!confirm(`Delete "${l.name}"?`)) return;
+        layers.splice(idx, 1);
+        this.renderer.releaseLayer(l.uid);
+        l.dispose();
+        if (sel) this.selectedUid = layers[0]?.uid || null;
+        this.renderLayers(); this.renderInspector();
+      };
+      const dup = h('button', { class: 'icon', title: 'Duplicate layer' }, '⧉');
+      dup.onclick = (e) => {
+        e.stopPropagation();
+        const c = new Layer(JSON.parse(JSON.stringify(l.toJSON())));
+        c.name = l.name + ' copy';
+        layers.splice(idx, 0, c);
+        this.selectedUid = c.uid;
+        this.renderLayers(); this.renderInspector();
+      };
+
+      const clips = h('div', { class: 'clips' });
+      l.clips.forEach((c, ci) => {
+        const x = h('span', { class: 'x', title: 'Remove clip' }, '✕');
+        x.onclick = (e) => { e.stopPropagation(); l.removeClip(ci); this.renderLayers(); if (sel) this.renderInspector(); };
+        const el = h('div', { class: 'clip' + (ci === l.activeClip ? ' on' : ''), title: clipLabel(c) + ' — click to launch', style: clipStyle(c) }, h('span', {}, clipLabel(c)), l.clips.length > 1 ? x : null);
+        el.onclick = (e) => {
+          e.stopPropagation();
+          l.launchClip(ci);
+          this.selectedUid = l.uid;
+          this.renderLayers(); this.renderInspector();
+        };
+        clips.append(el);
+      });
+      const add = h('div', { class: 'clip add', title: 'Add clip' }, '+');
+      add.onclick = (e) => { e.stopPropagation(); this.addClipMenu(add, l); };
+      clips.append(add);
+
+      const err = h('div', { class: 'err' }, l.error ? '⚠ ' + l.error.split('\n')[0] : '');
+      this.errEls.set(l.uid, err);
+      const row = h('div', { class: 'layer' + (sel ? ' sel' : '') },
+        h('div', { class: 'row' }, vis, name, solo, blend, up, down, dup, del),
+        h('div', { class: 'row', style: 'margin-top:5px' }, h('div', { class: 'op' }, paramControl(l.params.opacity, this))),
+        clips, err);
+      row.onclick = () => { if (this.selectedUid !== l.uid) { this.selectedUid = l.uid; this.renderLayers(); this.renderInspector(); } };
+      box.append(row);
+    });
+    if (!layers.length) box.append(h('div', { class: 'hint', style: 'padding:12px' }, 'No layers. Click "+ Layer".'));
+  }
+
+  addClipMenu(anchor, layer) {
+    openPopover(anchor, (pop) => {
+      pop.append(h('div', { style: 'font-weight:700' }, 'Add clip to ' + layer.name));
+      const gens = select([['', 'Generator…'], ...GENERATORS.map((g) => [g.id, g.name])], '', (v) => {
+        if (!v) return;
+        closePopover();
+        layer.addClip({ type: 'generator', genId: v });
+        this.afterClipChange(layer);
+      });
+      pop.append(gens);
+      const mk = (label, fn) => h('button', { onclick: () => { closePopover(); fn(); } }, label);
+      pop.append(
+        mk('Custom GLSL scene', () => { layer.addClip({ type: 'shader', name: 'GLSL', code: DEFAULT_SHADER }); this.afterClipChange(layer); this.openShaderEditor(layer); }),
+        mk('Video file…', () => this.pickMedia('video', (d) => { layer.addClip(d); this.afterClipChange(layer); })),
+        mk('Image…', () => this.pickMedia('image', (d) => { layer.addClip(d); this.afterClipChange(layer); })),
+        mk('Camera / capture card', () => { layer.addClip({ type: 'camera', name: 'Camera' }); this.afterClipChange(layer); }),
+        mk('NDI input', () => { layer.addClip({ type: 'ndi' }); this.afterClipChange(layer); }),
+      );
+    });
+  }
+  afterClipChange(layer) {
+    this.selectedUid = layer.uid;
+    this.renderLayers();
+    this.renderInspector();
+  }
+
+  pickMedia(kind, cb) {
+    const inp = $('media-file');
+    inp.accept = kind === 'video' ? 'video/*' : 'image/*';
+    inp.onchange = () => {
+      const f = inp.files[0];
+      inp.value = '';
+      if (!f) return;
+      const path = native?.pathForFile?.(f) || null;
+      cb({ type: kind, name: f.name, path, url: path ? null : URL.createObjectURL(f) });
+    };
+    inp.click();
+  }
+
+  // ------------------------------------------------------- inspector
+  renderInspector() {
+    const box = $('inspector');
+    box.innerHTML = '';
+    closePopover();
+    if (this.tab === 'map') { this.renderMappingInspector(box); return; }
+    const l = this.layer;
+    if (!l) { box.append(h('div', { class: 'hint', style: 'padding:12px' }, 'Select a layer.')); return; }
+    const c = l.clip;
+    const sec = (title, ...body) => h('div', { class: 'sec' }, h('div', { class: 'sec-head' }, ...[].concat(title)), h('div', { class: 'sec-body' }, ...body));
+
+    // source
+    const srcBody = [];
+    srcBody.push(field('Type', select(SOURCE_TYPES, c.type, (v) => {
+      const d = v === 'generator' ? { type: v, genId: 'plasma' } : v === 'shader' ? { type: v, name: 'GLSL', code: DEFAULT_SHADER } : { type: v };
+      if (v === 'video' || v === 'image') { this.pickMedia(v, (desc) => { l.setSource(desc); this.afterClipChange(l); }); return; }
+      l.setSource(d);
+      this.afterClipChange(l);
+    })));
+    if (c.type === 'generator') {
+      srcBody.push(field('Generator', select(GENERATORS.map((g) => [g.id, g.name]), c.genId, (v) => { l.setSource({ type: 'generator', genId: v }); this.afterClipChange(l); })));
+    } else if (c.type === 'shader') {
+      srcBody.push(field('Name', h('input', { type: 'text', value: c.name || 'GLSL', onchange: (e) => { c.name = e.target.value; this.renderLayers(); } })));
+      srcBody.push(h('button', { onclick: () => this.openShaderEditor(l) }, 'Edit GLSL code…'));
+    } else if (c.type === 'video' || c.type === 'image') {
+      srcBody.push(field('File', h('span', { class: 'dim' }, c.name || '(none)')));
+      srcBody.push(h('button', { onclick: () => this.pickMedia(c.type, (d) => { l.setSource(d); this.afterClipChange(l); }) }, 'Choose file…'));
+      if (!c.path && !native) srcBody.push(h('div', { class: 'hint' }, 'Browser version: media files must be re-selected after reload.'));
+    } else if (c.type === 'camera') {
+      const s = select([['', 'Default camera']], c.deviceId || '', (v) => { l.setSource({ type: 'camera', deviceId: v, name: s.selectedOptions[0].textContent }); this.afterClipChange(l); });
+      navigator.mediaDevices.enumerateDevices().then((ds) => {
+        ds.filter((d) => d.kind === 'videoinput').forEach((d, i) => s.append(h('option', { value: d.deviceId }, d.label || 'Camera ' + (i + 1))));
+        s.value = c.deviceId || '';
+      });
+      srcBody.push(field('Device', s));
+    } else if (c.type === 'ndi') {
+      if (!native) srcBody.push(h('div', { class: 'hint' }, 'NDI input is available in the desktop app.'));
+      else {
+        const s = select([[c.ndiSource ? JSON.stringify(c.ndiSource) : '', c.ndiSource ? c.ndiSource.name : '— choose source —']], c.ndiSource ? JSON.stringify(c.ndiSource) : '', (v) => {
+          if (!v) return;
+          l.setSource({ type: 'ndi', ndiSource: JSON.parse(v) });
+          this.afterClipChange(l);
+        });
+        const find = h('button', {}, 'Find NDI sources');
+        find.onclick = async () => {
+          find.textContent = 'Searching…';
+          const list = await native.ndi.find().catch(() => []);
+          find.textContent = `Find NDI sources (${list.length})`;
+          for (const src of list) s.append(h('option', { value: JSON.stringify(src) }, src.name));
+        };
+        srcBody.push(field('Source', s), find);
+      }
+    }
+    for (const k in l.sourceParams) srcBody.push(paramControl(l.sourceParams[k], this));
+    box.append(sec(['SOURCE', h('span', { class: 'dim' }, '· ' + clipLabel(c))], ...srcBody));
+
+    // transform
+    box.append(sec('LAYER', field('Blend', select(BLEND_MODES.map((b, i) => [String(i), b]), String(l.blend), (v) => { l.blend = +v; this.renderLayers(); })),
+      ...['opacity', 'x', 'y', 'scale', 'rotation'].map((k) => paramControl(l.params[k], this))));
+
+    // effects
+    const fxBody = [];
+    fxBody.push(select([['', '+ Add effect…'], ...EFFECTS.map((e) => [e.id, e.name])], '', (v) => {
+      if (!v) return;
+      l.effects.push(new Effect(v));
+      this.renderInspector();
+    }));
+    l.effects.forEach((fx, i) => {
+      const en = h('input', { type: 'checkbox', checked: fx.enabled, title: 'Enable', onchange: (e) => { fx.enabled = e.target.checked; box.querySelector(`[data-fx="${fx.uid}"]`)?.classList.toggle('off', !fx.enabled); } });
+      const up = h('button', { class: 'icon', disabled: i === 0, onclick: () => { [l.effects[i - 1], l.effects[i]] = [l.effects[i], l.effects[i - 1]]; this.renderInspector(); } }, '▲');
+      const dn = h('button', { class: 'icon', disabled: i === l.effects.length - 1, onclick: () => { [l.effects[i + 1], l.effects[i]] = [l.effects[i], l.effects[i + 1]]; this.renderInspector(); } }, '▼');
+      const rm = h('button', { class: 'icon danger', onclick: () => { fx.dispose(); l.effects.splice(i, 1); this.renderInspector(); } }, '✕');
+      fxBody.push(h('div', { class: 'fx' + (fx.enabled ? '' : ' off'), 'data-fx': fx.uid },
+        h('div', { class: 'fx-head' }, en, h('span', { class: 't' }, fx.def.name), up, dn, rm),
+        h('div', { class: 'fx-body' }, ...Object.values(fx.params).map((p) => paramControl(p, this)))));
+    });
+    if (!l.effects.length) fxBody.push(h('div', { class: 'hint' }, 'Effects run top to bottom, then the layer is blended onto the layers below.'));
+    box.append(sec('EFFECTS', ...fxBody));
+    box.append(h('div', { class: 'hint', style: 'padding:10px' }, 'Tip: "~" on any slider = audio/LFO modulation. Right-click a slider = MIDI learn. Double-click = reset.'));
+  }
+
+  // ---------------------------------------------------- shader editor
+  openShaderEditor(layer) {
+    const clip = layer.clip;
+    if (clip.type !== 'shader') return;
+    const ta = h('textarea', { class: 'code', spellcheck: 'false' });
+    ta.value = clip.code || DEFAULT_SHADER;
+    const status = h('div', { class: 'code-ok' }, 'Compiled ✓');
+    let timer = null;
+    const compile = () => {
+      if (layer.clip !== clip) return;
+      const err = this.renderer.tryCompileShader(ta.value);
+      if (err) { status.className = 'code-err'; status.textContent = err.replace(/^Shader compile error \([^)]*\):\n?/, ''); return; }
+      status.className = 'code-ok'; status.textContent = 'Compiled ✓ (live)';
+      layer.setShaderCode(ta.value);
+      layer.error = null;
+      this.renderInspector();
+    };
+    ta.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(compile, 350); });
+    ta.addEventListener('keydown', (e) => {
+      if (e.key === 'Tab') { e.preventDefault(); const s = ta.selectionStart; ta.setRangeText('  ', s, ta.selectionEnd, 'end'); }
+      e.stopPropagation();
+    });
+    this.openModal('GLSL scene — ' + layer.name, [
+      h('div', { class: 'hint' }, 'Write a fragment shader; it recompiles as you type. Use "// @param name min max default" to create sliders (modulatable & MIDI-learnable). Available: uTime uRes uBass uMid uHigh uLevel uBeat uPhase, spec(x), wave(x), centered(), hsv(), pal(), noise(), fbm(), rot().'),
+      ta, status,
+    ]);
+    ta.focus();
+  }
+
+  openModal(title, children) {
+    $('modal-title').textContent = title;
+    const body = $('modal-body');
+    body.innerHTML = '';
+    body.append(...children);
+    $('modal').classList.remove('hidden');
+  }
+  closeModal() { $('modal').classList.add('hidden'); $('modal-body').innerHTML = ''; }
+
+  // ------------------------------------------------------- settings
+  async openSettings() {
+    const p = this.project;
+    const resSel = select(RESOLUTIONS.map(([w, hh]) => [`${w}x${hh}`, `${w} × ${hh}`]), `${p.resolution.w}x${p.resolution.h}`, (v) => {
+      const [w, hh] = v.split('x').map(Number);
+      p.resolution = { w, h: hh };
+      this.renderer.setSize(w, hh);
+      this.layoutStage();
+    });
+    if (![...resSel.options].some((o) => o.value === resSel.value)) { resSel.append(h('option', { value: `${p.resolution.w}x${p.resolution.h}` }, `${p.resolution.w} × ${p.resolution.h}`)); resSel.value = `${p.resolution.w}x${p.resolution.h}`; }
+    const nd = p.ndi;
+    const apply = () => { if (this.renderer.ndi.enabled) this.renderer.ndiConfigure({ w: nd.w, h: nd.h, fps: nd.fps }); };
+    const ndiRes = select(RESOLUTIONS.map(([w, hh]) => [`${w}x${hh}`, `${w} × ${hh}`]), `${nd.w}x${nd.h}`, (v) => { [nd.w, nd.h] = v.split('x').map(Number); apply(); });
+    const ndiFps = select([['25', '25'], ['30', '30'], ['50', '50'], ['60', '60']], String(nd.fps), (v) => { nd.fps = +v; apply(); });
+    const ndiName = h('input', { type: 'text', value: nd.name, onchange: (e) => { nd.name = e.target.value || 'Resonance'; if (this.renderer.ndi.enabled) this.toast('Turn NDI off/on to apply the new name'); } });
+    let ndiInfo = 'Desktop app only.';
+    let ver = 'web';
+    if (native) {
+      const st = await native.ndi.status();
+      ndiInfo = st.available ? 'NDI SDK ' + (st.version || '') : 'NDI not available: ' + st.error;
+      ver = await native.version();
+    }
+    const upd = native ? h('button', { onclick: async (e) => { e.target.textContent = 'Checking…'; const ok = await native.update.check(); e.target.textContent = ok ? 'Checked ✓ (downloads automatically)' : 'Update check unavailable (dev build?)'; } }, 'Check for updates') : null;
+    this.openModal('Settings', [
+      h('div', { class: 'grid2' },
+        h('div', { class: 'sec-body' }, h('b', {}, 'Composition / output'), field('Resolution', resSel), h('div', { class: 'hint' }, 'Rendering resolution for layers, mapping, the output window and the preview.')),
+        h('div', { class: 'sec-body' }, h('b', {}, 'NDI output'), field('Source name', ndiName), field('Resolution', ndiRes), field('Frame rate', ndiFps), h('div', { class: 'hint' }, ndiInfo)),
+        h('div', { class: 'sec-body' }, h('b', {}, 'MIDI'), h('div', { class: 'hint' }, 'Status: ' + this.midi.status + '. Right-click any slider, then move a knob/fader to map it. Right-click TAP to map a pad to tap tempo. Shift+right-click removes a mapping.')),
+        h('div', { class: 'sec-body' }, h('b', {}, 'App'), h('div', { class: 'hint' }, `Resonance ${ver}. Updates download automatically in the background and install on restart.`), upd),
+        h('div', { class: 'sec-body' }, h('b', {}, 'Shortcuts'), h('div', { class: 'hint' }, 'T tap tempo · 1–8 recall scene · Shift+1–8 store scene · Ctrl+S save · Ctrl+O open · Esc cancel')),
+      ),
+    ]);
+  }
+
+  // -------------------------------------------------------- mapping
+  renderMappingInspector(box) {
+    const mp = this.project.mapping;
+    const ed = this.mapEditor;
+    const sec = (title, ...body) => h('div', { class: 'sec' }, h('div', { class: 'sec-head' }, title), h('div', { class: 'sec-body' }, ...body));
+    const changed = (structural) => { mp.version++; if (structural) this.renderInspector(); };
+
+    const list = h('div', {});
+    mp.slices.forEach((s) => {
+      const en = h('input', { type: 'checkbox', checked: s.enabled, onclick: (e) => e.stopPropagation(), onchange: (e) => { s.enabled = e.target.checked; changed(); } });
+      const item = h('div', { class: 'slice-item' + (s.id === ed.selectedId ? ' sel' : '') }, en, h('span', { style: 'flex:1' }, s.name), h('span', { class: 'dim' }, `${s.cols}×${s.rows}`));
+      item.onclick = () => { ed.select(s.id); this.renderInspector(); };
+      list.append(item);
+    });
+    const addBtn = h('button', { onclick: () => { const s = makeSlice({ name: 'Slice ' + (mp.slices.length + 1), out: { x0: 0.3, y0: 0.3, x1: 0.7, y1: 0.7 }, input: { x: 0.25, y: 0.25, w: 0.5, h: 0.5 } }); mp.slices.push(s); ed.select(s.id); changed(true); } }, '+ Slice');
+    box.append(sec('SLICES', list, h('div', { class: 'group' }, addBtn,
+      h('button', { onclick: () => { const s = ed.slice; if (!s) return; const c = makeSlice({ ...JSON.parse(JSON.stringify(s)), name: s.name + ' copy' }); c.points = c.points.map((p) => [p[0] + 0.03, p[1] + 0.03]); mp.slices.push(c); ed.select(c.id); changed(true); } }, 'Duplicate'),
+      h('button', { class: 'danger', onclick: () => { const i = mp.slices.findIndex((x) => x.id === ed.selectedId); if (i < 0 || mp.slices.length <= 1) return; mp.slices.splice(i, 1); ed.select(mp.slices[0].id); changed(true); } }, 'Delete')),
+      h('div', { class: 'hint' }, 'Each slice crops a region of the composition (left view) and warps it onto the output (right view). Use several slices for multiple surfaces / projectors; soft edges blend overlaps.')));
+
+    const s = ed.slice;
+    if (!s) return;
+    const num = (obj, key, min, max, step, structural = false) => h('input', { type: 'number', min, max, step, value: +obj[key].toFixed(4), onchange: (e) => { obj[key] = Math.min(max, Math.max(min, +e.target.value)); changed(structural); } });
+    const range = (label, obj, key, min, max, step) => {
+      const out = h('span', { class: 'dim', style: 'width:34px;flex:0 0 auto' }, (+obj[key]).toFixed(2));
+      return field(label, h('div', { class: 'group' }, h('input', { type: 'range', min, max, step, value: obj[key], style: 'flex:1', oninput: (e) => { obj[key] = +e.target.value; out.textContent = (+e.target.value).toFixed(2); changed(); } }), out));
+    };
+    box.append(sec('SELECTED SLICE',
+      field('Name', h('input', { type: 'text', value: s.name, onchange: (e) => { s.name = e.target.value; this.renderInspector(); } })),
+      field('Warp grid', h('div', { class: 'group' },
+        select([2, 3, 4, 5, 6, 8].map((n) => [String(n), String(n)]), String(s.cols), (v) => { resampleSlice(s, +v, s.rows); changed(true); }), '×',
+        select([2, 3, 4, 5, 6, 8].map((n) => [String(n), String(n)]), String(s.rows), (v) => { resampleSlice(s, s.cols, +v); changed(true); }))),
+      h('div', { class: 'hint' }, '2×2 = perspective corner pin. More points = curved/bezier mesh warp (domes, columns, curved screens).'),
+      h('b', {}, 'Input crop'),
+      h('div', { class: 'grid2' }, field('X', num(s.input, 'x', 0, 1, 0.01)), field('Y', num(s.input, 'y', 0, 1, 0.01)), field('W', num(s.input, 'w', 0.01, 1, 0.01)), field('H', num(s.input, 'h', 0.01, 1, 0.01))),
+      h('b', {}, 'Soft edge / edge blend'),
+      range('Left', s.feather, 'l', 0, 0.5, 0.005), range('Right', s.feather, 'r', 0, 0.5, 0.005),
+      range('Top', s.feather, 't', 0, 0.5, 0.005), range('Bottom', s.feather, 'b', 0, 0.5, 0.005),
+      range('Blend gamma', s, 'gamma', 0.5, 4, 0.05),
+      range('Brightness', s, 'brightness', 0, 2, 0.01),
+      h('div', { class: 'group' },
+        h('button', { onclick: () => { const fresh = makeSlice({ cols: s.cols, rows: s.rows }); s.points = fresh.points; changed(true); } }, 'Reset warp to full'),
+        h('button', { onclick: () => { const fresh = makeSlice({ cols: s.cols, rows: s.rows, out: { x0: s.input.x, y0: s.input.y, x1: s.input.x + s.input.w, y1: s.input.y + s.input.h } }); s.points = fresh.points; changed(true); } }, 'Match input')),
+    ));
+  }
+}
+
+function clipStyle(c) {
+  if (c.type === 'generator') {
+    let hsh = 0;
+    for (const ch of c.genId) hsh = (hsh * 31 + ch.charCodeAt(0)) % 360;
+    return `background: linear-gradient(135deg, hsl(${hsh},60%,22%), hsl(${(hsh + 60) % 360},60%,12%))`;
+  }
+  const colors = { shader: '#3a2a10', video: '#10283a', image: '#1d3a10', camera: '#3a1030', ndi: '#103a35' };
+  return `background:${colors[c.type] || '#222'}`;
+}
+
+try {
+  window.app = new App();
+} catch (e) {
+  document.body.innerHTML = `<pre style="padding:20px;color:#f88">Resonance failed to start:\n${e.stack || e}</pre>`;
+}

@@ -1,0 +1,45 @@
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
+
+let ackResolve = null;
+ipcRenderer.on('ndi:ack', () => {
+  if (ackResolve) { const r = ackResolve; ackResolve = null; r(); }
+});
+
+const inFrameHandlers = new Set();
+ipcRenderer.on('ndi:in-frame', (_e, f) => {
+  for (const h of inFrameHandlers) h(f);
+  ipcRenderer.send('ndi:in-ack', f.id);
+});
+
+const updateHandlers = new Set();
+ipcRenderer.on('update:status', (_e, s) => { for (const h of updateHandlers) h(s); });
+
+contextBridge.exposeInMainWorld('resonanceNative', {
+  isElectron: true,
+  pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch (_) { return null; } },
+  ndi: {
+    status: () => ipcRenderer.invoke('ndi:status'),
+    start: (name) => ipcRenderer.invoke('ndi:start', name),
+    stop: () => ipcRenderer.invoke('ndi:stop'),
+    // resolves when main has handed the frame to NDI
+    sendFrame: (w, h, fps, data) =>
+      new Promise((resolve) => {
+        ackResolve = resolve;
+        ipcRenderer.send('ndi:frame', { w, h, fps, data });
+      }),
+    find: () => ipcRenderer.invoke('ndi:find'),
+    receiveStart: (id, source) => ipcRenderer.invoke('ndi:recv-start', { id, source }),
+    receiveStop: (id) => ipcRenderer.invoke('ndi:recv-stop', id),
+    onFrame: (fn) => { inFrameHandlers.add(fn); return () => inFrameHandlers.delete(fn); },
+  },
+  displays: () => ipcRenderer.invoke('displays:list'),
+  placeOutput: (displayId, fullscreen) => ipcRenderer.invoke('output:place', { displayId, fullscreen }),
+  saveJSON: (name, json) => ipcRenderer.invoke('file:save-json', { name, json }),
+  openJSON: () => ipcRenderer.invoke('file:open-json'),
+  version: () => ipcRenderer.invoke('app:version'),
+  update: {
+    check: () => ipcRenderer.invoke('update:check'),
+    install: () => ipcRenderer.invoke('update:install'),
+    onStatus: (fn) => { updateHandlers.add(fn); return () => updateHandlers.delete(fn); },
+  },
+});

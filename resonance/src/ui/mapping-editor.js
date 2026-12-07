@@ -1,0 +1,204 @@
+// Interactive mapping editor: input crop rectangles + output warp control points.
+import { evalSlice } from '../engine/mapping.js';
+
+export class MappingEditor {
+  constructor(app, ovIn, ovOut) {
+    this.app = app;
+    this.ovIn = ovIn;
+    this.ovOut = ovOut;
+    this.selectedId = null;
+    this.selPoint = -1;
+    this.drag = null;
+    this.bind(ovOut, 'out');
+    this.bind(ovIn, 'in');
+    window.addEventListener('keydown', (e) => this.onKey(e));
+  }
+
+  get mapping() { return this.app.project.mapping; }
+  get slice() { return this.mapping.slices.find((s) => s.id === this.selectedId) || null; }
+  select(id) { this.selectedId = id; this.selPoint = -1; this.app.onMappingSelect?.(); }
+  changed(structural = false) { this.mapping.version++; if (structural) this.app.onMappingSelect?.(); }
+
+  sizeCanvas(c) {
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.round(c.clientWidth * dpr), hh = Math.round(c.clientHeight * dpr);
+    if (c.width !== w || c.height !== hh) { c.width = w; c.height = hh; }
+    return dpr;
+  }
+
+  norm(c, e) {
+    const r = c.getBoundingClientRect();
+    return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height, r];
+  }
+
+  bind(c, kind) {
+    c.addEventListener('pointerdown', (e) => {
+      const [x, y, r] = this.norm(c, e);
+      const tol = 9 / r.width, tolY = 9 / r.height;
+      this.drag = null;
+      if (kind === 'out') {
+        // points: selected slice first, then others
+        const order = [...this.mapping.slices].sort((a, b) => (a.id === this.selectedId ? -1 : b.id === this.selectedId ? 1 : 0));
+        for (const s of order) {
+          const i = s.points.findIndex((p) => Math.abs(p[0] - x) < tol && Math.abs(p[1] - y) < tolY);
+          if (i >= 0) {
+            if (s.id !== this.selectedId) this.select(s.id);
+            this.selPoint = i;
+            this.drag = { kind: 'point', s, i, x0: x, y0: y, p0: [...s.points[i]] };
+            break;
+          }
+        }
+        if (!this.drag) {
+          const hit = [...this.mapping.slices].reverse().find((s) => this.insideOut(s, x, y));
+          if (hit) {
+            if (hit.id !== this.selectedId) this.select(hit.id);
+            this.selPoint = -1;
+            this.drag = { kind: 'move', s: hit, x0: x, y0: y, pts: hit.points.map((p) => [...p]) };
+          }
+        }
+      } else {
+        const order = [...this.mapping.slices].sort((a, b) => (a.id === this.selectedId ? -1 : b.id === this.selectedId ? 1 : 0));
+        for (const s of order) {
+          const R = s.input;
+          const corners = [[R.x, R.y], [R.x + R.w, R.y], [R.x + R.w, R.y + R.h], [R.x, R.y + R.h]];
+          const ci = corners.findIndex((p) => Math.abs(p[0] - x) < tol && Math.abs(p[1] - y) < tolY);
+          if (ci >= 0) { if (s.id !== this.selectedId) this.select(s.id); this.drag = { kind: 'corner', s, ci, r0: { ...R } }; break; }
+        }
+        if (!this.drag) {
+          const hit = [...this.mapping.slices].reverse().find((s) => x >= s.input.x && x <= s.input.x + s.input.w && y >= s.input.y && y <= s.input.y + s.input.h);
+          if (hit) { if (hit.id !== this.selectedId) this.select(hit.id); this.drag = { kind: 'rect', s: hit, x0: x, y0: y, r0: { ...hit.input } }; }
+        }
+      }
+      if (this.drag) { c.setPointerCapture(e.pointerId); this.drag.fine = e.shiftKey; }
+    });
+    c.addEventListener('pointermove', (e) => {
+      const d = this.drag;
+      if (!d) { c.style.cursor = 'default'; return; }
+      let [x, y] = this.norm(c, e);
+      const k = e.shiftKey ? 0.15 : 1;
+      const dx = (x - (d.x0 ?? x)) * k, dy = (y - (d.y0 ?? y)) * k;
+      if (d.kind === 'point') { d.s.points[d.i] = [d.p0[0] + (x - d.x0) * k, d.p0[1] + (y - d.y0) * k]; }
+      else if (d.kind === 'move') { d.s.points = d.pts.map((p) => [p[0] + dx, p[1] + dy]); }
+      else if (d.kind === 'rect') {
+        const R = d.s.input;
+        R.x = clamp(d.r0.x + dx, 0, 1 - R.w); R.y = clamp(d.r0.y + dy, 0, 1 - R.h);
+      } else if (d.kind === 'corner') {
+        x = clamp(x, 0, 1); y = clamp(y, 0, 1);
+        const r0 = d.r0; let x0 = r0.x, y0 = r0.y, x1 = r0.x + r0.w, y1 = r0.y + r0.h;
+        if (d.ci === 0 || d.ci === 3) x0 = x; else x1 = x;
+        if (d.ci === 0 || d.ci === 1) y0 = y; else y1 = y;
+        d.s.input = { x: Math.min(x0, x1), y: Math.min(y0, y1), w: Math.max(0.01, Math.abs(x1 - x0)), h: Math.max(0.01, Math.abs(y1 - y0)) };
+      }
+      this.changed();
+    });
+    c.addEventListener('pointerup', () => { if (this.drag) { this.drag = null; this.app.onMappingSelect?.(); } });
+  }
+
+  onKey(e) {
+    if (!document.body.classList.contains('mode-map')) return;
+    if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) return;
+    const s = this.slice;
+    if (!s) return;
+    const map = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    const v = map[e.key];
+    if (!v) return;
+    e.preventDefault();
+    const { w, h } = this.app.project.resolution;
+    const step = e.shiftKey ? 10 : 1;
+    const dx = (v[0] * step) / w, dy = (v[1] * step) / h;
+    if (this.selPoint >= 0) { const p = s.points[this.selPoint]; p[0] += dx; p[1] += dy; }
+    else s.points = s.points.map((p) => [p[0] + dx, p[1] + dy]);
+    this.changed();
+  }
+
+  outline(s, n = 20) {
+    const pts = [];
+    for (let i = 0; i <= n; i++) pts.push(evalSlice(s, i / n, 0));
+    for (let i = 1; i <= n; i++) pts.push(evalSlice(s, 1, i / n));
+    for (let i = n - 1; i >= 0; i--) pts.push(evalSlice(s, i / n, 1));
+    for (let i = n - 1; i > 0; i--) pts.push(evalSlice(s, 0, i / n));
+    return pts;
+  }
+
+  insideOut(s, x, y) {
+    const poly = this.outline(s, 12);
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const [xi, yi] = poly[i], [xj, yj] = poly[j];
+      if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  }
+
+  draw() {
+    this.drawOut();
+    this.drawIn();
+  }
+
+  drawOut() {
+    const c = this.ovOut;
+    const dpr = this.sizeCanvas(c);
+    const g = c.getContext('2d');
+    const W = c.width, H = c.height;
+    g.clearRect(0, 0, W, H);
+    for (const s of this.mapping.slices) {
+      const sel = s.id === this.selectedId;
+      g.lineWidth = (sel ? 1.5 : 1) * dpr;
+      g.strokeStyle = sel ? '#ff6a3d' : s.enabled ? '#8b5cf6aa' : '#555a';
+      // interior grid
+      g.beginPath();
+      const n = 24;
+      for (let gi = 1; gi < s.cols - 1 || gi < 4; gi++) {
+        const t = gi / Math.max(s.cols - 1, 4);
+        if (t >= 1) break;
+        for (let k = 0; k <= n; k++) { const p = evalSlice(s, t, k / n); k ? g.lineTo(p[0] * W, p[1] * H) : g.moveTo(p[0] * W, p[1] * H); }
+      }
+      for (let gj = 1; gj < s.rows - 1 || gj < 4; gj++) {
+        const t = gj / Math.max(s.rows - 1, 4);
+        if (t >= 1) break;
+        for (let k = 0; k <= n; k++) { const p = evalSlice(s, k / n, t); k ? g.lineTo(p[0] * W, p[1] * H) : g.moveTo(p[0] * W, p[1] * H); }
+      }
+      g.globalAlpha = 0.35; g.stroke(); g.globalAlpha = 1;
+      g.beginPath();
+      this.outline(s).forEach((p, i) => (i ? g.lineTo(p[0] * W, p[1] * H) : g.moveTo(p[0] * W, p[1] * H)));
+      g.closePath(); g.stroke();
+      // label
+      const c0 = s.points[0];
+      g.fillStyle = sel ? '#ff6a3d' : '#b9a6ff';
+      g.font = `${11 * dpr}px Segoe UI, sans-serif`;
+      g.fillText(s.name, c0[0] * W + 6 * dpr, c0[1] * H + 14 * dpr);
+      // points
+      s.points.forEach((p, i) => {
+        g.beginPath();
+        g.arc(p[0] * W, p[1] * H, (sel ? 5 : 3.5) * dpr, 0, Math.PI * 2);
+        g.fillStyle = sel && i === this.selPoint ? '#fff' : sel ? '#ff6a3d' : '#8b5cf6';
+        g.fill();
+      });
+    }
+  }
+
+  drawIn() {
+    const c = this.ovIn;
+    const dpr = this.sizeCanvas(c);
+    const g = c.getContext('2d');
+    const W = c.width, H = c.height;
+    g.clearRect(0, 0, W, H);
+    for (const s of this.mapping.slices) {
+      const sel = s.id === this.selectedId;
+      const R = s.input;
+      g.lineWidth = (sel ? 1.5 : 1) * dpr;
+      g.strokeStyle = sel ? '#ff6a3d' : '#8b5cf6aa';
+      g.fillStyle = sel ? '#ff6a3d18' : '#8b5cf610';
+      g.fillRect(R.x * W, R.y * H, R.w * W, R.h * H);
+      g.strokeRect(R.x * W, R.y * H, R.w * W, R.h * H);
+      g.fillStyle = sel ? '#ff6a3d' : '#b9a6ff';
+      g.font = `${11 * dpr}px Segoe UI, sans-serif`;
+      g.fillText(s.name, R.x * W + 6 * dpr, R.y * H + 14 * dpr);
+      if (sel) for (const [x, y] of [[R.x, R.y], [R.x + R.w, R.y], [R.x + R.w, R.y + R.h], [R.x, R.y + R.h]]) {
+        g.fillStyle = '#ff6a3d'; g.fillRect(x * W - 4 * dpr, y * H - 4 * dpr, 8 * dpr, 8 * dpr);
+      }
+    }
+  }
+}
+
+function clamp(v, a, b) { return Math.min(b, Math.max(a, v)); }

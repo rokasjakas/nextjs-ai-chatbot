@@ -1,0 +1,81 @@
+# Resonance
+
+Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu mappingu ir **NDI** išvestimi. Windows darbalaukio programa (Electron), kuri pati atsinaujina per internetą.
+
+## Ką moka (v0.1)
+
+**Garso analizė**
+- Įvestis: mikrofonas / garso plokštė / **sistemos garsas (ką girdi kompiuteris, Windows loopback)** / audio failas
+- Bass / Mid / High / Level juostos su auto-gain (AGC) ir jautrumu
+- Ritmo (beat) aptikimas, automatinis BPM, TAP tempo, SYNC
+
+**Sluoksniai (kaip Resolume)**
+- Neribotas sluoksnių skaičius, 12 blend režimų (Add, Screen, Multiply, Overlay, Difference, Luma mask…)
+- Kiekvienas sluoksnis turi **clipų eilę**: paspaudi clipą ir jis paleidžiamas
+- Opacity, pozicija, mastelis, rotacija, Solo, matomumas, dublikavimas
+- Šaltiniai: 14 generatorių, **savas GLSL shaderis** (live redaktorius kaip Synesthesia), video, paveikslėliai, kamera / capture plokštė, **NDI įvestis**
+
+**Generatoriai:** Plasma, Tunnel, Kali Fractal, Radial Spectrum, Spectrum Bars, Oscilloscope, Raymarch Blob, Voronoi, Starfield Warp, Retro Grid, Noise Flow, Polygon Rings, Gradient, Beat Strobe
+
+**Efektai (grandinė kiekvienam sluoksniui):** Feedback, Kaleidoscope, Mirror, RGB Shift, Pixelate, Color Adjust, Invert, Edge Detect, Blur, Glow/Bloom, Wave Distort, Posterize, Tile, Luma Key, Chroma Key, Vignette, Zoom Blur
+
+**Moduliacija:** kiekvienas slankiklis (mygtukas `~`) gali būti valdomas Bass/Mid/High/Level/Beat arba LFO (sine/saw/tri/square/random), sinchronizuotu su BPM.
+
+**MIDI:** dešinys pelės klavišas ant slankiklio → pajudink MIDI kontrolerio rankenėlę (MIDI learn).
+
+**Mappingas**
+- Slices: kiekvienas paima kompozicijos dalį (input crop) ir uždeda ją ant paviršiaus
+- 2×2 = perspektyvinis corner-pin, iki 8×8 = išlenktas mesh warp (kupolai, kolonos, lenkti ekranai)
+- Soft edge / edge blending su gamma (keli projektoriai), ryškumas
+- Test pattern projektoriams derinti
+
+**Išvestis**
+- **NDI out** (pavadinimas, rezoliucija, FPS nustatymuose), matosi Resolume, OBS, vMix, TouchDesigner…
+- Output langas per visą ekraną pasirinktame monitoriuje / projektoriuje
+- Scenos (8 slotai) su sklandžiu perėjimu, projektų išsaugojimas / atidarymas, autosave
+
+## Kaip gauti .exe
+
+Installerį GitHub'e sukuria automatinis build'as (`.github/workflows/resonance-release.yml`):
+
+1. GitHub → **Actions** → „Resonance Windows release“ → **Run workflow** → gausi installerį kaip artifact, arba
+2. Išleisk versiją (atsiras kaip Release, iš kurio programa pati atsinaujina):
+   ```
+   # resonance/package.json -> "version": "0.1.1"
+   git tag v0.1.1
+   git push origin v0.1.1
+   ```
+
+## Atnaujinimai
+
+Įdiegta programa paleidžiant ir kas valandą tikrina GitHub Releases. Nauja versija parsisiunčia fone, viršuje atsiranda mygtukas **„Restart to update“**. Tau tereikia išleisti naują versiją (žr. aukščiau). Repo turi būti **public**, kad programa matytų release'us.
+
+## Paleidimas kūrimui
+
+```
+cd resonance
+npm install        # parsisiunčia NDI SDK ir sukompiliuoja NDI modulį
+npm start          # paleidžia Electron programą
+npm run web        # naršyklės versija be NDI: http://localhost:5173
+```
+
+## Spartieji klavišai
+
+`T` tap tempo · `1–8` scena · `Shift+1–8` išsaugoti sceną · `Ctrl+S` / `Ctrl+O` · `Esc` atšaukti.
+Slankiklis: tempk (Shift = tiksliai), dvigubas paspaudimas = reset, dešinys paspaudimas = MIDI learn.
+
+## Struktūra
+
+```
+electron/main.js       langai, app:// protokolas, NDI siuntimas/priėmimas, auto-update
+electron/preload.js    saugus tiltas tarp UI ir native dalies
+src/engine/            WebGL2 varikliukas: audio, sluoksniai, efektai, generatoriai, mappingas, MIDI, projektas
+src/ui/                sąsaja: app.js, slankikliai, mapping redaktorius
+```
+
+## Planas (kitas etapas)
+
+- **Node editorius** (kaip TouchDesigner / cables.gl / Notch): mazgų grafas, kurio rezultatas yra sluoksnio šaltinis
+- 3D scenos (modeliai, kameros, šviesos, dalelės)
+- Spout įvestis/išvestis, video BPM sync, OSC
+- Maskės mappinge, keli output'ai
