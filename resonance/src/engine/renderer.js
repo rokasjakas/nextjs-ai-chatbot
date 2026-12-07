@@ -5,6 +5,7 @@ import { FX_PRELUDE } from './effects.js';
 import { SPECTRUM_BINS } from './audio.js';
 import { parseShaderParams } from './layers.js';
 import { buildSliceMesh } from './mapping.js';
+import { Swarm } from './particles.js';
 
 const COPY_FS = `#version 300 es
 precision highp float; in vec2 vUv; out vec4 fragColor; uniform sampler2D uTex; uniform float uFlip;
@@ -138,10 +139,10 @@ export class Renderer {
   // ------------------------------------------------------ program cache
   getProgram(key, fsBuilder) {
     let p = this.programs.get(key);
-    if (p) return p;
-    p = new Program(this.gl, FULLSCREEN_VS, fsBuilder(), key);
+    if (p) return p.ready() ? p : null; // still compiling in the background -> skip this frame
+    p = new Program(this.gl, FULLSCREEN_VS, fsBuilder(), key, true);
     this.programs.set(key, p);
-    return p;
+    return p.ready() ? p : null;
   }
   genProgram(genId) { return this.getProgram('gen:' + genId, () => PRELUDE + GENERATOR_MAP[genId].frag); }
   fxProgram(def) { return this.getProgram('fx:' + def.id, () => FX_PRELUDE + def.frag); }
@@ -175,6 +176,7 @@ export class Renderer {
       for (const f of st.hist.values()) f.dispose();
       if (st.nodes) for (const ns of st.nodes.values()) { ns.fbo.dispose(); ns.hist?.dispose(); }
       if (st.tex) this.gl.deleteTexture(st.tex);
+      if (st.swarm) st.swarm.dispose();
       this.layerState.delete(uid);
     }
     this.teardownMedia(uid);
@@ -266,6 +268,7 @@ export class Renderer {
   // ----------------------------------------------------- frame render
   setAudioUniforms(p, a) {
     p.f1('uBass', a.bass).f1('uMid', a.mid).f1('uHigh', a.high).f1('uLevel', a.level).f1('uBeat', a.beat).f1('uPhase', a.phase);
+    p.f1('uKick', a.kickT ?? 9).f1('uKickN', (a.kickN || 0) % 4096).f1('uBeats', (a.clock || 0) % 4096).f1('uEnergy', a.energy || 0).f1('uTone', a.tone || 0).f1('uDrop', a.drop || 0);
   }
 
   render(state, a, m, dt, now) {
@@ -293,13 +296,14 @@ export class Renderer {
       const c = layer.clip;
       const isMedia = c.type !== 'generator' && c.type !== 'shader' && c.type !== 'patch';
       // value nodes (LFOs, audio followers...) keep running even while the layer is hidden
-      if (c.type === 'patch' && layer.patch) layer.patch.evaluateValues({ dt, bpm: a.bpm, audio: a, clockBeat: m.clockBeat, kick: m.kick }, m);
+      if (c.type === 'patch' && layer.patch) layer.patch.evaluateValues({ dt, bpm: a.bpm, audio: a, clockBeat: m.clockBeat, kick: m.kick, dropHit: m.dropHit }, m);
       if (isMedia) {
         const md = this.ensureMedia(layer);
         if (md.el && md.el.playbackRate !== undefined && c.type === 'video') {
           const r = layer.sourceParams.rate ? layer.sourceParams.rate.evaluate(m) : 1;
           if (Math.abs(md.el.playbackRate - r) > 0.01 && r > 0.06) md.el.playbackRate = r;
           if (r <= 0.06 && !md.el.paused) md.el.pause(); else if (r > 0.06 && md.el.paused) md.el.play().catch(() => {});
+          this.videoCut(layer, md.el, m);
         }
       } else if (this.media.has(layer.uid)) this.teardownMedia(layer.uid);
       if (!active) continue;
@@ -313,10 +317,13 @@ export class Renderer {
       try {
         if (c.type === 'patch') {
           if (layer.patch) this.renderPatch(layer, st, a, m);
+        } else if (c.type === 'generator' && GENERATOR_MAP[c.genId]?.particles) {
+          this.renderSwarm(layer, src, a, m, dt, now);
         } else if (c.type === 'generator' || c.type === 'shader') {
           let p, defs;
           if (c.type === 'generator') { const g = GENERATOR_MAP[c.genId]; if (!g) continue; p = this.genProgram(c.genId); defs = g.params; }
           else { p = this.shaderProgram(c.code || ''); defs = parseShaderParams(c.code || ''); }
+          if (!p) continue; // compiling
           uP.fill(0);
           defs.forEach((d, i) => { const prm = layer.sourceParams[d.key]; if (prm) uP[i] = prm.evaluate(m); });
           p.use().f2('uRes', this.sw, this.sh).f1('uTime', layer.time).fv('uP', uP).tex('uSpec', 0, this.specTex).tex('uWave', 1, this.waveTex);
@@ -341,6 +348,7 @@ export class Renderer {
         if (!fx.enabled) continue;
         const def = fx.def;
         const p = this.fxProgram(def);
+        if (!p) continue; // compiling: bypass for now
         uP.fill(0);
         def.params.forEach((d, i) => { uP[i] = fx.params[d.key].evaluate(m); });
         dst.bind();
@@ -414,6 +422,38 @@ export class Renderer {
     this.ndiStep(now);
   }
 
+  // ------------------------------------------------------ video cutter
+  videoCut(layer, el, m) {
+    const sp = layer.sourceParams;
+    const mode = sp.cut ? Math.round(sp.cut.value) : 0;
+    if (!mode || !el.duration || !isFinite(el.duration)) return;
+    const vs = (layer._cut ||= { n: 0, anchor: 0 });
+    let hit = false;
+    if (mode === 4) hit = m.kick;
+    else if (mode === 5) hit = m.dropHit;
+    else if (m.clockBeat) { vs.n++; hit = vs.n % [1, 1, 2, 4][mode] === 0; }
+    if (!hit || Math.random() > (sp.cutChance ? sp.cutChance.value : 1)) return;
+    const how = sp.cutMode ? Math.round(sp.cutMode.value) : 0;
+    const d = el.duration;
+    if (how === 0) el.currentTime = Math.random() * d * 0.95;
+    else if (how === 1) el.currentTime = (Math.floor((el.currentTime / d) * 8 + 1) % 8) * d / 8;
+    else { if (Math.random() < 0.3 || !vs.anchor) vs.anchor = el.currentTime; el.currentTime = vs.anchor; }
+  }
+
+  // ------------------------------------------------------ particle swarm
+  renderSwarm(layer, target, a, m, dt, now) {
+    const st = this.layerStateFor(layer);
+    if (!st.swarm) {
+      try { st.swarm = new Swarm(this.gl); } catch (e) { layer.error = e.message; return; }
+    }
+    const sp = layer.sourceParams;
+    const v = (k, d) => (sp[k] ? sp[k].evaluate(m) : d);
+    st.swarm.step({
+      shape: v('shape', 0), turb: v('turb', 1), speed: v('speed', 1) * (sp._speed ? sp._speed.evaluate(m) : 1), size: v('size', 1),
+      streak: v('streak', 0.12), hueA: v('hueA', 0.07), hueB: v('hueB', 0.75), orbit: v('orbit', 0.15), bright: 1,
+    }, a, dt, layer.time, this.quad, target, hsvToRgb);
+  }
+
   // ------------------------------------------------------ node patches
   renderPatch(layer, st, a, m) {
     const gl = this.gl;
@@ -434,6 +474,7 @@ export class Renderer {
       if (!ns) { ns = { fbo: new FBO(gl, this.sw, this.sh), hist: null }; st.nodes.set(n.id, ns); }
       let p;
       try { p = this.getProgram('node:' + def.type, () => def.fs); } catch (e) { (layer.nodeErrors ||= {})[n.id] = e.message; continue; }
+      if (!p) continue;
       uP.fill(0);
       def.params.forEach((d, i) => { if (i < 8) uP[i] = P.paramValue(n, d.key, m); });
       uC.fill(0);
@@ -458,14 +499,15 @@ export class Renderer {
       this.quad.draw();
       if (def.feedback) this.drawCopyAlpha(ns.fbo.tex, ns.hist);
     }
-    if (out.inputCount <= 1) {
+    const outP = out.inputCount > 1 ? this.getProgram('node:output', () => out.def.fs) : null;
+    if (out.inputCount <= 1 || !outP) {
       const l = P.linkTo(out.id, 'in0');
       const src = l && st.nodes.get(l.from);
       if (src) this.drawCopyAlpha(src.fbo.tex, st.a);
       else st.a.clear(0, 0, 0, 0);
     } else {
       // several inputs into Output: layer them (first = bottom)
-      const p = this.getProgram('node:output', () => out.def.fs);
+      const p = outP;
       st.a.bind();
       gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
       p.use().i1('uCount', out.inputCount);
@@ -601,6 +643,11 @@ precision highp float; in vec2 vUv; out vec4 fragColor; uniform sampler2D uTex; 
     n.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     gl.flush();
   }
+}
+
+function hsvToRgb(h, s, v) {
+  const f = (n) => { const k = (n + h * 6) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
+  return [f(5), f(3), f(1)];
 }
 
 function hexToRgb(hex) {

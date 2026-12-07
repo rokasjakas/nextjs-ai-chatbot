@@ -37,6 +37,17 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Soft edge / edge blending su gamma (keli projektoriai), ryškumas
 - Test pattern projektoriams derinti
 
+**Nauja 0.4.0 versijoje**
+- **Generatoriai:** Lightning (žaibai su šakomis, kurie auga ir išsisklaido pagal ritmą), Iridescent blobs, Neon fur, Chrome crown (3D, „sprogsta“ per drop'ą), Chrome liquid, Liquid rings, HUD, **Particle swarm** (131 tūkst. GPU dalelių: tornado, debesis, žiedas, banga)
+- **Efektai:** Light rays, Chromatic fringe, Datamosh, Smear, Tritone, Relief, Soft frame, LED grid, Lasers, Sparks, Zoom streak
+- **Presetai** (Nodes skiltyje): Storm, Iridescent LED, Ice Totem, Chrome Crown, Neon Creature, Aura, Blood Chrome, Liquid HUD
+- **Garso analizė:** *Energy* (lėta energija), *Tone* (aukštų dažnių dalis, spalva šviesėja ir keičiasi pagal garsą), *Drop* (atpažįsta dropą). Visi trys naudojami kaip moduliacijos šaltiniai ir mazgų trigeriai
+- **Step sequence** mazgas: per kiekvieną beat'ą perjungia iki 5 reikšmių (pvz. spalvas)
+- **Video Cutter:** video klipai kerpami per beat'ą, taktą, kick'ą ar drop'ą (random / kita dalis / stutter)
+- **Auto-advance:** sluoksnis pats paleidžia kitą arba atsitiktinį klipą kas N beat'ų arba per drop'ą
+- **Greitesnis paleidimas:** be balto ekrano ir užstrigimo; šešėliukai kompiliuojami lygiagrečiai
+- **Nauja ikona** iš logotipo O raidės, tamsus ir firminis installeris
+
 **Išvestis**
 - **NDI out** (pavadinimas, rezoliucija, FPS nustatymuose), matosi Resolume, OBS, vMix, TouchDesigner…
 - Output langas per visą ekraną pasirinktame monitoriuje / projektoriuje
@@ -51,7 +62,7 @@ Installerį GitHub'e sukuria automatinis build'as (`.github/workflows/resonance-
 
 ## Atnaujinimai
 
-Įdiegta programa paleidžiant ir kas valandą tikrina GitHub Releases. Nauja versija parsisiunčia fone, viršuje atsiranda mygtukas **„Restart to update“**. Tau tereikia išleisti naują versiją (žr. aukščiau). Repo turi būti **public**, kad programa matytų release'us.
+Įdiegta programa paleidžiant ir kas valandą tikrina GitHub Releases. Nauja versija parsisiunčia fone, viršuje atsiranda mygtukas **„Restart to update“**. Paspaudus jį, rodomas tamsus ekranas su logotipu, atnaujinimas įdiegiamas tyliai (be installerio langų), sena versija pakeičiama nauja toje pačioje vietoje, o programa pasileidžia iš naujo. Seni parsiųsti installeriai ištrinami automatiškai. Tau tereikia išleisti naują versiją (žr. aukščiau). Repo turi būti **public**, kad programa matytų release'us.
 
 ## Paleidimas kūrimui
 

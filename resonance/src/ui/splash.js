@@ -1,6 +1,10 @@
 // Startup splash: audio waves sweep in, converge into the RESONANCE letters,
 // then the logo sharpens out of a blur. Click or press any key to skip.
+// Returns a promise that resolves once the logo is solid (or the splash is skipped): the heavy app
+// start-up runs then, while the screen only shows a still logo, so the animation itself never stutters.
 export function playSplash(logoUrl = 'assets/resonance-logo.svg') {
+  let ready;
+  const readyP = new Promise((r) => { ready = r; });
   const el = document.createElement('div');
   el.id = 'splash';
   const cv = document.createElement('canvas');
@@ -14,6 +18,7 @@ export function playSplash(logoUrl = 'assets/resonance-logo.svg') {
   const finish = () => {
     if (done) return;
     done = true;
+    ready();
     el.classList.add('out');
     setTimeout(() => el.remove(), 650);
   };
@@ -112,9 +117,21 @@ export function playSplash(logoUrl = 'assets/resonance-logo.svg') {
       g.globalAlpha = 1;
       tag.style.opacity = smooth(2.7, 3.3, t).toFixed(3);
 
+      if (t > 3.0) ready();
       if (t > 4.2) finish();
       if (!done || el.isConnected) requestAnimationFrame(frame);
     };
     requestAnimationFrame(frame);
   }
+  return readyP;
+}
+
+// Full-screen dark overlay shown while an update installs (the installer itself runs silently).
+export function showUpdateOverlay(version, logoUrl = 'assets/resonance-logo.svg') {
+  const el = document.createElement('div');
+  el.id = 'update-overlay';
+  el.innerHTML = `<img src="assets/icon.png" class="uo-icon" alt=""><img src="${logoUrl}" class="uo-logo" alt="RESONANCE">
+    <div class="uo-text">Installing update${version ? ' v' + version : ''}…</div><div class="uo-bar"><i></i></div>
+    <div class="uo-sub">Resonance will restart by itself</div>`;
+  document.body.append(el);
 }

@@ -6,6 +6,9 @@ export const MOD_SOURCES = [
   ['high', 'High'],
   ['level', 'Level'],
   ['beat', 'Beat'],
+  ['energy', 'Energy (slow)'],
+  ['tone', 'Tone (bright sound)'],
+  ['drop', 'Drop'],
   ['sine', 'LFO Sine'],
   ['saw', 'LFO Saw'],
   ['tri', 'LFO Tri'],
@@ -77,6 +80,9 @@ export function modSignal(src, m, rate = 1) {
     case 'high': return m.high;
     case 'level': return m.level;
     case 'beat': return m.beat;
+    case 'energy': return m.energy || 0;
+    case 'tone': return m.tone || 0;
+    case 'drop': return m.drop || 0;
     case 'sine': return 0.5 + 0.5 * Math.sin((m.beats / rate) * Math.PI * 2);
     case 'saw': return frac(m.beats / rate);
     case 'tri': { const p = frac(m.beats / rate); return p < 0.5 ? p * 2 : 2 - p * 2; }

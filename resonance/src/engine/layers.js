@@ -50,12 +50,19 @@ const MEDIA_COMMON = [
   { key: 'fit', label: 'Fit', min: 0, max: 2, value: 0, int: true, options: [[0, 'Cover'], [1, 'Contain'], [2, 'Stretch']] },
   { key: 'rate', label: 'Playback rate', min: 0, max: 4, value: 1 },
 ];
+// Video cutter: jump around inside the video on the beat (Videocutter-style)
+const VIDEO_CUT = [
+  { key: 'cut', label: 'Beat cut', min: 0, max: 5, value: 0, int: true, options: [[0, 'Off'], [1, 'Every beat'], [2, 'Every 2 beats'], [3, 'Every bar'], [4, 'Detected kick'], [5, 'Drop']] },
+  { key: 'cutMode', label: 'Cut jumps to', min: 0, max: 2, value: 0, int: true, options: [[0, 'Random point'], [1, 'Next section'], [2, 'Stutter (repeat)']] },
+  { key: 'cutChance', label: 'Cut chance', min: 0, max: 1, value: 1 },
+];
+export const AUTO_ADVANCE = [[0, 'Off'], [1, 'Every bar'], [2, 'Every 2 bars'], [3, 'Every 4 bars'], [4, 'Every 8 bars'], [5, 'On drop'], [6, 'Random, every 4 bars']];
 
 export function sourceParamDefs(desc) {
   if (desc.type === 'generator') return [...SOURCE_COMMON, ...(GENERATOR_MAP[desc.genId]?.params || [])];
   if (desc.type === 'shader') return [...SOURCE_COMMON, ...parseShaderParams(desc.code || '')];
   if (desc.type === 'patch') return SOURCE_COMMON;
-  if (desc.type === 'video') return MEDIA_COMMON;
+  if (desc.type === 'video') return [...MEDIA_COMMON, ...VIDEO_CUT];
   return MEDIA_COMMON.slice(0, 1);
 }
 
@@ -103,6 +110,7 @@ export class Layer {
     this.visible = saved.visible ?? true;
     this.solo = false;
     this.blend = saved.blend ?? 0;
+    this.autoAdvance = saved.autoAdvance ?? 0; // launch the next clip automatically on the beat grid
     this.params = makeParams(LAYER_PARAMS, saved.params || {});
     this.effects = (saved.effects || []).filter((e) => EFFECT_MAP[e.fxId]).map((e) => new Effect(e.fxId, e));
     this.clips = (saved.clips && saved.clips.length ? saved.clips : [{ type: 'generator', genId: 'plasma', params: {} }]).map((c) => ({ ...c }));
@@ -175,6 +183,7 @@ export class Layer {
       name: this.name,
       visible: this.visible,
       blend: this.blend,
+      autoAdvance: this.autoAdvance,
       params: paramsToJSON(this.params),
       effects: this.effects.map((e) => e.toJSON()),
       clips: this.clips.map((c) => ({ ...c, url: c.path || (c.url && c.url.startsWith('blob:')) ? undefined : c.url })),

@@ -1,7 +1,7 @@
 {
   "name": "resonance",
   "productName": "Resonance",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Resonance - audio-reactive generative visuals, layers, projection mapping and NDI output",
   "main": "electron/main.js",
   "author": "rokasjakas",
@@ -47,13 +47,23 @@
           ]
         }
       ],
-      "artifactName": "Resonance-Setup-${version}.${ext}"
+      "artifactName": "Resonance-Setup-${version}.${ext}",
+      "icon": "build/icon.ico"
     },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
-      "shortcutName": "Resonance"
+      "createStartMenuShortcut": true,
+      "shortcutName": "Resonance",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerSidebar": "build/installerSidebar.bmp",
+      "uninstallerSidebar": "build/uninstallerSidebar.bmp",
+      "installerHeader": "build/installerHeader.bmp",
+      "include": "build/installer.nsh"
     },
     "publish": [
       {

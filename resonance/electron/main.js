@@ -202,8 +202,27 @@ function setupUpdater() {
 }
 ipcMain.handle('update:check', () => (updater ? updater.checkForUpdates().then(() => true).catch(() => false) : false));
 ipcMain.handle('update:install', () => {
-  if (updater) updater.quitAndInstall(false, true);
+  // silent install: the renderer shows its own dark branded overlay, NSIS runs without its wizard,
+  // replaces the old version in place and relaunches the new one.
+  if (updater) setTimeout(() => updater.quitAndInstall(true, true), 900);
 });
+
+// Remove installers left behind by previous updates (%LOCALAPPDATA%/resonance-updater) so old versions don't pile up.
+function cleanupOldUpdates() {
+  try {
+    const dir = path.join(process.env.LOCALAPPDATA || app.getPath('appData'), 'resonance-updater');
+    if (!fs.existsSync(dir)) return;
+    // runs before the updater starts: anything left here is from an update that's already installed
+    const walk = (d) => {
+      for (const f of fs.readdirSync(d)) {
+        const fp = path.join(d, f);
+        if (fs.statSync(fp).isDirectory()) walk(fp);
+        else if (/\.(exe|blockmap)$/i.test(f)) fs.rmSync(fp, { force: true });
+      }
+    };
+    walk(dir);
+  } catch (_) {}
+}
 ipcMain.handle('app:version', () => app.getVersion());
 
 // ---------------------------------------------------------- windows -----
@@ -214,6 +233,8 @@ function createMain() {
     minWidth: 1200,
     minHeight: 720,
     backgroundColor: '#0b0c10',
+    show: false, // shown on first paint: no white flash, no frozen blank window
+    icon: path.join(__dirname, '..', 'src', 'assets', 'icon.png'),
     title: 'Resonance',
     autoHideMenuBar: true,
     webPreferences: {
@@ -246,6 +267,7 @@ function createMain() {
     win.on('closed', () => { outputWin = null; });
   });
 
+  mainWin.once('ready-to-show', () => mainWin.show());
   mainWin.loadURL('app://resonance/index.html');
   mainWin.on('closed', () => {
     mainWin = null;
@@ -278,7 +300,8 @@ app.whenReady().then(() => {
   });
 
   createMain();
-  setupUpdater();
+  // updater checks start a bit later so they don't compete with the first frames
+  setTimeout(() => { cleanupOldUpdates(); setupUpdater(); }, 6000);
 });
 
 app.on('window-all-closed', async () => {

@@ -16,24 +16,51 @@ export function compile(gl, type, src, label = '') {
   return s;
 }
 
+// Programs can compile in the background (KHR_parallel_shader_compile): nothing blocks until ready() is asked
+// and says the driver is done. Without the extension (or with async = false) they are checked immediately.
+const parallelExt = new WeakMap();
 export class Program {
-  constructor(gl, vs, fs, label = '') {
+  constructor(gl, vs, fs, label = '', async = false) {
     this.gl = gl;
+    if (!parallelExt.has(gl)) parallelExt.set(gl, gl.getExtension('KHR_parallel_shader_compile'));
+    this.ext = parallelExt.get(gl);
     const p = gl.createProgram();
-    const v = compile(gl, gl.VERTEX_SHADER, vs, label + ':vs');
-    const f = compile(gl, gl.FRAGMENT_SHADER, fs, label + ':fs');
+    const v = gl.createShader(gl.VERTEX_SHADER); gl.shaderSource(v, vs); gl.compileShader(v);
+    const f = gl.createShader(gl.FRAGMENT_SHADER); gl.shaderSource(f, fs); gl.compileShader(f);
     gl.attachShader(p, v);
     gl.attachShader(p, f);
     gl.bindAttribLocation(p, 0, 'aPos');
     gl.bindAttribLocation(p, 1, 'aUv');
     gl.bindAttribLocation(p, 2, 'aSt');
     gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(`Link error (${label}): ${gl.getProgramInfoLog(p)}`);
-    gl.deleteShader(v);
-    gl.deleteShader(f);
-    this.p = p;
+    this.p = p; this._v = v; this._f = f;
     this.loc = new Map();
     this.label = label;
+    this.ok = false;
+    this.error = null;
+    if (!async || !this.ext) this._finish();
+  }
+  // true when usable; false while the driver is still compiling; throws if the shader has an error
+  ready() {
+    if (this.ok) return true;
+    if (this.error) throw this.error;
+    if (this.ext && !this.gl.getProgramParameter(this.p, this.ext.COMPLETION_STATUS_KHR)) return false;
+    this._finish();
+    return true;
+  }
+  _finish() {
+    const gl = this.gl;
+    if (!gl.getProgramParameter(this.p, gl.LINK_STATUS)) {
+      let msg = '';
+      if (!gl.getShaderParameter(this._v, gl.COMPILE_STATUS)) msg = `Shader compile error (${this.label}:vs):\n${gl.getShaderInfoLog(this._v)}`;
+      else if (!gl.getShaderParameter(this._f, gl.COMPILE_STATUS)) msg = `Shader compile error (${this.label}:fs):\n${gl.getShaderInfoLog(this._f)}`;
+      else msg = `Link error (${this.label}): ${gl.getProgramInfoLog(this.p)}`;
+      gl.deleteShader(this._v); gl.deleteShader(this._f);
+      this.error = new Error(msg);
+      throw this.error;
+    }
+    gl.deleteShader(this._v); gl.deleteShader(this._f);
+    this.ok = true;
   }
   use() { this.gl.useProgram(this.p); return this; }
   u(name) {

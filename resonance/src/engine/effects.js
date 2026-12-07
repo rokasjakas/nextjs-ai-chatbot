@@ -1,3 +1,4 @@
+import { EXTRA_EFFECTS } from './fx-extra.js';
 // Layer effects. Each effect samples uTex (layer so far). Feedback effects also get uPrev (own history).
 export const FX_PRELUDE = `#version 300 es
 precision highp float;
@@ -6,6 +7,7 @@ out vec4 fragColor;
 uniform sampler2D uTex, uPrev;
 uniform vec2 uRes;
 uniform float uTime, uBass, uMid, uHigh, uLevel, uBeat;
+uniform float uKick, uKickN, uBeats, uEnergy, uTone, uDrop;
 uniform float uP[8];
 #define PI 3.14159265
 #define TAU 6.2831853
@@ -16,6 +18,10 @@ vec3 rgb2hsv(vec3 c){ vec4 K=vec4(0.,-1./3.,2./3.,-1.); vec4 p=mix(vec4(c.bg,K.w
 vec3 hsv2rgb(vec3 c){ vec3 p=abs(fract(c.xxx+vec3(1.,2./3.,1./3.))*6.-3.); return c.z*mix(vec3(1.),clamp(p-1.,0.,1.),c.y); }
 vec4 tx(vec2 uv){ return texture(uTex, uv); }
 float luma(vec3 c){ return dot(c, vec3(0.299,0.587,0.114)); }
+float hash(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }
+float hash1(float n){ return fract(sin(n)*43758.5453); }
+float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x), mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x), f.y); }
 `;
 
 const P = (key, label, min, max, value, extra = {}) => ({ key, label, min, max, value, ...extra });
@@ -147,4 +153,5 @@ export const EFFECTS = [
   },
 ];
 
+EFFECTS.push(...EXTRA_EFFECTS);
 export const EFFECT_MAP = Object.fromEntries(EFFECTS.map((e) => [e.id, e]));

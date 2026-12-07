@@ -1,7 +1,7 @@
 import { AudioEngine } from '../engine/audio.js';
 import { Renderer } from '../engine/renderer.js';
 import { Project, SCENE_SLOTS } from '../engine/project.js';
-import { Layer, Effect, BLEND_MODES, SOURCE_TYPES, DEFAULT_SHADER, clipLabel } from '../engine/layers.js';
+import { Layer, Effect, BLEND_MODES, SOURCE_TYPES, DEFAULT_SHADER, clipLabel, AUTO_ADVANCE } from '../engine/layers.js';
 import { GENERATORS } from '../engine/generators.js';
 import { EFFECTS } from '../engine/effects.js';
 import { makeParams } from '../engine/params.js';
@@ -10,7 +10,7 @@ import { Midi } from '../engine/midi.js';
 import { h, select, field, paramControl, updateLive, openPopover, closePopover } from './widgets.js';
 import { MappingEditor } from './mapping-editor.js';
 import { NodeEditor } from './node-editor.js';
-import { playSplash } from './splash.js';
+import { playSplash, showUpdateOverlay } from './splash.js';
 import { PATCH_PRESETS } from '../engine/nodes.js';
 
 const $ = (id) => document.getElementById(id);
@@ -98,9 +98,13 @@ class App {
     this.lastPhase = a.phase;
     const kick = a.beatCount !== this.lastBeatCount;
     this.lastBeatCount = a.beatCount;
-    const m = { bass: a.bass, mid: a.mid, high: a.high, level: a.level, beat: a.beat, beats: this.beatInt + a.phase, random: this.random, clockBeat, kick };
+    const dropHit = a.drop > (this.lastDrop || 0) + 0.5;
+    this.lastDrop = a.drop;
+    const m = { bass: a.bass, mid: a.mid, high: a.high, level: a.level, beat: a.beat, beats: this.beatInt + a.phase, random: this.random, clockBeat, kick,
+      energy: a.energy, tone: a.tone, drop: a.drop, dropHit };
     this.syncAudioParams();
     this.project.stepTransition(dt);
+    if (clockBeat || dropHit) this.autoAdvance(clockBeat, dropHit);
 
     if (this.tab === 'map') {
       const c = $('comp-preview');
@@ -133,6 +137,23 @@ class App {
     this.drawAudio();
     if (this.tab === 'map') this.mapEditor.draw();
     if (this.tab === 'nodes') this.nodeEditor.update();
+  }
+
+  // clips launch themselves on the beat grid (per layer setting)
+  autoAdvance(clockBeat, dropHit) {
+    let changed = false;
+    for (const L of this.project.layers) {
+      const mode = L.autoAdvance || 0;
+      if (!mode || L.clips.length < 2) continue;
+      let go = false;
+      if (mode === 5) go = dropHit;
+      else if (clockBeat) { const every = [0, 4, 8, 16, 32, 0, 16][mode]; go = every > 0 && this.beatInt % every === 0; }
+      if (!go) continue;
+      const next = mode === 6 ? (L.activeClip + 1 + Math.floor(Math.random() * (L.clips.length - 1))) % L.clips.length : (L.activeClip + 1) % L.clips.length;
+      L.launchClip(next);
+      changed = true;
+    }
+    if (changed) { this.renderLayers(); if (this.tab !== 'nodes') this.renderInspector(); }
   }
 
   // Auto quality: lower the internal render scale while frames are slow, raise it again when there is headroom
@@ -287,7 +308,7 @@ class App {
       native.update.onStatus((s) => {
         const b = $('btn-update');
         if (s.status === 'available' || s.status === 'downloading') { b.classList.remove('hidden'); b.textContent = `Downloading update ${s.percent ?? 0}%`; b.onclick = null; }
-        else if (s.status === 'ready') { b.classList.remove('hidden'); b.textContent = `Restart to update (v${s.version})`; b.onclick = () => { this.autosave(); native.update.install(); }; }
+        else if (s.status === 'ready') { b.classList.remove('hidden'); b.textContent = `Restart to update (v${s.version})`; b.onclick = () => { this.autosave(); showUpdateOverlay(s.version); native.update.install(); }; }
         else if (s.status === 'error') { b.classList.add('hidden'); console.warn('update error', s.message); }
       });
       setInterval(() => this.pollNdi(), 2000);
@@ -655,6 +676,7 @@ class App {
 
     // transform
     box.append(sec('LAYER', field('Blend', select(BLEND_MODES.map((b, i) => [String(i), b]), String(l.blend), (v) => { l.blend = +v; this.renderLayers(); })),
+      field('Auto-advance clips', select(AUTO_ADVANCE.map(([v, t]) => [String(v), t]), String(l.autoAdvance || 0), (v) => { l.autoAdvance = +v; })),
       ...['opacity', 'x', 'y', 'scale', 'rotation'].map((k) => paramControl(l.params[k], this))));
 
     // effects
@@ -812,9 +834,10 @@ function clipStyle(c) {
   return `background:${colors[c.type] || '#222'}`;
 }
 
-playSplash();
-try {
-  window.app = new App();
-} catch (e) {
-  document.body.innerHTML = `<pre style="padding:20px;color:#f88">Resonance failed to start:\n${e.stack || e}</pre>`;
-}
+playSplash().then(() => {
+  try {
+    window.app = new App();
+  } catch (e) {
+    document.body.innerHTML = `<pre style="padding:20px;color:#f88">Resonance failed to start:\n${e.stack || e}</pre>`;
+  }
+});

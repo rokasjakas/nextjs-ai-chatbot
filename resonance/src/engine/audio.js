@@ -38,6 +38,12 @@ export class AudioEngine {
     this.bpmSource = 'auto'; // 'auto' | 'tap'
     this._taps = [];
     this.phase = 0; // beat phase 0..1 (free running at bpm, re-synced on beats)
+    this.clock = 0;   // running beat count (bpm clock)
+    this.kickT = 99;  // seconds since the last detected beat
+    this.energy = 0;  // slow loudness envelope (~1.5 s)
+    this.tone = 0;    // brightness of the sound: share of highs (0 = bassy/dark, 1 = bright)
+    this.drop = 0;    // 1 right after a sudden energy jump (a "drop"), decays over ~4 s
+    this._eShort = 0; this._eLong = 0; this._lastDropT = -99;
     this._lastT = performance.now() / 1000;
     // analysis runs on its own fixed clock so beat detection does not depend on render fps
     this._timer = setInterval(() => this.update(), 10);
@@ -152,6 +158,7 @@ export class AudioEngine {
     this.beat = 1;
     this.beatCount++;
     this._lastBeatT = t;
+    this.kickT = 0;
     if (!manual) {
       this._beatTimes.push(t);
       if (this._beatTimes.length > 24) this._beatTimes.shift();
@@ -188,10 +195,13 @@ export class AudioEngine {
     this.phase += dt * (this.bpm / 60);
     if (this.phase >= 1) this.phase -= Math.floor(this.phase);
     this.beat = Math.max(0, this.beat - dt * 4);
+    this.clock += dt * (this.bpm / 60);
+    this.kickT += dt;
+    this.drop = Math.max(0, this.drop - dt / 4);
 
     if (!this.analyser || !this.source) {
       const k = Math.pow(0.02, dt);
-      this.bass *= k; this.mid *= k; this.high *= k; this.level *= k;
+      this.bass *= k; this.mid *= k; this.high *= k; this.level *= k; this.energy *= k;
       this.spectrum.fill(0);
       return;
     }
@@ -232,6 +242,15 @@ export class AudioEngine {
     this.mid = attack(this.mid, mid);
     this.high = attack(this.high, high);
     this.level = attack(this.level, level);
+    // slow envelopes: energy (growth of big shapes), tone (color by brightness of the sound)
+    this.energy += (this.level - this.energy) * (1 - Math.exp(-dt / 1.5));
+    const share = rh / (rb + rm + rh + 1e-4);
+    this.tone += (Math.min(1, Math.max(0, (share - 0.12) * 4)) - this.tone) * (1 - Math.exp(-dt / 0.6));
+    // drop detector on the raw (pre-AGC) loudness: short window jumps well above the long average
+    const raw = rl * this.gain;
+    this._eShort += (raw - this._eShort) * (1 - Math.exp(-dt / 0.25));
+    this._eLong += (raw - this._eLong) * (1 - Math.exp(-dt / 8));
+    if (this._eShort > this._eLong * 1.7 && this._eShort > 0.08 && t - this._lastDropT > 8) { this.drop = 1; this._lastDropT = t; }
 
     // beat detection: linear bass power (unsmoothed) vs. its recent average
     this.beatAnalyser.getFloatFrequencyData(this.beatFreq);
@@ -262,6 +281,9 @@ export class AudioEngine {
   }
 
   get values() {
-    return { bass: this.bass, mid: this.mid, high: this.high, level: this.level, beat: this.beat, phase: this.phase, bpm: this.bpm };
+    return {
+      bass: this.bass, mid: this.mid, high: this.high, level: this.level, beat: this.beat, phase: this.phase, bpm: this.bpm,
+      clock: this.clock, kickT: this.kickT, kickN: this.beatCount, energy: this.energy, tone: this.tone, drop: this.drop,
+    };
   }
 }

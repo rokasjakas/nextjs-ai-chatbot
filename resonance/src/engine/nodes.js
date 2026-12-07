@@ -201,6 +201,7 @@ const IMAGE_NODES = [
 
 // wrap the existing generators and effects as nodes
 for (const g of GENERATORS) {
+  if (g.particles) continue; // GPU particle swarm runs only as a layer source
   IMAGE_NODES.push({ type: 'gen:' + g.id, cat: 'Generators', label: g.name, inputs: [], params: g.params, fs: PRELUDE + g.frag });
 }
 for (const e of EFFECTS) {
@@ -213,9 +214,10 @@ IMAGE_NODES.push({
 });
 
 // ------------------------------------------------------------ value nodes
-const TRIG = ['Tempo beat', 'Every 2 beats', 'Every bar (4)', 'Detected kick'];
+const TRIG = ['Tempo beat', 'Every 2 beats', 'Every bar (4)', 'Detected kick', 'Drop'];
 function triggered(st, mode, ctx) {
   if (mode === 3) return ctx.kick;
+  if (mode === 4) return !!ctx.dropHit;
   if (!ctx.clockBeat) return false;
   st.n = (st.n || 0) + 1;
   const every = [1, 2, 4][mode] || 1;
@@ -272,11 +274,25 @@ const VALUE_NODES = [
     },
   },
   {
+    type: 'step', label: 'Step sequence (color jumps)', help: 'Jumps through a list of values on each trigger – e.g. wire into a Hue to switch colors on the beat (2 steps = A/B toggle).',
+    params: [OPT('trigger', 'Trigger', TRIG), P('count', 'Steps', 2, 6, 4, { int: true }), P('glide', 'Glide (s)', 0, 1, 0),
+      P('s1', 'Step 1', 0, 1, 0.6), P('s2', 'Step 2', 0, 1, 0.5), P('s3', 'Step 3', 0, 1, 0.15), P('s4', 'Step 4', 0, 1, 0.0), P('s5', 'Step 5', 0, 1, 0.08)],
+    eval(st, v, ctx) {
+      const n = Math.round(v('count'));
+      if (triggered(st, Math.round(v('trigger')), ctx)) st.i = ((st.i || 0) + 1) % n;
+      const i = (st.i || 0) % n;
+      const target = i < 5 ? v('s' + (i + 1)) : (v('s1') + 0.33) % 1;
+      const g = v('glide');
+      st.v = st.v === undefined || g <= 0.001 ? target : st.v + (target - st.v) * (1 - Math.exp(-ctx.dt / (g / 4)));
+      return st.v;
+    },
+  },
+  {
     type: 'audio', label: 'Audio', help: 'Follows the music: a frequency band or the beat.',
-    params: [OPT('band', 'Band', ['Bass', 'Mid', 'High', 'Level', 'Beat']), P('gain', 'Gain', 0, 4, 1), P('smooth', 'Smoothing', 0, 0.99, 0.3), P('min', 'Min', 0, 1, 0), P('max', 'Max', 0, 1, 1)],
+    params: [OPT('band', 'Band', ['Bass', 'Mid', 'High', 'Level', 'Beat', 'Energy (slow)', 'Tone (bright sound)', 'Drop']), P('gain', 'Gain', 0, 4, 1), P('smooth', 'Smoothing', 0, 0.99, 0.3), P('min', 'Min', 0, 1, 0), P('max', 'Max', 0, 1, 1)],
     eval(st, v, ctx) {
       const a = ctx.audio;
-      const raw = [a.bass, a.mid, a.high, a.level, a.beat][Math.round(v('band'))] || 0;
+      const raw = [a.bass, a.mid, a.high, a.level, a.beat, a.energy, a.tone, a.drop][Math.round(v('band'))] || 0;
       const x = Math.min(1, raw * v('gain'));
       const k = Math.pow(v('smooth'), ctx.dt * 60);
       st.v = st.v === undefined ? x : st.v * k + x * (1 - k);
@@ -524,6 +540,123 @@ export const PATCH_PRESETS = {
     links: [
       { from: 'pat', to: 'disp', port: 'in0' }, { from: 'noise', to: 'disp', port: 'in1' }, { from: 'disp', to: 'ramp', port: 'in0' }, { from: 'ramp', to: 'out', port: 'in0' },
       { from: 'audio', to: 'disp', port: 'p:amount' },
+    ],
+  },
+  // ---- 0.4: looks inspired by reference videos
+  Storm: {
+    nodes: [
+      { id: 'bolt', type: 'gen:lightning', x: 40, y: 60, params: { bolts: 2, branches: 9, growth: 0.22, decay: 0.32, dissolve: 0.65, glow: 1.0, hue: 0.62, tone: 0.75 } },
+      { id: 'rays', type: 'fx:lightrays', x: 330, y: 60, params: { intensity: 0.9, length: 0.35, threshold: 0.45, beat: 1 } },
+      { id: 'fr', type: 'fx:fringe', x: 620, y: 60, params: { amount: 0.004, rainbow: 1.1 } },
+      { id: 'glow', type: 'fx:glow', x: 900, y: 60, params: { threshold: 0.35, intensity: 1.4, radius: 14 } },
+      { id: 'out', type: 'output', x: 1180, y: 100 },
+    ],
+    links: [
+      { from: 'bolt', to: 'rays', port: 'in0' },
+      { from: 'rays', to: 'fr', port: 'in0' },
+      { from: 'fr', to: 'glow', port: 'in0' },
+      { from: 'glow', to: 'out', port: 'in0' }
+    ],
+  },
+  'Iridescent LED': {
+    nodes: [
+      { id: 'iri', type: 'gen:iridescent', x: 40, y: 60, params: { blobs: 2, size: 0.85, rise: 0.6, breathe: 0.5, bands: 0.3, audio: 0.8 } },
+      { id: 'led', type: 'fx:ledgrid', x: 330, y: 60, params: { cells: 70, gap: 0.22, round: 0.55, glow: 0.7, boost: 1.25 } },
+      { id: 'lfo', type: 'lfo', x: 40, y: 470, params: { shape: 5, speed: 0.03, min: 0, max: 0.25 } },
+      { id: 'out', type: 'output', x: 620, y: 100 },
+    ],
+    links: [
+      { from: 'iri', to: 'led', port: 'in0' },
+      { from: 'led', to: 'out', port: 'in0' },
+      { from: 'lfo', to: 'iri', port: 'p:hue' },
+    ],
+  },
+  'Ice Totem': {
+    nodes: [
+      { id: 'noise', type: 'noise', x: 40, y: 40, params: { mode: 4, scale: 3.5, detail: 7, speed: 0.12, contrast: 1.6 } },
+      { id: 'rings', type: 'pattern', x: 40, y: 380, params: { mode: 5, scale: 7, width: 0.18, soft: 0.04, speed: 0.15 } },
+      { id: 'mix', type: 'blend', x: 330, y: 120, params: { mode: 2, mix: 0.7 } },
+      { id: 'mir', type: 'fx:mirror', x: 620, y: 40, params: { mode: 2 } },
+      { id: 'rel', type: 'fx:relief', x: 900, y: 40, params: { height: 9, spec: 1.1, metal: 0.35, tint: 0.05 } },
+      { id: 'tri', type: 'fx:tritone', x: 1180, y: 40, params: { darkBright: 0, midHue: 0.6, midSat: 0.08, highSat: 0, contrast: 1.5 } },
+      { id: 'frame', type: 'fx:softframe', x: 1460, y: 40, params: { w: 0.78, h: 0.92, ragged: 0.8, soft: 0.05 } },
+      { id: 'wan', type: 'wander', x: 330, y: 470, params: { speed: 0.15, amount: 0.7 } },
+      { id: 'aud', type: 'audio', x: 620, y: 470, params: { band: 5, smooth: 0.6, min: 0.15, max: 0.45 } },
+      { id: 'out', type: 'output', x: 1740, y: 80 },
+    ],
+    links: [
+      { from: 'noise', to: 'mix', port: 'in0' }, { from: 'rings', to: 'mix', port: 'in1' },
+      { from: 'mix', to: 'mir', port: 'in0' },
+      { from: 'mir', to: 'rel', port: 'in0' },
+      { from: 'rel', to: 'tri', port: 'in0' },
+      { from: 'tri', to: 'frame', port: 'in0' },
+      { from: 'frame', to: 'out', port: 'in0' },
+      { from: 'wan', to: 'rings', port: 'p:scale' }, { from: 'aud', to: 'rings', port: 'p:width' },
+    ],
+  },
+  'Chrome Crown': {
+    nodes: [
+      { id: 'crown', type: 'gen:crown', x: 40, y: 60, params: { sym: 4, spikes: 0.65, react: 1, glow: 1.1, hue: 0.76, hue2: 0.36, orbit: 0.25 } },
+      { id: 'las', type: 'fx:lasers', x: 330, y: 60, params: { count: 4, width: 1.2, hue: 0.78, beat: 0.9, spread: 0.5 } },
+      { id: 'glow', type: 'fx:glow', x: 620, y: 60, params: { threshold: 0.45, intensity: 1.5, radius: 16 } },
+      { id: 'out', type: 'output', x: 900, y: 100 },
+    ],
+    links: [
+      { from: 'crown', to: 'las', port: 'in0' },
+      { from: 'las', to: 'glow', port: 'in0' },
+      { from: 'glow', to: 'out', port: 'in0' },
+    ],
+  },
+  'Neon Creature': {
+    nodes: [
+      { id: 'fur', type: 'gen:neonfur', x: 40, y: 60, params: { size: 0.85, react: 1.2, curl: 0.9, mirror: 0, hue: 0.58, step: 1, rainbow: 0.6 } },
+      { id: 'glow', type: 'fx:glow', x: 330, y: 60, params: { threshold: 0.3, intensity: 1.3, radius: 12 } },
+      { id: 'out', type: 'output', x: 620, y: 100 },
+    ],
+    links: [
+      { from: 'fur', to: 'glow', port: 'in0' },
+      { from: 'glow', to: 'out', port: 'in0' },
+    ],
+  },
+  Aura: {
+    nodes: [
+      { id: 'fur', type: 'gen:neonfur', x: 40, y: 60, params: { size: 1.1, react: 1, curl: 0.7, mirror: 1, spine: 0.8, hue: 0.78, step: 0, rainbow: 0.2 } },
+      { id: 'zs', type: 'fx:zoomstreak', x: 330, y: 60, params: { strength: 0.05, burst: 0.22, glow: 0.5 } },
+      { id: 'glow', type: 'fx:glow', x: 620, y: 60, params: { threshold: 0.3, intensity: 1.2, radius: 14 } },
+      { id: 'hue', type: 'step', x: 40, y: 470, params: { trigger: 1, count: 2, glide: 0.25, s1: 0.78, s2: 0.53 } },
+      { id: 'out', type: 'output', x: 900, y: 100 },
+    ],
+    links: [
+      { from: 'fur', to: 'zs', port: 'in0' },
+      { from: 'zs', to: 'glow', port: 'in0' },
+      { from: 'glow', to: 'out', port: 'in0' },
+      { from: 'hue', to: 'fur', port: 'p:hue' },
+    ],
+  },
+  'Blood Chrome': {
+    nodes: [
+      { id: 'liq', type: 'gen:chromeliquid', x: 40, y: 60, params: { blobs: 6, size: 0.33, merge: 0.4, spikes: 0.6, speed: 0.45, mirror: 1, tint: 0 } },
+      { id: 'mosh', type: 'fx:datamosh', x: 330, y: 60, params: { amount: 0.25, burst: 0.6, block: 18, smear: 1.8, drift: 0.4 } },
+      { id: 'sm', type: 'fx:smear', x: 620, y: 60, params: { threshold: 0.35, length: 0.2, dir: 0, mix: 0.7 } },
+      { id: 'tri', type: 'fx:tritone', x: 900, y: 60, params: { darkBright: 0.0, midHue: 0.995, midSat: 1, highHue: 0, highSat: 0.05, contrast: 1.4 } },
+      { id: 'out', type: 'output', x: 1180, y: 100 },
+    ],
+    links: [
+      { from: 'liq', to: 'mosh', port: 'in0' },
+      { from: 'mosh', to: 'sm', port: 'in0' },
+      { from: 'sm', to: 'tri', port: 'in0' },
+      { from: 'tri', to: 'out', port: 'in0' },
+    ],
+  },
+  'Liquid HUD': {
+    nodes: [
+      { id: 'rings', type: 'gen:liquidrings', x: 40, y: 40, params: { rings: 3, thick: 0.11, bubbles: 0.7, swirl: 0.8, hue: 0.47, rays: 0.7, react: 0.6 } },
+      { id: 'hud', type: 'gen:hud', x: 40, y: 420, params: { grid: 0.25, reticle: 1, brackets: 1, numbers: 0.8, xmarks: 0.5, flash: 0.7, hue: 0.48, sat: 0.1 } },
+      { id: 'fr', type: 'fx:fringe', x: 330, y: 40, params: { amount: 0.003, rainbow: 0.6 } },
+      { id: 'out', type: 'output', x: 620, y: 140, inputs: 2 },
+    ],
+    links: [
+      { from: 'rings', to: 'fr', port: 'in0' }, { from: 'fr', to: 'out', port: 'in0' }, { from: 'hud', to: 'out', port: 'in1' },
     ],
   },
   Empty: { nodes: [{ id: 'out', type: 'output', x: 640, y: 120 }], links: [] },
