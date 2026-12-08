@@ -620,8 +620,19 @@ export class Renderer {
       if (def.feedback) this.drawCopyAlpha(ns.fbo.tex, ns.hist);
       if (fl < 0.999) this.scaleFbo(ns.fbo, fl);
     }
-    const outP = out.inputCount > 1 ? this.getProgram('node:output', () => out.def.fs) : null;
-    if (out.inputCount <= 1 || !outP) {
+    // blend mode per Output input = blend of the patch fader of the node feeding it (or of a node further up)
+    const modes = this._outModes || (this._outModes = new Int32Array(8));
+    modes.fill(0);
+    for (let i = 0; i < Math.min(8, out.inputCount); i++) {
+      const l = P.linkTo(out.id, 'in' + i);
+      let n = l && P.nodes.get(l.from);
+      if (n && n.fader === null) { for (const id of P.upstream(n.id)) { const u = P.nodes.get(id); if (u && u.fader !== null) { n = u; break; } } }
+      const F = n && n.fader !== null ? P.faders[n.fader] : null;
+      modes[i] = F ? F.blend || 0 : 0;
+    }
+    const anyMode = modes.some((x) => x);
+    const outP = out.inputCount > 1 || anyMode ? this.getProgram('node:output', () => out.def.fs) : null;
+    if (!outP) {
       const l = P.linkTo(out.id, 'in0');
       const src = l && st.nodes.get(l.from);
       if (src) this.drawCopyAlpha(src.fbo.tex, st.a);
@@ -632,6 +643,8 @@ export class Renderer {
       st.a.bind();
       gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
       p.use().i1('uCount', out.inputCount);
+      const ml = p.u('uModes[0]') || p.u('uModes');
+      if (ml) gl.uniform1iv(ml, modes);
       for (let i = 0; i < 8; i++) {
         const l = i < out.inputCount && P.linkTo(out.id, 'in' + i);
         const src = l && st.nodes.get(l.from);

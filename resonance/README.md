@@ -68,6 +68,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Naujas generatorius **Vortex Grid Tunnel**: neoninis tinklelio tunelis (apvalus ↔ kvadratinis), skrendantys portalų rėmai, žaibai, warp linijos, Fire spalvos per drop
 - Naujas efektas **Detail Noise**: triukšmas tik ant sugeneruotų detalių (grain, aštrūs kraštai, banguojančios detalės, išsisklaidymas į dulkes, statika) – juoda lieka švari
 - Naujas efektas **Film Grain** (kaip Lightroom): Amount, Size, Roughness, Roundness, Colour grain, Apply to (visur / tik detalės / šešėliai / šviesios vietos), Animation fps, Softness
+- Patch faderiai (NODES puslapio 8 faderiai) turi savo **blend režimą** (Normal, Add, Screen, Multiply, Overlay, Difference, …): jų node'ai taip įsimaišo į Output; bump mygtukas naudoja to paties faderio blend
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

@@ -777,7 +777,8 @@ class App {
       const name = h('button', { class: 'mx-name' + (nodes.length ? ' on' : ''), title: 'Double-click = rename' }, `${i + 1} ${F.name}`);
       name.ondblclick = () => { const n = prompt('Fader name', F.name); if (n) { F.rename(n); this.renderMixer(); this.nodeEditor.build?.(); } };
       const list = h('div', { class: 'mx-clip dim', title: nodes.map((n) => n.label).join(', ') || 'No nodes yet: right-click a node on the Nodes page → Fader ' + (i + 1) }, nodes.length ? nodes.length + ' node' + (nodes.length > 1 ? 's' : '') + ': ' + nodes.map((n) => n.label).join(', ') : '— empty —');
-      fb.append(h('div', { class: 'strip' + (nodes.length ? '' : ' muted') }, name, list, vFader(F.param, this, () => F.live)));
+      const blend = select(BLEND_MODES.map((b, k) => [String(k), b]), String(F.blend || 0), (v) => { F.blend = +v; }, { title: 'How the nodes on this fader mix into Output (Normal, Add, Screen, Difference…)', class: 'mx-blend' });
+      fb.append(h('div', { class: 'strip' + (nodes.length ? '' : ' muted') }, name, list, vFader(F.param, this, () => F.live), blend));
       const lvl = h('i');
       const pad = h('button', { class: 'bump', title: 'Hold = 100 % · release = fade out' }, h('span', { class: 'bn' }, String(i + 1)), h('span', { class: 'bt' }, F.name), lvl);
       liveEl(lvl, () => { lvl.style.opacity = F.bumpLevel.toFixed(2); pad.classList.toggle('held', F.bumpHeld); });

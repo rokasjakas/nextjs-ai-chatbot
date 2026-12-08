@@ -211,7 +211,19 @@ for (const e of EFFECTS) {
 IMAGE_NODES.push({
   type: 'output', cat: null, label: 'Output', inputs: ['in'], params: [], multi: { min: 1, max: 8 },
   // several inputs are layered over each other (first = bottom)
-  frag: `void main(){ vec4 o = vec4(0); for(int i=0;i<8;i++){ if(i>=uCount) break; vec4 B = inN(i, vUv); o = o*(1.0-B.a) + B; } fragColor = clamp(o,0.0,1.0); }`,
+  // each input can blend in its own way (the blend mode of the patch fader its node is on)
+  frag: `uniform int uModes[8];
+vec3 blendM(vec3 b, vec3 s, int m){
+  if(m==1) return b+s; if(m==2) return 1.0-(1.0-b)*(1.0-s); if(m==3) return b*s;
+  if(m==4) return mix(2.0*b*s, 1.0-2.0*(1.0-b)*(1.0-s), step(0.5,b)); if(m==5) return abs(b-s);
+  if(m==6) return max(b,s); if(m==7) return min(b,s); if(m==8) return max(b-s,0.0); if(m==9) return b+s-2.0*b*s;
+  if(m==10) return min(b/(1.0-s+1e-3),1.0); return s; }
+void main(){ vec4 o = vec4(0);
+  for(int i=0;i<8;i++){ if(i>=uCount) break; vec4 B = inN(i, vUv); int md = uModes[i];
+    if(md==0) o = o*(1.0-B.a) + B;
+    else if(md==11) o.rgb *= luma(B.rgb);                      // luma mask
+    else { vec3 s = B.rgb/max(B.a, 1e-4); o.rgb = mix(o.rgb, clamp(blendM(o.rgb, s, md), 0.0, 1.0), B.a); o.a = o.a + B.a*(1.0-o.a); } }
+  fragColor = clamp(o,0.0,1.0); }`,
 });
 
 // ------------------------------------------------------------ value nodes
@@ -393,9 +405,10 @@ export class PatchFader {
     this.bumpRelease = saved.bumpRelease ?? 0.25;
     this.bumpKey = saved.bumpKey || null; this.bumpMidi = saved.bumpMidi || null;
     this.bumpHeld = false; this.bumpLevel = 0; this.live = 1;
+    this.blend = saved.blend ?? 0; // how its nodes mix into Output (Normal, Add, Screen, Difference…)
   }
   rename(n) { this.name = n; this.param.label = n; }
-  toJSON() { return { name: this.name, value: this.param.toJSON(), bumpRelease: this.bumpRelease, bumpKey: this.bumpKey || undefined, bumpMidi: this.bumpMidi || undefined }; }
+  toJSON() { return { name: this.name, value: this.param.toJSON(), blend: this.blend || undefined, bumpRelease: this.bumpRelease, bumpKey: this.bumpKey || undefined, bumpMidi: this.bumpMidi || undefined }; }
   dispose() { this.param.dispose(); }
 }
 
