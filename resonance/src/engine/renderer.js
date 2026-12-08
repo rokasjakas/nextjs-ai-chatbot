@@ -526,7 +526,7 @@ export class Renderer {
   // GL canvas is read back ONCE into a 2D atlas and the tiles are copied out of it (~20 fps)
   drawPatchPreviews(layer, st) {
     const now = performance.now();
-    if (now - (this._pvT || 0) < 50) return;
+    if (now - (this._pvT || 0) < 90) return; // ~11 fps is plenty for thumbnails
     this._pvT = now;
     const gl = this.gl;
     const list = [...layer.patchPreviews].filter(([, cv]) => cv.isConnected);

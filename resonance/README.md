@@ -75,6 +75,9 @@ npm run web        # naršyklės versija be NDI: http://localhost:5173
 
 ## Greitis
 
+- **Settings → Frame rate limit:** 60 fps (numatyta), 50, 30 arba neribotai. Daugiau kadrų, nei nustatyta, programa niekada nepiešia, todėl vaizdo plokštė ir procesorius dirba tik tiek, kiek reikia.
+- Sąsaja (slankikliai, garso grafikas, mazgų redaktorius) atsinaujina ~30 kartų per sekundę, mazgų miniatiūros ~11 kartų; vaizdas ir išvestis lieka pilnu kadrų dažniu.
+- Kai programos langas sumažintas ir neįjungtas nei output langas, nei NDI, programa piešia tik ~8 kadrus per sekundę.
 - Programa visada prašo **galingosios vaizdo plokštės** (NVIDIA/AMD) nešiojamuose kompiuteriuose.
 - **Settings → Render quality:** *Auto* (numatyta) pats sumažina vidinę sluoksnių ir mazgų rezoliuciją, kai kadrai lėtėja, ir vėl ją pakelia, kai atsiranda atsargos. Išvestis (output langas, NDI) lieka pilnos rezoliucijos. Taip pat galima rinktis 100 / 75 / 50 %.
 - Settings rodo, ant kokios GPU veikia programa. Jei tai Intel arba software, Windows: *Settings → System → Display → Graphics → Resonance → High performance*.

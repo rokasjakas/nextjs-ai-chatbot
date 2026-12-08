@@ -28,6 +28,9 @@ class App {
     // render quality is a per-computer setting, not part of the project
     this.quality = localStorage.getItem('resonance.quality') || 'auto';
     this.autoScale = { refresh: 60, low: 0, high: 0, holdUntil: 0 };
+    // frame-rate limit: rendering more frames than this is wasted GPU/CPU (default 60)
+    this.fpsCap = +(localStorage.getItem('resonance.fpsCap') || 60);
+    this._nextT = 0; this._uiN = 0;
     if (this.quality !== 'auto') this.renderer.setScale(+this.quality);
     this.selectedUid = this.project.layers[0]?.uid || null;
     this.tab = 'comp';
@@ -84,8 +87,13 @@ class App {
   // ------------------------------------------------------------ loop
   frame(tms) {
     requestAnimationFrame((t) => this.frame(t));
-    // safety cap: never render faster than ~250 fps, even if the browser stops syncing to the display
-    if (this.last && tms / 1000 - this.last < 0.0035) return;
+    // frame pacing: render at most fpsCap frames per second (0 = display rate, still capped at 250).
+    // While the window is hidden and nothing is sent out (output window / NDI), drop to ~8 fps.
+    const idle = document.hidden && !(this.outWin && !this.outWin.closed) && !this.renderer.ndi.enabled;
+    const cap = idle ? 8 : this.fpsCap || 250;
+    const interval = 1000 / cap;
+    if (tms < this._nextT - 1.5) return;
+    this._nextT = Math.max(this._nextT + interval, tms + interval * 0.5); // keeps an even rhythm, no drift
     try { this.tick(tms); } catch (e) { console.error(e); }
   }
 
@@ -124,8 +132,9 @@ class App {
       console.error(e);
     }
 
-    // UI
-    updateLive();
+    // UI: sliders, meters, editors refresh at ~30 fps; the picture itself runs at the full frame rate
+    const uiFrame = (this._uiN = (this._uiN + 1) % (this.fps > 45 ? 2 : 1)) === 0;
+    if (uiFrame) updateLive();
     this._fpsAcc += rawDt; this._fpsN++;
     if (this._fpsAcc > 0.5) {
       this.fps = this._fpsN / this._fpsAcc; this._fpsAcc = 0; this._fpsN = 0;
@@ -134,8 +143,9 @@ class App {
       if (this.quality === 'auto') this.adaptQuality(now);
       for (const l of this.project.layers) { const el = this.errEls.get(l.uid); if (el) el.textContent = l.error ? '⚠ ' + l.error.split('\n')[0].slice(0, 120) : ''; }
     }
-    $('bpm').textContent = a.bpm.toFixed(1);
     $('beat-lamp').classList.toggle('on', a.beat > 0.6);
+    if (!uiFrame) return;
+    $('bpm').textContent = a.bpm.toFixed(1);
     this.drawAudio();
     if (this.tab === 'map') this.mapEditor.draw();
     if (this.tab === 'nodes') this.nodeEditor.update();
@@ -161,9 +171,10 @@ class App {
   // Auto quality: lower the internal render scale while frames are slow, raise it again when there is headroom
   adaptQuality(now) {
     const q = this.autoScale, r = this.renderer;
-    q.refresh = Math.min(240, Math.max(q.refresh * 0.995, this.fps)); // ≈ display refresh rate
-    const target = Math.min(q.refresh, 60) * 0.88;
-    if (this.fps < target) { q.low++; q.high = 0; } else if (this.fps > Math.min(q.refresh, 60) * 0.96) { q.high++; q.low = 0; } else { q.low = 0; q.high = 0; }
+    q.refresh = Math.min(240, Math.max(q.refresh * 0.995, this.fps)); // ≈ reachable frame rate
+    const goal = Math.min(q.refresh, this.fpsCap || 60, 60);
+    const target = goal * 0.9;
+    if (this.fps < target) { q.low++; q.high = 0; } else if (this.fps > goal * 0.96) { q.high++; q.low = 0; } else { q.low = 0; q.high = 0; }
     if (q.low >= 2 && r.scale > 0.4) {
       r.setScale(Math.round((r.scale - 0.15) * 20) / 20);
       q.low = 0; q.holdUntil = now + 8; // don't immediately climb back
@@ -348,7 +359,7 @@ class App {
 
   // ------------------------------------------------- output window
   getOutputStream() {
-    if (!this.outStream) this.outStream = $('gl').captureStream(60);
+    if (!this.outStream) this.outStream = $('gl').captureStream(this.fpsCap || 60);
     return this.outStream;
   }
   async outputMenu(anchor) {
@@ -763,6 +774,9 @@ class App {
       ver = await native.version();
     }
     const upd = native ? h('button', { onclick: async (e) => { e.target.textContent = 'Checking…'; const ok = await native.update.check(); e.target.textContent = ok ? 'Checked ✓ (downloads automatically)' : 'Update check unavailable (dev build?)'; } }, 'Check for updates') : null;
+    const capSel = select([['60', '60 fps (recommended)'], ['50', '50 fps (PAL / 50 Hz)'], ['30', '30 fps – lightest'], ['0', 'Unlimited (display rate)']], String(this.fpsCap), (v) => {
+      this.fpsCap = +v; localStorage.setItem('resonance.fpsCap', v); this.autoScale.refresh = 60; this._nextT = 0;
+    });
     const qSel = select([['auto', 'Auto (keeps it smooth)'], ['1', '100% – full'], ['0.75', '75%'], ['0.5', '50% – fastest']], this.quality, (v) => this.setQuality(v));
     const r = this.renderer;
     const gpuHint = h('div', { class: 'hint' + (r.gpuSoftware || r.gpuIntegrated ? ' warn' : '') }, 'GPU: ' + r.gpu +
@@ -770,6 +784,7 @@ class App {
     this.openModal('Settings', [
       h('div', { class: 'grid2' },
         h('div', { class: 'sec-body' }, h('b', {}, 'Composition / output'), field('Resolution', resSel), h('div', { class: 'hint' }, 'Rendering resolution for the composition, mapping, the output window and NDI.'),
+          field('Frame rate limit', capSel), h('div', { class: 'hint' }, 'Frames above this are never rendered: less GPU/CPU load, cooler laptop, smoother UI.'),
           field('Render quality', qSel), h('div', { class: 'hint' }, 'Internal resolution of layers and nodes. Lower = faster; the output stays at full resolution.'), gpuHint),
         h('div', { class: 'sec-body' }, h('b', {}, 'NDI output'), field('Source name', ndiName), field('Resolution', ndiRes), field('Frame rate', ndiFps), h('div', { class: 'hint' }, ndiInfo)),
         h('div', { class: 'sec-body' }, h('b', {}, 'MIDI'), h('div', { class: 'hint' }, 'Status: ' + this.midi.status + '. Right-click any slider, then move a knob/fader to map it. Right-click TAP to map a pad to tap tempo. Shift+right-click removes a mapping.')),
