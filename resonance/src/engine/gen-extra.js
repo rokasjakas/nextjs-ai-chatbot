@@ -640,4 +640,420 @@ void main(){
   c = 1.0 - exp(-c*(1.25 + 0.4*fire));                  // soft highlight roll-off
   fragColor = vec4(c, 1.0); }`,
   },
+  // ------------------------------------------------------------------ Nebula Star (volumetric smoke + 4-point star)
+  {
+    id: 'nebula', name: 'Nebula Smoke Star (3D)', onBlack: true,
+    params: [
+      P('speed', 'Flow speed', 0, 2, 0.35, { integrate: true }), P('orbit', 'Orbit speed', -1, 1, 0.12, { integrate: true }),
+      P('cam', 'Camera angle', 0, 1, 0, { motion: true }), P('density', 'Smoke density', 0, 2, 1.3), P('wisps', 'Filaments', 0, 1, 0.75),
+      P('glow', 'Core glow', 0, 2, 1), P('rays', 'Light rays', 0, 1, 0.45), P('star', 'Star flare', 0, 2, 1),
+      P('hue', 'Glow hue', 0, 1, 0.975), P('smoke', 'Smoke brightness', 0, 2, 1), P('dust', 'Dust sparkle', 0, 1, 0.6),
+      P('fringe', 'Colour fringe', 0, 1, 0.4), P('size', 'Cloud size', 0.5, 2, 1), P('react', 'Audio react', 0, 2, 1),
+    ],
+    frag: LIB + `
+float fbm3(vec3 p){ float v = 0.0, a = 0.5; for(int i = 0; i < 4; i++){ v += a*noise3(p); p = p*2.03 + vec3(3.1, 1.7, 5.3); a *= 0.5; } return v; }
+float T, S, WI, DE;
+float dens(vec3 p){
+  vec3 q = p*1.25/S;
+  vec3 w = vec3(noise3(q*0.9 + vec3(0.0, 0.0, T*0.3)), noise3(q*0.9 + vec3(5.2, 1.3, -T*0.25)), noise3(q*0.9 + vec3(2.7, 8.1, T*0.2)));
+  float n = fbm3(q*1.7 + (w - 0.5)*3.8 + vec3(0.0, T*0.12, 0.0));
+  float rid = 1.0 - abs(2.0*n - 1.0)*5.0;               // thin sheets along an iso-surface = smoke filaments
+  float r = length(p)/S;
+  float shape = smoothstep(1.35, 0.25, r + (w.x - 0.5)*0.6);
+  float puff = smoothstep(0.62, 0.8, n + shape*0.06);
+  float d = mix(puff, max(rid, 0.0)*1.1 + puff*0.08, WI);
+  float voids = smoothstep(0.28, 0.6, noise3(q*0.7 + vec3(T*0.05, 2.0, -T*0.04)));   // big empty pockets between the wisps
+  return d*shape*voids*DE;
+}
+void main(){
+  T = uP[0]; S = uP[12]; WI = uP[4];
+  float R = uP[13];
+  float bass = uBass*R, kick = exp(-uKick*5.0)*R, drop = clamp(uDrop*R, 0.0, 1.0);
+  DE = uP[3]*(0.9 + 0.3*bass);
+  vec2 p = centered();
+  vec3 gc = hsv(uP[8], 0.62, 1.0);                      // glow colour (pink-red)
+  // camera orbits the cloud
+  float a = uP[1] + uP[2]*TAU, tl = 0.25 + 0.15*sin(uP[1]*0.7);
+  vec3 ro = 3.0*vec3(sin(a)*cos(tl), sin(tl), cos(a)*cos(tl));
+  vec3 fw = normalize(-ro), rt = normalize(cross(vec3(0.0, 1.0, 0.0), fw)), up = cross(fw, rt);
+  vec3 rd = normalize(fw*1.6 + rt*p.x + up*p.y);
+  // ---- march the smoke (front to back)
+  vec3 col = vec3(0.0); float tr = 1.0;
+  const int N = 28;
+  float t0 = 3.0 - 1.6*S, t1 = 3.0 + 1.6*S, dt = (t1 - t0)/float(N);
+  float t = t0 + dt*hash(gl_FragCoord.xy + fract(uTime)*17.0);
+  float core = uP[5]*(0.8 + 0.6*bass + 0.9*kick + drop);
+  for(int i = 0; i < N; i++){
+    vec3 pos = ro + rd*t;
+    float d = dens(pos);
+    if(d > 0.001){
+      float r = length(pos)/S;
+      float lit = core*(exp(-r*3.2)*2.2 + 0.1/(1.0 + r*r*8.0));          // light of the star scattered by the smoke
+      float var = 0.3 + 1.3*pow(noise3(pos*6.0/S + T*0.2), 2.0);                // fine variation inside the wisps
+      float sh = clamp(1.0 - (dens(pos + normalize(vec3(0.4, 0.8, 0.3) - pos*0.4)*0.12*S) - d)*1.8, 0.15, 1.6);   // self-shadow: lit ridges, dark folds
+      var *= sh;
+      vec3 sc = vec3(0.36, 0.34, 0.35)*uP[9]*var*(0.3 + 0.7*smoothstep(1.4, 0.2, r)) + gc*lit;
+      float aa = 1.0 - exp(-d*dt*24.0);
+      col += tr*aa*sc;
+      tr *= 1.0 - aa;
+      if(tr < 0.02) break;
+    }
+    t += dt;
+  }
+  float r0 = length(p);
+  // ---- light rays from the centre (seen through the smoke)
+  vec2 dir = p/max(r0, 1e-4);
+  float rn = noise(dir*9.0 + vec2(uTime*0.15, 0.0)), rn2 = noise(dir*34.0 - vec2(0.0, uTime*0.2)), rn3 = noise(dir*90.0 + uTime*0.1);
+  float ray = pow(rn, 5.0)*2.2 + pow(rn2, 8.0)*1.4 + pow(rn3, 10.0)*0.8;
+  ray *= exp(-r0*1.6)*smoothstep(0.0, 0.06, r0)*uP[6]*(0.3 + 0.9*kick + 1.2*drop);
+  col += gc*ray*(0.35 + 0.65*tr);
+  // ---- 4-point star flare (with a little colour fringe)
+  vec3 st = vec3(0.0);
+  float fr = uP[11]*0.012;
+  for(int k = 0; k < 3; k++){
+    vec2 q = rot(0.18 + 0.05*sin(uTime*0.3))*(p - dir*fr*float(k - 1));
+    float L = 0.55*uP[7]*(0.8 + 0.6*kick);
+    float sx = exp(-abs(q.y)*260.0/(1.0 + abs(q.x)*12.0))*exp(-abs(q.x)/max(L*0.35, 1e-3));
+    float sy = exp(-abs(q.x)*260.0/(1.0 + abs(q.y)*12.0))*exp(-abs(q.y)/max(L*0.45, 1e-3));
+    vec2 qd = rot(0.785)*q;
+    float sd = exp(-abs(qd.y)*500.0)*exp(-abs(qd.x)/max(L*0.08, 1e-3)) + exp(-abs(qd.x)*500.0)*exp(-abs(qd.y)/max(L*0.08, 1e-3));
+    float s = (sx + sy + sd*0.4)*uP[7] + exp(-length(q)*28.0)*1.4*uP[7] + exp(-length(q)*6.0)*0.25*uP[5];
+    st[k] = s;
+  }
+  vec3 stc = vec3(st.x, st.y, st.z);
+  col += mix(gc, vec3(1.0, 0.85, 0.9), 0.35)*stc*(1.0 + 0.5*kick);
+  col += vec3(1.0)*exp(-r0*90.0)*uP[7];
+  // ---- dust sparkle inside the smoke
+  float smk = 1.0 - tr;
+  float gh = hash(floor(gl_FragCoord.xy) + floor(uTime*24.0)*7.31);
+  col *= 1.0 + (gh - 0.5)*uP[10]*0.9*smk;                                          // sandy particle grain
+  col += step(1.0 - 0.006*uP[10], gh)*smk*mix(vec3(0.7), gc, 0.4)*0.5;
+  // colour fringe on bright smoke edges
+  col.b += uP[11]*0.08*smk*(1.0 - smk)*4.0*smoothstep(0.3, 1.1, r0);
+  // background: deep maroon, slightly lit around the core
+  vec3 bg = vec3(0.018, 0.009, 0.012) + gc*0.035*exp(-r0*2.0)*core;
+  col += bg*tr;
+  col = 1.0 - exp(-col*1.35);
+  fragColor = vec4(col, 1.0); }`,
+  },
+  // ------------------------------------------------------------------ Fur Storm (spinning streaky fur blob)
+  {
+    id: 'furstorm', name: 'Fur Storm (3D)', onBlack: true,
+    params: [
+      P('spin', 'Spin speed', -3, 3, 1.2, { integrate: true }), P('tumble', 'Tumble speed', -1, 1, 0.25, { integrate: true }),
+      P('morph', 'Shape morph speed', 0, 1, 0.3, { integrate: true }), P('size', 'Size', 0.3, 1.6, 1.25), P('lumpy', 'Lumpiness', 0, 1, 0.55),
+      P('streak', 'Motion blur', 0, 1, 0.75), P('fur', 'Edge fur', 0, 1, 0.7), P('spray', 'Spray', 0, 1, 0.6),
+      P('vortex', 'Swirl', 0, 1, 0.5), P('contrast', 'Contrast', 0, 1, 0.6), P('hue', 'Tint hue', 0, 1, 0.6),
+      P('sat', 'Tint amount', 0, 1, 0), P('cam', 'Camera angle', 0, 1, 0, { motion: true }), P('react', 'Audio react', 0, 2, 1),
+    ],
+    frag: LIB + `
+float M, SZ, LU, TW;
+vec3 STR;
+mat3 OR;
+float sdf(vec3 p){
+  vec3 q = OR*p;
+  q.xz = rot(q.y*TW)*q.xz;                                   // twisted like a wrung towel
+  q /= STR;                                                  // morphing stretch (egg, loaf, disc...)
+  vec3 d = normalize(q + 1e-5);
+  float n = noise3(d*1.6 + vec3(M, M*0.7, -M*0.4))*0.6 + noise3(d*3.3 - vec3(M*0.6))*0.28 + noise3(d*7.0 + M)*0.12;
+  return (length(q) - SZ*(1.0 + LU*(n - 0.5)*1.3))*0.55*min(STR.x, min(STR.y, STR.z));
+}
+mat3 rotAxis(vec3 a, float t){ a = normalize(a); float c = cos(t), s = sin(t), k = 1.0 - c;
+  return mat3(c + a.x*a.x*k, a.y*a.x*k + a.z*s, a.z*a.x*k - a.y*s,
+              a.x*a.y*k - a.z*s, c + a.y*a.y*k, a.z*a.y*k + a.x*s,
+              a.x*a.z*k + a.y*s, a.y*a.z*k - a.x*s, c + a.z*a.z*k); }
+float furTex(vec2 c){ return noise(c)*0.6 + noise(c*vec2(2.3, 1.7) + 7.0)*0.4; }
+void main(){
+  float R = uP[13];
+  float bass = uBass*R, kick = exp(-uKick*6.0)*R, drop = clamp(uDrop*R, 0.0, 1.0);
+  M = uP[2]; SZ = uP[3]*(1.0 + 0.08*bass + 0.06*kick); LU = uP[4]*(1.0 + 0.4*drop);
+  float spin = uP[0], tum = uP[1];
+  vec3 axis = normalize(vec3(sin(tum*1.3)*0.8, 1.0, cos(tum*0.9)*0.6));
+  OR = rotAxis(axis, spin);
+  STR = vec3(1.0 + 0.35*LU*sin(M*1.7), 1.0 + 0.3*LU*sin(M*1.3 + 2.0), 1.0 + 0.3*LU*sin(M*2.1 + 4.0));
+  TW = 0.5*LU*sin(M*0.9);
+  vec2 p = centered();
+  float ca = uP[12]*TAU;
+  vec3 ro = vec3(sin(ca), 0.0, cos(ca))*3.2;
+  vec3 fw = normalize(-ro), rt = normalize(cross(vec3(0.0, 1.0, 0.0), fw)), up = cross(fw, rt);
+  vec3 rd = normalize(fw*1.5 + rt*p.x + up*p.y);
+  float t = 1.2, md = 1e3, mt = 0.0; bool hit = false;
+  for(int i = 0; i < 64; i++){
+    float d = sdf(ro + rd*t);
+    if(d < md){ md = d; mt = t; }
+    if(d < 0.003){ hit = true; break; }
+    t += d; if(t > 5.5) break;
+  }
+  if(!hit){ float m0 = mt; for(int k = 0; k < 8; k++){ float tt = m0 + (float(k) - 3.5)*0.04; md = min(md, sdf(ro + rd*tt)); } }   // smooth distance to the silhouette
+  vec3 col = vec3(0.0);
+  float px = 2.0/uRes.y;
+  // object-frame coordinates around the spin axis (local up = y)
+  vec3 ax = vec3(0.0, 1.0, 0.0);
+  float blur = uP[5];
+  if(hit){
+    vec3 pos = ro + rd*t;
+    vec2 e = vec2(0.004, 0.0);
+    vec3 n = normalize(vec3(sdf(pos + e.xyy) - sdf(pos - e.xyy), sdf(pos + e.yxy) - sdf(pos - e.yxy), sdf(pos + e.yyx) - sdf(pos - e.yyx)));
+    vec3 qo = OR*pos; qo.xz = rot(qo.y*TW)*qo.xz;
+    vec3 q = normalize(qo/STR);
+    float h = q.y;
+    float phi = atan(q.z, q.x);
+    phi += log(1.02 - abs(h))*uP[8]*1.6*sign(h);                 // swirl into the poles
+    // motion-blurred fur: average streak samples along the spin direction
+    float acc = 0.0;
+    for(int k = 0; k < 8; k++){
+      float o = phi - float(k)*blur*0.13;
+      vec2 c = vec2(cos(o), sin(o));
+      float hw = h + 0.12*noise3(vec3(c*1.5, h*2.0) + M);                     // strand bundles wander
+      float bund = noise3(vec3(c*1.6, hw*11.0) + M*0.3);                      // bundles: bright locks with dark gaps
+      float str = noise3(vec3(c*2.4, hw*60.0) + 3.0)*0.55 + noise3(vec3(c*3.5, hw*170.0) + 7.0)*0.45;
+      acc += smoothstep(0.2, 0.8, bund)*0.45 + smoothstep(0.1, 0.9, str)*0.7*(0.5 + bund);
+    }
+    acc /= 8.0;
+    vec2 c0 = vec2(cos(phi), sin(phi));
+    float fine = noise3(vec3(c0*30.0, h*140.0));
+    float tex = mix(acc, acc*0.75 + fine*0.25, 1.0 - blur);
+    tex = mix(tex, smoothstep(0.2, 0.7, tex), uP[9]);
+    tex = 0.25 + tex*1.0;
+    float patches = smoothstep(0.15, 0.6, noise3(q*2.2 + vec3(M*0.5)));
+    vec3 L = normalize(vec3(-0.5, 0.7, 0.6));
+    vec3 V = -rd;
+    float dif = max(dot(n, L), 0.0)*0.45 + 0.55;
+    float rim = pow(1.0 - max(dot(n, V), 0.0), 2.5);
+    float v = tex*(0.35 + 0.65*patches)*dif*1.25 + rim*0.35*tex;
+    v *= 0.85 + 0.3*bass;
+    // silhouette breaks into hair: dark gaps between strands toward the rim
+    float sm = smoothstep(0.35, 0.65, noise3(vec3(c0*26.0, h*70.0) + M));
+    v *= mix(1.0, sm, smoothstep(0.45, 0.92, rim)*uP[6]);
+    col = vec3(v);
+    // edge: thin bright hairy outline where the surface turns away
+    float edge = smoothstep(0.55, 0.95, rim);
+    col += edge*step(0.55, noise3(vec3(c0*40.0, h*8.0)))*0.25;
+  }
+  // ---- fur strands outside the silhouette
+  vec2 bc = vec2(0.0);
+  float ang = atan(p.y, p.x);
+  float rr = length(p);
+  if(!hit){
+    vec2 dirp = p/max(rr, 1e-4);
+    float clump = smoothstep(0.35, 0.8, noise(dirp*3.0 + vec2(spin*0.25, M)));           // hair grows in tufts
+    float tail = pow(max(dot(dirp, normalize(vec2(-cos(spin*0.31), -0.35 + sin(M)))), 0.0), 3.0);  // locks trail behind the spin
+    float fl = (0.03 + 0.13*uP[6]*(0.3 + clump + tail*1.8))*(1.0 + 0.5*kick);
+    float dd = md/fl;
+    if(dd < 1.0){
+      float sw = dd*0.35*sin(spin*0.7);                                       // strands bend with the spin
+      float lane = (ang/TAU + 0.5)*floor(uRes.y*0.9) + sw*20.0;
+      float id = floor(lane), f = fract(lane);
+      float len = pow(hash1(id*1.37 + floor(spin*2.0)), 2.0);
+      float lw = clamp(0.45/(rr*PI*uRes.y/floor(uRes.y*0.9)), 0.04, 0.45);
+      float strand = smoothstep(lw + 0.12, lw*0.4, abs(f - 0.5))*step(dd, len)*(1.0 - dd/max(len, 1e-3))*step(0.35, hash1(id*3.1));
+      float lane2 = (ang/TAU + 0.5)*floor(uRes.y*0.4) + sw*9.0;
+      float strand2 = smoothstep(lw*0.45 + 0.08, lw*0.15, abs(fract(lane2) - 0.5))*step(dd, hash1(floor(lane2)*2.1)*0.7)*(1.0 - dd)*step(0.5, hash1(floor(lane2)));
+      float soft = exp(-dd*3.0)*smoothstep(0.3, 0.7, noise(vec2((ang/TAU + 0.5)*60.0 + sw*8.0, dd*2.0)));  // blurred locks
+      col += vec3(0.8)*(strand*0.7 + strand2*0.45)*uP[6] + vec3(0.45)*soft*uP[6]*(0.4 + clump) + vec3(0.05)*exp(-dd*8.0)*uP[6];
+    }
+  }
+  // ---- spray: fine flying specks in sheets swirling around the blob
+  {
+    float a2 = ang - spin*0.15;
+    float sheet = smoothstep(0.55, 0.8, noise(vec2(cos(a2), sin(a2))*1.7 + vec2(rr*1.5 - M, M*0.7)));
+    float shell = smoothstep(SZ*0.75, SZ*1.05, rr)*smoothstep(SZ*1.9, SZ*1.1, rr);
+    vec2 sc = vec2((a2/TAU + 0.5)*1600.0, log(rr + 0.01)*90.0 - uTime*6.0*(0.3 + uP[7]));
+    vec2 ci = floor(sc), cf = fract(sc) - 0.5;
+    float hh = hash(ci);
+    float dot_ = smoothstep(0.35, 0.05, length(cf*vec2(1.0, 0.35)))*step(0.6, hh);
+    float sp = dot_*sheet*shell*uP[7]*(0.7 + 0.6*kick);
+    col += vec3(0.85)*sp*(hit ? 0.0 : 1.0);
+  }
+  // ---- fibre web: fine white lace of sprayed particles behind the blob
+  if(!hit){
+    vec2 wq = rot(spin*0.05)*p*2.2 + vec2(M*0.4, 0.0);
+    float n1w = noise(wq*3.0), n2w = noise(wq*7.5 + 4.0);
+    float rid = max(1.0 - abs(2.0*n1w - 1.0)*9.0, 0.0) + max(1.0 - abs(2.0*n2w - 1.0)*12.0, 0.0)*0.6;
+    float area = smoothstep(0.45, 0.75, noise(p*0.9 + vec2(M*0.3, spin*0.03)))*smoothstep(SZ*0.9, SZ*1.3, rr);
+    float g = hash(floor(gl_FragCoord.xy) + floor(uTime*20.0));
+    col += vec3(0.8)*rid*area*uP[7]*(0.35 + 0.65*step(0.45, g))*0.7;
+  }
+  // tint
+  col = mix(col, col*hsv(uP[10], 0.7, 1.2), uP[11]);
+  col = 1.0 - exp(-col*1.6);
+  fragColor = vec4(col, 1.0); }`,
+  },
+  // ------------------------------------------------------------------ Scratch Lines (B/W glitch architecture)
+  {
+    id: 'scratch', name: 'Scratch Lines', onBlack: true,
+    params: [
+      P('rate', 'Cut rate', 0, 8, 2), OPT('sync', 'Cuts on', ['Time', 'Beat', 'Time + beat'], 2),
+      P('lines', 'Grid lines', 0, 1, 0.75), P('bars', 'Glow bars', 0, 1, 0.45), P('scribble', 'Scribbles', 0, 1, 0.75),
+      P('sparks', 'Star sparks', 0, 1, 0.55), P('boxes', 'Frames', 0, 1, 0.3), P('grain', 'Particle spray', 0, 1, 0.7),
+      P('drift', 'Drift speed', -1, 1, 0.15, { integrate: true }), P('invert', 'Invert on drop', 0, 1, 0.6),
+      P('hue', 'Tint hue', 0, 1, 0.55), P('sat', 'Tint amount', 0, 1, 0), P('glow', 'Glow', 0, 2, 1),
+      P('react', 'Audio react', 0, 2, 1), P('density', 'Density', 0.3, 2, 1), P('distort', 'Distortion', 0, 1, 0.4),
+    ],
+    frag: LIB + `
+float seg(float x, float a, float b, float fw){ return smoothstep(a - fw, a + fw, x)*smoothstep(b + fw, b - fw, x); }
+vec2 FP; float EP, GR, DI;
+// one stroke, in pixels: d = distance across, t = position along, w = half width, kind = look, e = seed
+// looks: 0 ragged particle line, 1 dotted, 2 ladder (short cross dashes), 3 blown-out fuzzy bar
+float stroke(float d, float t, float w, float kind, float e){
+  float k = floor(kind*4.0);
+  float jit = (noise(vec2(t*0.09, e)) - 0.5)*DI*3.0 + (hash(vec2(floor(t*0.5), e)) - 0.5)*DI*1.2;   // the line wobbles / breaks up
+  d = abs(d + jit);
+  float g = hash(FP + vec2(e*13.0, EP*7.0));
+  float v = 0.0;
+  if(k < 1.0){
+    float wj = w*(0.5 + 1.0*noise(vec2(t*0.04, e*3.0)));
+    v = smoothstep(wj + 1.0, max(wj - 0.6, 0.0), d)*(0.55 + 0.45*g);
+    float sp = exp(-d*d/(wj*wj*10.0 + 18.0))*0.55*GR;                 // particles sprayed off the line
+    v += step(1.0 - sp, hash(FP*1.3 + e))*0.7;
+    v *= 0.55 + 0.45*smoothstep(0.25, 0.7, noise(vec2(t*0.012, e*5.0)));  // brightness varies along it
+  } else if(k < 2.0){
+    float s = 5.0 + 9.0*hash1(e*2.3);
+    float f = (fract(t/s) - 0.5)*s;
+    v = smoothstep(1.7, 0.5, length(vec2(d, f)))*(0.6 + 0.4*hash1(floor(t/s) + e));
+  } else if(k < 3.0){
+    float s = 2.6 + 2.0*hash1(e*3.1);
+    float len = w*2.0 + 3.0 + 3.0*noise(vec2(t*0.05, e));
+    v = step(d, len)*smoothstep(0.42, 0.18, abs(fract(t/s) - 0.5))*(0.5 + 0.5*g);
+    v += smoothstep(1.2, 0.0, d)*0.3;
+  } else {
+    float wj = w*(2.0 + 2.5*noise(vec2(t*0.03, e)));
+    v = smoothstep(wj, wj*0.2, d)*mix(1.2, 0.4 + 0.9*g, GR*0.6);
+    v += step(1.0 - exp(-d/(wj*1.5))*0.6*GR, hash(FP + e*3.0))*0.6;
+    v += exp(-d/(wj*3.0))*0.25;
+  }
+  return v;
+}
+void main(){
+  float R = uP[13];
+  float bass = uBass*R, kick = exp(-uKick*7.0)*R, drop = clamp(uDrop*R, 0.0, 1.0);
+  int sync = int(uP[1] + 0.5);
+  float ep = (sync == 1 ? 0.0 : floor(uTime*uP[0])) + (sync == 0 ? 0.0 : uKickN*3.17);
+  EP = ep; GR = uP[7]; DI = uP[15]*(1.0 + 0.8*kick);
+  vec2 Rs = uRes;
+  vec2 P = gl_FragCoord.xy;
+  // ---- glitch distortion: horizontal band shifts + a slow wavy warp
+  float band = floor(P.y/(6.0 + 40.0*hash1(floor(P.y/60.0) + ep)));
+  float on = step(1.0 - 0.1*DI, hash1(band*3.7 + ep*1.3));
+  P.x += on*(hash1(band + ep*7.1) - 0.5)*Rs.y*0.12*DI;
+  P += vec2(noise(P*0.004 + ep), noise(P*0.004 - ep + 9.0)) * 18.0*DI - 9.0*DI;
+  FP = floor(P);
+  float asp = Rs.x/Rs.y;
+  vec2 uv = P/Rs;
+  vec2 pc = vec2(uv.x*asp, uv.y);
+  float px = 1.0/Rs.y;
+  float D = uP[14];
+  float dr = uP[8];
+  vec3 col = vec3(0.0);
+  // ---- vertical + horizontal lines (some lean into perspective)
+  float L = 0.0;
+  for(int i = 0; i < 16; i++){
+    float fi = float(i), e = ep + fi*13.1;
+    if(hash1(e*0.71 + 2.0) > uP[2]*D*0.9) continue;
+    bool vert = hash1(e*1.9) < 0.55;
+    float len = vert ? Rs.y : Rs.x, acr = vert ? Rs.x : Rs.y;
+    float x = vert ? P.x : P.y, y = vert ? P.y : P.x;
+    float pos = fract(hash1(e*3.3) + dr*(hash1(fi*5.1) - 0.5)*0.3)*acr;
+    float lean = (hash1(e*11.3) < 0.3 ? (hash1(e*12.7) - 0.5)*0.5 : 0.0);
+    float cx = pos + lean*(y - len*0.5) + (hash1(e*14.1) - 0.5)*80.0*DI*pow((y - len*0.5)/len, 2.0)*4.0;
+    float a0 = hash1(e*4.7)*len, a1 = a0 + (0.1 + hash1(e*6.1)*0.9)*len;
+    float w = 0.5 + 2.0*pow(hash1(e*7.3), 3.0);
+    float br = 0.4 + 0.6*hash1(e*8.9);
+    float m = seg(y, a0, a1, 3.0);
+    if(m <= 0.0) continue;
+    float kind = hash1(e*15.9);
+    float v = stroke(x - cx, y, w, kind, e);
+    float halo = exp(-abs(x - cx)/7.0)*0.12*uP[12];
+    // bright flare where the line ends
+    float cap = exp(-abs(y - a0)/6.0)*exp(-abs(x - cx)/(3.0 + 10.0*exp(-abs(y - a0)/4.0)))*step(0.55, hash1(e*9.7));
+    L += (v + halo)*m*br + cap*0.9;
+  }
+  col += vec3(L)*(0.9 + 0.4*bass);
+  // ---- glow bars: wide bright horizontal bands that flash on the beat
+  float B = 0.0;
+  for(int i = 0; i < 5; i++){
+    float fi = float(i), e = ep + fi*31.7 + 100.0;
+    if(hash1(e*1.3) > uP[3]*D*0.8) continue;
+    float y0 = hash1(e*2.1)*Rs.y, th = 1.5 + 5.0*hash1(e*3.9);
+    float a0 = hash1(e*5.3)*0.5*Rs.x, a1 = a0 + (0.3 + hash1(e*6.7)*0.7)*Rs.x;
+    float d = P.y - y0;
+    float m = seg(P.x, a0, a1, 6.0), ms = seg(P.x, a0 + 0.05*Rs.x, a1 - 0.05*Rs.x, 0.08*Rs.x);
+    B += stroke(d, P.x, th, 0.8, e)*1.2*m + (exp(-abs(d)/30.0)*0.3 + exp(-abs(d)/120.0)*0.05)*uP[12]*ms;
+  }
+  col += vec3(B)*(0.7 + 1.2*kick);
+  // ---- frames: nested rectangles, sometimes with a comb of vertical strokes
+  for(int i = 0; i < 3; i++){
+    float fi = float(i), e = floor(ep*0.5) + fi*17.3 + 300.0;
+    if(hash1(e*1.1) > uP[6]*D) continue;
+    vec2 c = vec2(0.25 + 0.5*hash1(e*2.3), 0.3 + 0.4*hash1(e*3.1));
+    vec2 hs = vec2(0.12 + 0.3*hash1(e*4.3), 0.12 + 0.3*hash1(e*5.9));
+    for(int j = 0; j < 3; j++){
+      vec2 q = abs(uv - c) - hs*(1.0 - float(j)*0.18);
+      float sd = max(q.x*asp, q.y)/px;
+      float t = q.x > q.y/asp ? P.y : P.x;
+      float open = step(0.3, hash1(e*7.0 + float(j)*3.0 + floor((uv.x + uv.y)*6.0)));   // gaps in the frame
+      col += vec3(stroke(sd, t, 1.2, hash1(e + float(j)), e + float(j))*open*0.8 + exp(-abs(sd)/10.0)*0.08*uP[12]*open)*(1.0 - float(j)*0.3);
+    }
+    if(hash1(e*9.1) < 0.4){
+      vec2 q = (uv - c)/hs;
+      float comb = smoothstep(0.25, 0.05, abs(fract(q.x*7.0) - 0.5))*step(abs(q.x), 1.0)*step(abs(q.y), 0.9)*step(0.0, -q.y + 0.5);
+      col += vec3(comb)*0.3*(0.4 + 0.8*hash(FP));
+    }
+  }
+  // ---- scribbles: wavy arcs drawn with the same particle strokes
+  float S = 0.0;
+  for(int i = 0; i < 22; i++){
+    float fi = float(i), e = ep + fi*7.77 + 500.0;
+    if(hash1(e*1.7) > uP[4]*D) continue;
+    vec2 c = vec2(hash1(e*2.9)*asp, hash1(e*3.7))*1.6 - 0.3 + vec2(dr*(hash1(fi) - 0.5)*0.2, 0.0);
+    float rad = 0.15 + 1.1*hash1(e*4.1);
+    vec2 v = pc - c;
+    float an = atan(v.y, v.x);
+    float a0 = hash1(e*5.5)*TAU, span = 0.3 + 1.6*hash1(e*6.3);
+    float da = mod(an - a0 + PI, TAU) - PI;
+    float along = da/span;
+    float wav = 0.04*sin(an*3.0 + e)*hash1(e*8.1) + 0.015*sin(an*11.0 + e*2.0);
+    float d = (length(v) - rad*(1.0 + wav))/px;
+    float m = smoothstep(0.0, 0.08, along)*smoothstep(1.0, 0.6, along);
+    if(m <= 0.0) continue;
+    float kind = hash1(e*12.3) < 0.55 ? 0.0 : hash1(e*13.1)*0.75;        // mostly thin ragged, some dotted / ladder
+    S += stroke(d, da*rad/px, 0.35 + 0.6*hash1(e*9.3), kind, e)*m*(0.35 + 0.65*hash1(e*10.1));
+  }
+  // long straight scratches with a hot streak head
+  for(int i = 0; i < 6; i++){
+    float fi = float(i), e = ep + fi*3.9 + 900.0;
+    if(hash1(e*1.3) > uP[4]*D*0.7) continue;
+    vec2 c = vec2(hash1(e*2.2)*asp, hash1(e*3.3));
+    float an = hash1(e*4.4)*PI;
+    vec2 dv = vec2(cos(an), sin(an));
+    vec2 v = pc - c;
+    float d = dot(v, vec2(-dv.y, dv.x))/px;
+    float t = dot(v, dv), ln = 0.1 + 0.6*hash1(e*5.5);
+    S += stroke(d, t/px, 0.5, hash1(e*6.6)*0.5, e)*smoothstep(ln, 0.0, abs(t))*(0.6 + 0.8*smoothstep(-ln*0.6, ln, t));
+  }
+  col += vec3(S);
+  // ---- star sparks: 4-point flares, flickering
+  float K = 0.0;
+  for(int i = 0; i < 8; i++){
+    float fi = float(i), e = ep + fi*11.3 + 700.0;
+    if(hash1(e*1.9) > uP[5]*D*0.9) continue;
+    vec2 c = vec2(hash1(e*2.7)*asp, hash1(e*3.1));
+    vec2 q = rot(hash1(e*4.9)*PI)*(pc - c);
+    float sz = (0.03 + 0.14*pow(hash1(e*5.3), 2.0))*(0.8 + 0.8*kick);
+    float sx = exp(-abs(q.y)/(px*(1.0 + abs(q.x)*40.0)))*exp(-abs(q.x)/sz);
+    float sy = exp(-abs(q.x)/(px*(1.0 + abs(q.y)*40.0)))*exp(-abs(q.y)/(sz*0.6));
+    float fl = 0.6 + 0.4*sin(uTime*30.0 + fi*7.0);
+    K += (sx + sy*0.8 + exp(-length(q)/(px*3.0))*1.5 + exp(-length(q)/(sz*0.25))*0.25)*fl;
+  }
+  col += vec3(K)*uP[12];
+  // ---- dust specks + faint scanline fuzz
+  col += step(0.9975 - 0.003*uP[7], hash(FP + floor(uTime*30.0)))*0.5;
+  col += vec3(0.012)*hash(vec2(FP.y, floor(uTime*30.0)));
+  col = 1.0 - exp(-col*1.3);
+  // ---- drop: flash to the negative (white page, black lines)
+  float inv = step(0.5, drop*uP[9]*2.0)*step(0.5, hash1(floor(uTime*8.0)) + drop*0.5);
+  col = mix(col, 1.0 - col*1.1, inv);
+  col = mix(col, col*hsv(uP[10], 0.6, 1.25), uP[11]);
+  fragColor = vec4(clamp(col, 0.0, 1.0), 1.0); }`,
+  },
 ];

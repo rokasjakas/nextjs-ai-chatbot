@@ -77,6 +77,9 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Pataisyta: Custom pikselių dydis ir visi pervadinimai (sluoksnio, node'o, faderio, grupės) programoje atidaro įvedimo langą (anksčiau nieko neleido įrašyti)
 - NODES puslapyje naujas **Camera / capture** node'as (kategorija Input): web kamera ar capture plokštė, Camera # (kelios kameros), Fit, Mirror, Zoom, pozicija, šviesumas, kontrastas, sodrumas
 - Node'ų kategorijos turi savo **spalvas** (Input – raudona, generatoriai – mėlyna / violetinė, efektai – oranžinė, spalvos – geltona, transformacijos – žalsvai mėlyna, sujungimai – rožinė, animacija – žalia) – ir dešinio klavišo meniu, ir node'o langelyje
+- Naujas generatorius **Nebula Smoke Star (3D)**: tūrinis dūmų ūkas iš smulkių dalelių, rožinis švytėjimas viduje, 4 spindulių žvaigždės blyksnis, šviesos spinduliai, kamera sukasi aplink
+- Naujas generatorius **Fur Storm (3D)**: besisukantis ir morfinantis „kailio“ gniužulas su motion blur plaukų pluoštais, plaukų kuokštais kraštuose, purslais ir pluoštų tinklu fone
+- Naujas generatorius **Scratch Lines**: nespalvotos iškraipytos linijos (taškinės, „kopėčių“, plyšusios, su dalelių purslais), brūkšniai, rėmai, žvaigždutės, glitch poslinkiai, inversija ant dropo
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**
