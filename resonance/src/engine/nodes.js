@@ -199,6 +199,28 @@ const IMAGE_NODES = [
   },
 ];
 
+// live camera / capture card (webcam, HDMI / SDI capture…) as a node
+IMAGE_NODES.push({
+  type: 'camera', cat: 'Input', label: 'Camera / capture', inputs: [], camera: true,
+  help: 'Live camera or capture card. "Camera #" picks the device (1 = first camera found).',
+  params: [P('dev', 'Camera #', 1, 8, 1, { int: true }), OPT('fit', 'Fit', ['Cover', 'Contain', 'Stretch']), OPT('mirror', 'Mirror', ['No', 'Yes']),
+    P('zoom', 'Zoom', 0.5, 4, 1), P('x', 'Position X', -1, 1, 0, { motion: true }), P('y', 'Position Y', -1, 1, 0, { motion: true }),
+    P('bright', 'Brightness', 0, 3, 1), P('contrast', 'Contrast', 0, 3, 1), P('sat', 'Saturation', 0, 2, 1)],
+  frag: `void main(){
+    float ca = uP[15] > 0.0 ? uP[15] : 16.0/9.0, la = uRes.x/uRes.y; int fit = int(uP[1]+0.5);
+    vec2 uv = (vUv - 0.5 - vec2(uP[4], uP[5])*0.5)/uP[3];
+    if(fit == 0){ if(la > ca) uv.y *= ca/la; else uv.x *= la/ca; }
+    else if(fit == 1){ if(la > ca) uv.x *= la/ca; else uv.y *= ca/la; }
+    uv += 0.5;
+    if(uP[2] > 0.5) uv.x = 1.0 - uv.x;
+    uv.y = 1.0 - uv.y;                                   // video frames are top-down
+    if(uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0){ fragColor = vec4(0); return; }
+    vec3 c = texture(uIn0, uv).rgb;
+    c = (c - 0.5)*uP[7] + 0.5; c *= uP[6];
+    c = mix(vec3(luma(c)), c, uP[8]);
+    fragColor = vec4(clamp(c, 0.0, 1.0), 1.0); }`,
+});
+
 // wrap the existing generators and effects as nodes
 for (const g of GENERATORS) {
   // GPU particle generators (container foam/clouds, swarm) run their own simulation per node
@@ -360,7 +382,9 @@ for (const d of IMAGE_NODES) {
 }
 for (const d of VALUE_NODES) { d.kind = 'value'; d.cat = 'Animate'; d.inputs = []; d.colors = []; NODE_DEFS[d.type] = d; }
 
-export const NODE_CATEGORIES = ['Generate', 'Generators', 'Transform', 'Color', 'Combine', 'Filter', 'Animate'];
+export const NODE_CATEGORIES = ['Input', 'Generate', 'Generators', 'Filter', 'Color', 'Transform', 'Combine', 'Animate'];
+// every category has its own colour: in the right-click menu and on the node boxes
+export const CAT_COLORS = { Input: '#ff5c5c', Generate: '#4f9dff', Generators: '#a774ff', Filter: '#ff8a3d', Color: '#f2cc3d', Transform: '#35c9b5', Combine: '#ec5fa6', Animate: '#7ed957', Output: '#ffffff' };
 
 // ------------------------------------------------------------------ Patch
 let nodeSeq = 1;

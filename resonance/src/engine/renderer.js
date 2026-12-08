@@ -181,7 +181,7 @@ export class Renderer {
     if (st) {
       st.a.dispose(); st.b.dispose();
       for (const f of st.hist.values()) f.dispose();
-      if (st.nodes) for (const ns of st.nodes.values()) { ns.fbo.dispose(); ns.hist?.dispose(); ns.foam?.dispose(); ns.swarm?.dispose(); }
+      if (st.nodes) for (const ns of st.nodes.values()) { ns.fbo.dispose(); ns.hist?.dispose(); ns.foam?.dispose(); ns.swarm?.dispose(); this.stopCamera(ns); }
       if (st.tex) this.gl.deleteTexture(st.tex);
       if (st.swarm) st.swarm.dispose();
       if (st.foam) st.foam.dispose();
@@ -597,6 +597,11 @@ export class Renderer {
       if (!p) continue;
       uP.fill(0);
       def.params.forEach((d, i) => { if (i < 16) uP[i] = P.paramValue(n, d.key, m); });
+      let camTex = null;
+      if (def.camera) {
+        camTex = this.cameraFrame(ns, Math.round(uP[0]) - 1, layer, n.id);
+        uP[15] = ns.cam?.aspect || 0;
+      }
       uC.fill(0);
       def.colors.forEach(([k], i) => { const c = hexToRgb(n.colors[k]); uC[i * 3] = c[0]; uC[i * 3 + 1] = c[1]; uC[i * 3 + 2] = c[2]; });
       ns.fbo.bind();
@@ -612,6 +617,7 @@ export class Renderer {
         const t = src ? src.fbo.tex : this.blackTex;
         if (def.fx) p.tex('uTex', 0, t); else p.tex('uIn' + i, i, t);
       }
+      if (def.camera) p.tex('uIn0', 0, camTex || this.blackTex);
       if (def.feedback) {
         if (!ns.hist) ns.hist = new FBO(gl, this.sw, this.sh);
         p.tex('uPrev', 10, ns.hist.tex);
@@ -652,8 +658,47 @@ export class Renderer {
       }
       this.quad.draw();
     }
-    for (const [id, ns] of st.nodes) if (!P.nodes.has(id)) { ns.fbo.dispose(); ns.hist?.dispose(); ns.foam?.dispose(); ns.swarm?.dispose(); st.nodes.delete(id); }
+    for (const [id, ns] of st.nodes) if (!P.nodes.has(id)) { ns.fbo.dispose(); ns.hist?.dispose(); ns.foam?.dispose(); ns.swarm?.dispose(); this.stopCamera(ns); st.nodes.delete(id); }
     if (layer.patchPreviews) this.drawPatchPreviews(layer, st);
+  }
+
+  // camera node: open the n-th video input once, then upload its newest frame every render
+  cameraFrame(ns, idx, layer, nodeId) {
+    const gl = this.gl;
+    idx = Math.max(0, idx);
+    if (!ns.cam || ns.cam.idx !== idx) {
+      this.stopCamera(ns);
+      const cam = ns.cam = { idx, tex: createTexture(gl, 2, 2), ready: false, aspect: 16 / 9, el: null, stream: null };
+      (async () => {
+        try {
+          // ask once without a device so the browser grants access and reveals device names
+          let devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+          if (!devs.length || !devs[0].deviceId) { const s = await navigator.mediaDevices.getUserMedia({ video: true }); s.getTracks().forEach((t) => t.stop()); devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput'); }
+          if (!devs.length) throw new Error('no camera found');
+          const d = devs[Math.min(idx, devs.length - 1)];
+          const stream = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: d.deviceId }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+          if (ns.cam !== cam) { stream.getTracks().forEach((t) => t.stop()); return; }
+          const v = document.createElement('video');
+          v.muted = true; v.playsInline = true; v.srcObject = stream;
+          v.addEventListener('loadeddata', () => { cam.ready = true; cam.aspect = v.videoWidth / v.videoHeight; });
+          v.play().catch(() => {});
+          cam.el = v; cam.stream = stream; cam.label = d.label;
+        } catch (e) { cam.error = 'Camera: ' + e.message; }
+      })();
+    }
+    const cam = ns.cam;
+    if (cam.error) (layer.nodeErrors ||= {})[nodeId] = cam.error;
+    if (!cam.ready || !cam.el || cam.el.readyState < 2) return null;
+    gl.bindTexture(gl.TEXTURE_2D, cam.tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, cam.el);
+    return cam.tex;
+  }
+  stopCamera(ns) {
+    if (!ns.cam) return;
+    ns.cam.stream?.getTracks().forEach((t) => t.stop());
+    if (ns.cam.el) ns.cam.el.srcObject = null;
+    this.gl.deleteTexture(ns.cam.tex);
+    ns.cam = null;
   }
 
   // node editor thumbnails: every tile is drawn into one strip of the default framebuffer, then the

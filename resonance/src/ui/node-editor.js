@@ -1,5 +1,6 @@
 // Node editor (TouchDesigner / Notch style) for the selected layer's node patch.
-import { NODE_DEFS, NODE_CATEGORIES, PATCH_PRESETS } from '../engine/nodes.js';
+import { NODE_DEFS, NODE_CATEGORIES, PATCH_PRESETS, CAT_COLORS } from '../engine/nodes.js';
+const catColor = (d) => CAT_COLORS[d.type === 'output' ? 'Output' : d.cat] || (d.kind === 'value' ? CAT_COLORS.Animate : '#9a9a9a');
 import { h, field, paramControl, openPopover, closePopover, askText } from './widgets.js';
 
 const $ = (id) => document.getElementById(id);
@@ -245,7 +246,7 @@ export class NodeEditor {
     const outPort = def.type === 'output' ? null : h('span', { class: 'ne-port out ' + def.kind, title: def.kind === 'image' ? 'Image output: drag to an image input' : 'Value output: drag to any parameter' });
     const fb = n.fader !== null && this.patch.faders[n.fader] ? h('span', { class: 'ne-fbadge', title: 'Scaled by fader ' + (n.fader + 1) }, 'F' + (n.fader + 1) + ' ' + this.patch.faders[n.fader].name) : null;
     const head = h('div', { class: 'ne-head' }, h('span', { class: 'ne-title' }, def.label), fb, outPort);
-    const el = h('div', { class: `ne-node kind-${def.kind}${def.type === 'output' ? ' is-output' : ''}${this.selected === n.id ? ' sel' : ''}`, 'data-id': n.id });
+    const el = h('div', { class: `ne-node kind-${def.kind}${def.type === 'output' ? ' is-output' : ''}${this.selected === n.id ? ' sel' : ''}`, 'data-id': n.id, style: '--cc:' + catColor(def) });
     el.append(head);
     if (n.inputNames.length) {
       const box = h('div', { class: 'ne-inputs' });
@@ -533,8 +534,8 @@ export class NodeEditor {
       const list = h('div', { class: 'ne-menu' });
       // empty search: categories first; click one to see its nodes. Typing searches everything.
       let cat = null;
-      const CAT_NAMES = { Generate: 'Generate (shapes, noise…)', Generators: 'Generators (scenes, particles…)', Transform: 'Transform', Color: 'Color', Combine: 'Combine / mix', Filter: 'Effects / filters', Animate: 'Animate (LFO, audio, random…)' };
-      const item = (d, showCat) => h('button', { class: 'ne-item ' + d.kind, title: d.help || '', onclick: () => {
+      const CAT_NAMES = { Generate: 'Generate (shapes, noise…)', Generators: 'Generators (scenes, particles…)', Transform: 'Transform', Color: 'Color', Combine: 'Combine / mix', Filter: 'Effects / filters', Animate: 'Animate (LFO, audio, random…)', Input: 'Input (camera / capture)' };
+      const item = (d, showCat) => h('button', { class: 'ne-item ' + d.kind, title: d.help || '', style: '--cc:' + catColor(d), onclick: () => {
         closePopover();
         const n = this.patch.addNode(d.type, at[0], at[1]);
         this.build();
@@ -554,7 +555,7 @@ export class NodeEditor {
         if (!cat) {
           for (const c of NODE_CATEGORIES) {
             const count = Object.values(NODE_DEFS).filter((d) => d.cat === c).length;
-            list.append(h('button', { class: 'ne-catbtn', onclick: () => { cat = c; render(); search.focus(); } }, h('span', {}, CAT_NAMES[c] || c), h('span', { class: 'dim' }, count + ' ›')));
+            list.append(h('button', { class: 'ne-catbtn', style: '--cc:' + (CAT_COLORS[c] || '#9a9a9a'), onclick: () => { cat = c; render(); search.focus(); } }, h('span', {}, h('i', { class: 'ne-dot' }), CAT_NAMES[c] || c), h('span', { class: 'dim' }, count + ' ›')));
           }
           return;
         }
@@ -614,7 +615,7 @@ export class NodeEditor {
         paramControl(this.layer.sourceParams._speed, this.app),
         h('div', { class: 'hint' }, [
           'How it works:',
-          '• Orange wires carry images: generators → transforms → color → Output.',
+          '• White wires carry images: generators → transforms → color → Output.',
           '• Blue wires carry values: LFO, Wander, Random, Audio, Envelope drive any parameter (its little bar turns blue).',
           '• Automation speed: wire a value into an LFO\'s Speed, or change Speed here.',
           '• Right-click / double-click empty space to add nodes. Click a wire to remove it. Del deletes, Ctrl+D duplicates.',

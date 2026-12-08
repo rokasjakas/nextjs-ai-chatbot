@@ -404,3 +404,13 @@ body.map-key .mappable::before { background: #3ddc9714; }
 .ask-f span { width: 60px; color: var(--dim); }
 .ask-f input { flex: 1; }
 .ask-b { display: flex; justify-content: flex-end; gap: 6px; }
+
+/* node categories have their own colour (menu + node boxes) */
+.ne-node { border-color: color-mix(in srgb, var(--cc, #555) 45%, #2a2a2a); }
+.ne-node .ne-head { background: linear-gradient(90deg, color-mix(in srgb, var(--cc, #555) 38%, #161616), color-mix(in srgb, var(--cc, #555) 14%, #161616)); border-bottom-color: color-mix(in srgb, var(--cc, #555) 50%, #222); }
+.ne-node .ne-head::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--cc, #555); border-radius: 7px 0 0 0; }
+.ne-item.value, .ne-item.image { border-left: 3px solid var(--cc, #9a9a9a); }
+.ne-item:hover { background: color-mix(in srgb, var(--cc, #555) 22%, var(--panel2)); }
+.ne-catbtn { border-left: 3px solid var(--cc, #9a9a9a); }
+.ne-catbtn:hover { background: color-mix(in srgb, var(--cc, #555) 22%, var(--panel2)); }
+.ne-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--cc); margin-right: 7px; vertical-align: 0; }

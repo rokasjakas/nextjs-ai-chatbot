@@ -75,6 +75,8 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Nauja tema: tamsiai tamsiai pilka ir balta, šriftas **Share Tech** (SIL Open Font License, įdėtas į programą)
 - Nauja programos ikona (O raidė: pusė dar „renkasi“ pikseliais, pusė užbaigta), atnaujinimo ekranas – tokia pati HUD logotipo animacija kaip paleidžiant
 - Pataisyta: Custom pikselių dydis ir visi pervadinimai (sluoksnio, node'o, faderio, grupės) programoje atidaro įvedimo langą (anksčiau nieko neleido įrašyti)
+- NODES puslapyje naujas **Camera / capture** node'as (kategorija Input): web kamera ar capture plokštė, Camera # (kelios kameros), Fit, Mirror, Zoom, pozicija, šviesumas, kontrastas, sodrumas
+- Node'ų kategorijos turi savo **spalvas** (Input – raudona, generatoriai – mėlyna / violetinė, efektai – oranžinė, spalvos – geltona, transformacijos – žalsvai mėlyna, sujungimai – rožinė, animacija – žalia) – ir dešinio klavišo meniu, ir node'o langelyje
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**
