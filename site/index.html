@@ -2,7 +2,7 @@
 <html lang="lt">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-I8QKTXObcBIaskpIf8zmEe/4kzZOKjPyYbtmYSGj0vE=' 'sha256-EWo4xi0kFZK8mN8dHOunU1kWyx/eLOl3SLHPZoP2B1I=' 'sha256-ft7aXfKw9X/cLsrIhdjLexQS+QM8CUd5ST6H4f9qxPU=' 'sha256-146IJ2YFnli0sfqTrrVnh7sGvzREEd2xVPK0YmqhWJo=' 'sha256-EXWfBoTUsRSR4SVoYsW41o/L8GRefsf+sA6ZDxv2lBw=' 'sha256-dVaPYZgWwbULaDaZIU/nodhTesj7KNU+0rbYCGJu+zo=' 'sha256-rxFEfFc0A9FWAjsf153/OPwo6XvMlWmnItM1i6NQF5E=' 'sha256-LthL4LE/hYceL8O3CrTaqdf+AkhMJEC2PSY9nVYTPZE=' 'sha256-uhreRvNYTAIbjBaKW8VCwnIdhF2RzdJpjJZSDWh4TSM=' 'sha256-gJgdMdFll5uejkG81JqlQfggHNvSi/OEkX2ehPgXt6A=' 'sha256-fxFYfxPTIVp2xsE7rqj7CNBcj9enSGaipx4YzXXT4y0=' https://cdn.jsdelivr.net https://c.dailywebrtc.net; worker-src 'self' blob: https://cdn.jsdelivr.net https://c.dailywebrtc.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com https://yakmikxkcudwloxruhvx.supabase.co; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' blob: https: wss://yakmikxkcudwloxruhvx.supabase.co wss://*.daily.co wss://*.dailywebrtc.net wss://*.dailywebrtc.com; frame-src 'self' blob: data: https:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-I8QKTXObcBIaskpIf8zmEe/4kzZOKjPyYbtmYSGj0vE=' 'sha256-EWo4xi0kFZK8mN8dHOunU1kWyx/eLOl3SLHPZoP2B1I=' 'sha256-ft7aXfKw9X/cLsrIhdjLexQS+QM8CUd5ST6H4f9qxPU=' 'sha256-146IJ2YFnli0sfqTrrVnh7sGvzREEd2xVPK0YmqhWJo=' 'sha256-EXWfBoTUsRSR4SVoYsW41o/L8GRefsf+sA6ZDxv2lBw=' 'sha256-o/4Z8QgvBo6d0fgiGKIdc3mAos8Q4wbPm1IevyJjCi8=' 'sha256-rxFEfFc0A9FWAjsf153/OPwo6XvMlWmnItM1i6NQF5E=' 'sha256-LthL4LE/hYceL8O3CrTaqdf+AkhMJEC2PSY9nVYTPZE=' 'sha256-uhreRvNYTAIbjBaKW8VCwnIdhF2RzdJpjJZSDWh4TSM=' 'sha256-gJgdMdFll5uejkG81JqlQfggHNvSi/OEkX2ehPgXt6A=' 'sha256-fxFYfxPTIVp2xsE7rqj7CNBcj9enSGaipx4YzXXT4y0=' https://cdn.jsdelivr.net https://c.dailywebrtc.net; worker-src 'self' blob: https://cdn.jsdelivr.net https://c.dailywebrtc.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com https://yakmikxkcudwloxruhvx.supabase.co; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' blob: https: wss://yakmikxkcudwloxruhvx.supabase.co wss://*.daily.co wss://*.dailywebrtc.net wss://*.dailywebrtc.com; frame-src 'self' blob: data: https:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <script>
 // saskaitos.eventsolutions.lt: the freelancers' invoice page (no app account)
 if(/^saskaitos\./.test(location.hostname)) location.replace((location.protocol==='https:' ? '/saskaitos' : '/saskaitos.html')+location.search);
@@ -8493,6 +8493,7 @@ function loadState(){
   }catch(e){ return defaultState(); }
 }
 function saveState(){
+  if(typeof allItemsReset==='function') allItemsReset();
   // while the app's code is still starting (old saved data tidied at start), the rights and the sync further down are
   // not ready yet: only keep it in this browser – checking rights then broke the whole start (TEAM_TABS not ready)
   const ready = !!window.__esBoot;
@@ -8607,7 +8608,25 @@ function fmt(n,d){ if(n===null||n===undefined||isNaN(n)) return '—'; return Nu
 function esc(s){ return String(s===undefined||s===null?'':s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
 /* ---------- merged item view (defaults + overrides) ---------- */
+/* allItems() / getItem() were rebuilt on every call: the project search called them hundreds of times per key press (lag).
+   Now kept for one pass of the code (cleared right after, and at once when the item data changes: saveState / updateItem /
+   new STATE objects / inventory reload). Callers get a copy of the list; the items are shared – read them, change via updateItem. */
+var _AI;   // var + made on first use: saveState runs during start, before this line
+function _aiObj(){ return _AI || (_AI = { a:{}, m:null, ov:null, cu:null, sr:null, k:'', t:0 }); }
+function allItemsReset(){ const A = _aiObj(); A.a = {}; A.m = null; A.k = ''; }
+function _aiFresh(){
+  _aiObj();
+  const k = STATE.customItems.length+'|'+(STATE.subrentItems||[]).length+'|'+(typeof STK!=='undefined' ? STK.stamp+':'+(STK.qv||0)+':'+(STK.qlogV||0)+':'+STK.loaded : '');
+  if(_AI.ov!==STATE.itemOverrides || _AI.cu!==STATE.customItems || _AI.sr!==STATE.subrentItems || _AI.k!==k){
+    allItemsReset(); _AI.ov = STATE.itemOverrides; _AI.cu = STATE.customItems; _AI.sr = STATE.subrentItems; _AI.k = k; }
+  if(!_AI.t) _AI.t = setTimeout(()=>{ _AI.t = 0; allItemsReset(); }, 0);
+}
 function allItems(withSubrent){
+  _aiFresh(); const key = withSubrent ? 1 : 0;
+  if(!_AI.a[key]) _AI.a[key] = allItemsBuild(withSubrent);
+  return _AI.a[key].slice();
+}
+function allItemsBuild(withSubrent){
   const merged = RAW_ITEMS.map(it=>{
     const ov = STATE.itemOverrides[it.id] || {};
     const m = Object.assign({}, it, ov, {isCustom:false});
@@ -8622,9 +8641,14 @@ function allItems(withSubrent){
   if(q){ merged.forEach(m=>{ const v = q[String(m.id)]; if(v!=null) m.qty = v; }); custom.forEach(m=>{ const v = q[String(m.id)]; if(v!=null) m.qty = v; }); }
   return merged.concat(custom, sub);
 }
-function getItem(id){ return allItems(true).find(i=>String(i.id)===String(id)); }
+function getItem(id){
+  _aiFresh();
+  if(!_AI.m){ if(!_AI.a[1]) _AI.a[1] = allItemsBuild(true); _AI.m = new Map(); _AI.a[1].forEach(i=>{ const k = String(i.id); if(!_AI.m.has(k)) _AI.m.set(k, i); }); }
+  return _AI.m.get(String(id));
+}
 
 function updateItem(id, patch){
+  allItemsReset();
   const idStr = String(id);
   const custom = STATE.customItems.find(i=>String(i.id)===idStr);
   if(custom){ Object.assign(custom, patch); }
@@ -17760,11 +17784,11 @@ function npGear(body){
     npTouch(true); toast('✓ '+s.name+': nauji daiktai patvirtinti');
   };
   const q = document.getElementById('npWhQ');
-  q.oninput = ()=>{ NP.whQ = q.value; npTree(idx); };
+  q.oninput = ()=>{ NP.whQ = q.value; clearTimeout(NP.whT); NP.whT = setTimeout(()=>npTree(idx), 90); };
   // Enter in the search adds the quantity next to it (npWhN) of the first item found; ↓ goes into the list
   q.onkeydown = e=>{
     if(e.key==='ArrowDown'){ e.preventDefault(); const f = document.querySelector('#npTree [data-tq]'); if(f){ f.focus(); f.select(); } }
-    else if(e.key==='Enter'){ e.preventDefault(); const f = document.querySelector('#npTree [data-tq]'), t = document.getElementById('npTree');
+    else if(e.key==='Enter'){ e.preventDefault(); if(NP.whT){ clearTimeout(NP.whT); NP.whT = 0; npTree(idx); } const f = document.querySelector('#npTree [data-tq]'), t = document.getElementById('npTree');
       if(!q.value.trim() || !f || !t || !t._add || /^(cnew:|new:sub)$/.test(f.dataset.tq)){ if(f){ f.focus(); f.select(); } return; }   // a new own item / subrent: the quantity is typed there
       f.value = NP.whN||1; t._add(f.dataset.tq); setTimeout(()=>{ const q2 = document.getElementById('npWhQ'); if(q2 && !document.querySelector('.modal')){ q2.focus(); q2.select(); } }, 0); } };
   const qn = document.getElementById('npWhN');
@@ -26993,7 +27017,7 @@ function tkNotify(id, event){ try{ notifyCall({ kind:'task', task_id:id, event }
    only admins see them and answer: fixed / accepted / rejected. The author
    gets a notification and a note in the app when it is answered.
    ============================================================ */
-const APP_VER = 'v871';
+const APP_VER = 'v872';
 const FB = { ok:null, list:[], ch:null, errs:[], filter:'new', kind:'', open:null };
 const FB_ST = {
   new:{ t:'Naujas', c:'var(--warn)' }, progress:{ t:'Taisoma', c:'#4E9BC9' },
@@ -47638,10 +47662,11 @@ function grCanChange(g){ return grCanManage() || grMine(g); }
 // how many of an item are out of the warehouse now (broken / lost / written off)
 function grOut(itemId){
   if(!GR.loaded || itemId==null) return 0;
-  const id = String(itemId); let n = 0;
-  GR.list.forEach(g=>{ if(String(g.item_id)!==id) return;
-    if((g.status==='open' && (g.kind==='lost' || g.state==='broken')) || g.status==='written_off') n += (+g.qty||0); });
-  return n;
+  if(!GR._out || GR._outL!==GR.list || GR._outN!==GR.list.length){
+    const m = {}; GR.list.forEach(g=>{ if((g.status==='open' && (g.kind==='lost' || g.state==='broken')) || g.status==='written_off'){ const k = String(g.item_id); m[k] = (m[k]||0) + (+g.qty||0); } });
+    GR._out = m; GR._outL = GR.list; GR._outN = GR.list.length; setTimeout(()=>{ GR._out = null; }, 0);   // a changed issue: next pass counts again
+  }
+  return GR._out[String(itemId)] || 0;
 }
 // two lines at a quantity (the user's wish): the total and how many of them work
 function qtyWorkHtml(itemId, total){
@@ -58082,6 +58107,7 @@ const BTN_ICONS = {"↓": "<path d=\"M12 3v12\"/><path d=\"m7 10 5 5 5-5\"/><pat
 })();
 /* ---------- Atnaujinimai: kas pakeista ir pridėta (nuo 2026-09-22), naujausi viršuje ---------- */
 const CHANGELOG = [
+  { d:'2026-12-08 15:10', v:'v872', k:'fix', t:'Greitesnė paieška Projektuose (ir visoje programoje)', f:'Rašant daikto pavadinimą Projektų Įrangoje nebelaguoja: sandėlio sąrašas nebeperskaičiuojamas šimtus kartų kiekvienam klavišui, sugadintų skaičius suskaičiuojamas vieną kartą. Pagreitėja ir kiti puslapiai, kur rodoma daug daiktų.' },
   { d:'2026-12-08 14:30', v:'v871', k:'new', t:'Projektai: savo skyriaus daiktai pirmi, kiekis prie paieškos, elektrifikacija PDF', f:'Įrangoje pasirinkus Šviesą (Garsą, Video, Elektrifikaciją) viršuje – tik to skyriaus daiktai, po jais „Panašūs daiktai kituose skyriuose“. Šalia paieškos – kiekis: įrašai 10, surandi daiktą, Enter – įdeda 10, ir taip toliau. PDF: galima pažymėti, kurias elektrifikacijos grupes įtraukti.' },
   { d:'2026-12-08 13:30', v:'v870', k:'fix', t:'Įrangos kiekis – iš paskutinės inventorizacijos', f:'Kai daiktas yra keliuose inventorizacijos skyriuose (pvz. Gravity Pole – Šviesa ir Konstrukcijos), Įrangos ir projektų kiekis imamas tik iš naujausio skaičiavimo, senų skyrių skaičiai nebesumuojami. Dėžės / tašės, susietos su pačiu prietaisu (Pulse Bar S case), atskirtos į savo daiktą.' },
   { d:'2026-12-04 14:30', v:'v869', k:'new', t:'Inventorizacija kompaktiškiau', f:'Kai Įrangoje daiktas vadinasi taip pat, po pavadinimu nebekartojama „↔ pavadinimas“ – tik maža nuorodos žymė šalia (paspaudus – pakeisti ar atsieti). Antra eilutė lieka, kai Įrangoje pavadinimas kitoks.' },
