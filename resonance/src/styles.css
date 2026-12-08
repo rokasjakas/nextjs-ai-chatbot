@@ -394,3 +394,13 @@ body.map-key .mappable::before { background: #3ddc9714; }
 #splash.persist { cursor: default; z-index: 10000; }
 #splash .splash-bar { position: absolute; left: 50%; top: calc(50% + min(4.4vw, 92px) + 34px); width: min(320px, 40vw); height: 2px; transform: translateX(-50%); background: #ffffff1a; overflow: hidden; }
 #splash .splash-bar i { display: block; width: 35%; height: 100%; background: #fff; animation: uo-bar 1.2s ease-in-out infinite; }
+
+/* input dialog (replaces window.prompt, which Electron does not support) */
+.ask-back { position: fixed; inset: 0; z-index: 20000; background: #0009; display: flex; align-items: center; justify-content: center; }
+.ask { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; min-width: 300px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 20px 60px #000c; }
+.ask-t { font-weight: 700; letter-spacing: .05em; }
+.ask-f { display: flex; align-items: center; gap: 8px; }
+.ask-f span:empty { display: none; }
+.ask-f span { width: 60px; color: var(--dim); }
+.ask-f input { flex: 1; }
+.ask-b { display: flex; justify-content: flex-end; gap: 6px; }

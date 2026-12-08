@@ -74,6 +74,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Visos sekcijos, efektai ir spalvų valdikliai **išsiskleidžia / susiskleidžia** (▾ / ▸ – paspausk antraštę), būsena įsimenama
 - Nauja tema: tamsiai tamsiai pilka ir balta, šriftas **Share Tech** (SIL Open Font License, įdėtas į programą)
 - Nauja programos ikona (O raidė: pusė dar „renkasi“ pikseliais, pusė užbaigta), atnaujinimo ekranas – tokia pati HUD logotipo animacija kaip paleidžiant
+- Pataisyta: Custom pikselių dydis ir visi pervadinimai (sluoksnio, node'o, faderio, grupės) programoje atidaro įvedimo langą (anksčiau nieko neleido įrašyti)
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

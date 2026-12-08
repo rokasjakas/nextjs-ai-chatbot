@@ -1,6 +1,6 @@
 // Node editor (TouchDesigner / Notch style) for the selected layer's node patch.
 import { NODE_DEFS, NODE_CATEGORIES, PATCH_PRESETS } from '../engine/nodes.js';
-import { h, field, paramControl, openPopover, closePopover } from './widgets.js';
+import { h, field, paramControl, openPopover, closePopover, askText } from './widgets.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -91,7 +91,7 @@ export class NodeEditor {
       for (const n of members) { const r = this.els.get(n.id); if (r) r.el.style.display = g.collapsed ? 'none' : ''; }
       if (g.x === undefined) { g.x = Math.min(...members.map((n) => n.x)); g.y = Math.min(...members.map((n) => n.y)); }
       const title = h('span', { class: 'ne-gtitle', title: 'Double-click to rename' }, g.name || 'Group');
-      title.ondblclick = (e) => { e.stopPropagation(); const nm = prompt('Group name', g.name || 'Group'); if (nm) { g.name = nm; this.buildGroups(); } };
+      title.ondblclick = async (e) => { e.stopPropagation(); const nm = await askText('Group name', g.name || 'Group'); if (nm) { g.name = nm; this.buildGroups(); } };
       if (g.collapsed) {
         const list = h('div', { class: 'ne-glist' }, ...members.map((n) => h('div', { class: 'ne-gitem ' + n.def.kind }, n.label)));
         const head = h('div', { class: 'ne-ghead' }, h('span', { class: 'ne-gtw' }, '▸'), title, h('span', { class: 'dim' }, String(members.length)));
@@ -153,13 +153,13 @@ export class NodeEditor {
     }
   }
 
-  groupSelected() {
+  async groupSelected() {
     const ids = [...this.multi].filter((id) => this.patch.nodes.has(id));
     if (!ids.length) return;
     // a node belongs to one group: take the chosen nodes out of their old groups first
     for (const g of this.patch.groups) g.nodes = g.nodes.filter((id) => !ids.includes(id));
     this.patch.groups = this.patch.groups.filter((g) => g.nodes.length);
-    const name = prompt('Group name', 'Group ' + (this.patch.groups.length + 1));
+    const name = await askText('Group name', 'Group ' + (this.patch.groups.length + 1));
     if (name === null) return;
     this.patch.groups.push({ id: 'g' + Date.now().toString(36), name: name || 'Group', nodes: ids, collapsed: true });
     this.multi.clear();
@@ -177,7 +177,7 @@ export class NodeEditor {
     openPopover(this.contextAnchor(e), (pop) => {
       pop.append(h('div', { style: 'font-weight:700' }, g.name || 'Group'),
         h('button', { onclick: () => { closePopover(); g.collapsed = !g.collapsed; this.build(); } }, g.collapsed ? 'Open group' : 'Fold group'),
-        h('button', { onclick: () => { closePopover(); const nm = prompt('Group name', g.name); if (nm) { g.name = nm; this.buildGroups(); } } }, 'Rename'),
+        h('button', { onclick: async () => { closePopover(); const nm = await askText('Group name', g.name); if (nm) { g.name = nm; this.buildGroups(); } } }, 'Rename'),
         h('button', { onclick: () => { closePopover(); this.ungroup(g); } }, 'Ungroup (keep the nodes)'));
     });
   }

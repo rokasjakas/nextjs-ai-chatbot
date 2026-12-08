@@ -7,7 +7,7 @@ import { EFFECTS } from '../engine/effects.js';
 import { makeParams } from '../engine/params.js';
 import { makeSlice, resampleSlice } from '../engine/mapping.js';
 import { Midi } from '../engine/midi.js';
-import { h, select, field, paramControl, vFader, liveEl, updateLive, openPopover, closePopover, getPalettes, setPalettes } from './widgets.js';
+import { h, select, field, paramControl, vFader, liveEl, updateLive, openPopover, closePopover, getPalettes, setPalettes, askFields, askText } from './widgets.js';
 import { setupCollapse } from './collapse.js';
 import { ControlMap } from './control-map.js';
 import { MappingEditor } from './mapping-editor.js';
@@ -194,11 +194,11 @@ class App {
     const rk = obj.res ? `${obj.res.w}x${obj.res.h}` : '';
     const opts = [['', defLabel], ...LAYER_SIZES.map(([w, hh]) => [`${w}x${hh}`, `${w} × ${hh}`]), ['custom', 'Custom…']];
     if (rk && !opts.some((o) => o[0] === rk)) opts.splice(1, 0, [rk, obj.res.w + ' × ' + obj.res.h]);
-    return select(opts, rk, (v) => {
+    return select(opts, rk, async (v) => {
       if (v === 'custom') {
-        const s = prompt(promptLabel + ' (width x height)', rk || '1280x720');
-        const m = s && s.match(/(\d+)\s*[x×*, ]\s*(\d+)/);
-        if (m) obj.res = { w: Math.max(16, Math.min(7680, +m[1])), h: Math.max(16, Math.min(7680, +m[2])) };
+        const cur = obj.res || { w: 1280, h: 720 };
+        const r = await askFields(promptLabel + ' (pixels)', [{ label: 'Width', value: cur.w, type: 'number', min: 16, max: 7680, step: 1 }, { label: 'Height', value: cur.h, type: 'number', min: 16, max: 7680, step: 1 }]);
+        if (r && +r[0] > 0 && +r[1] > 0) obj.res = { w: Math.max(16, Math.min(7680, Math.round(+r[0]))), h: Math.max(16, Math.min(7680, Math.round(+r[1]))) };
       } else if (!v) obj.res = null;
       else { const [w, hh] = v.split('x').map(Number); obj.res = { w, h: hh }; }
       done();
@@ -656,7 +656,7 @@ class App {
       const solo = h('button', { class: 'icon solo' + (D.solo ? ' on' : ''), title: 'Solo' }, 'S');
       solo.onclick = (e) => { e.stopPropagation(); D.solo = !D.solo; solo.classList.toggle('on', D.solo); };
       const name = h('span', { class: 'name', title: 'Click = select · double-click = rename' }, D.name);
-      name.ondblclick = () => { const n = prompt('Layer name', D.name); if (n) { D.name = n; this.renderLayers(); this.renderMixer(); this.renderInspector(); } };
+      name.ondblclick = async () => { const n = await askText('Layer name', D.name); if (n) { D.name = n; this.renderLayers(); this.renderMixer(); this.renderInspector(); } };
       this.cmap.bind(name, this.cmap.deck(D));
       const up = h('button', { class: 'icon', title: 'Move up', disabled: idx === 0 }, '▲');
       up.onclick = (e) => { e.stopPropagation(); [layers[idx - 1], layers[idx]] = [layers[idx], layers[idx - 1]]; this.renderLayers(); };
@@ -725,7 +725,7 @@ class App {
       const sel = D.selected === i;
       const head = h('button', { class: 'mx-name' + (sel ? ' on' : ''), title: 'Select node · double-click = rename' }, `${i + 1} ${ch.name}`);
       head.onclick = () => this.selectNode(D, ch);
-      head.ondblclick = () => { const n = prompt('Node name', ch.name); if (n) { ch.name = n; this.renderLayers(); this.renderMixer(); this.renderInspector(); } };
+      head.ondblclick = async () => { const n = await askText('Node name', ch.name); if (n) { ch.name = n; this.renderLayers(); this.renderMixer(); this.renderInspector(); } };
       this.cmap.bind(head, this.cmap.node(D, ch));
       const blend = select(BLEND_MODES.map((b, k) => [String(k), b]), String(ch.blend), (v) => { ch.blend = +v; if (sel) this.renderInspector(); }, { title: 'Blend mode of this node over the nodes left of it', class: 'mx-blend' });
       const vis = h('button', { class: 'icon small vis' + (ch.visible ? '' : ' off'), title: 'Mute / unmute node' }, 'M');
@@ -776,7 +776,7 @@ class App {
     P.faders.forEach((F, i) => {
       const nodes = P.faderNodes(i);
       const name = h('button', { class: 'mx-name' + (nodes.length ? ' on' : ''), title: 'Double-click = rename' }, `${i + 1} ${F.name}`);
-      name.ondblclick = () => { const n = prompt('Fader name', F.name); if (n) { F.rename(n); this.renderMixer(); this.nodeEditor.build?.(); } };
+      name.ondblclick = async () => { const n = await askText('Fader name', F.name); if (n) { F.rename(n); this.renderMixer(); this.nodeEditor.build?.(); } };
       const list = h('div', { class: 'mx-clip dim', title: nodes.map((n) => n.label).join(', ') || 'No nodes yet: right-click a node on the Nodes page → Fader ' + (i + 1) }, nodes.length ? nodes.length + ' node' + (nodes.length > 1 ? 's' : '') + ': ' + nodes.map((n) => n.label).join(', ') : '— empty —');
       const blend = select(BLEND_MODES.map((b, k) => [String(k), b]), String(F.blend || 0), (v) => { F.blend = +v; }, { title: 'How the nodes on this fader mix into Output (Normal, Add, Screen, Difference…)', class: 'mx-blend' });
       fb.append(h('div', { class: 'strip' + (nodes.length ? '' : ' muted') }, name, list, vFader(F.param, this, () => F.live), blend));

@@ -389,3 +389,29 @@ function colorControl(p, app, opts) {
   renderBody();
   return el;
 }
+
+// ------------------------------------------------------------------ text / size input dialog
+// window.prompt() does not work in the desktop app (Electron), so every name / size question uses this.
+// fields: [{ label, value, type }]; resolves to the array of entered strings, or null when cancelled.
+export function askFields(title, fields) {
+  return new Promise((resolve) => {
+    const back = h('div', { class: 'ask-back' });
+    const inputs = fields.map((f) => h('input', { type: f.type || 'text', value: f.value ?? '', min: f.min, max: f.max, step: f.step }));
+    const ok = h('button', { class: 'active' }, 'OK'), cancel = h('button', {}, 'Cancel');
+    const box = h('div', { class: 'ask' }, h('div', { class: 'ask-t' }, title),
+      ...fields.map((f, i) => h('label', { class: 'ask-f' }, h('span', {}, f.label), inputs[i])),
+      h('div', { class: 'ask-b' }, cancel, ok));
+    back.append(box);
+    document.body.append(back);
+    const close = (v) => { back.remove(); resolve(v); };
+    ok.onclick = () => close(inputs.map((i) => i.value));
+    cancel.onclick = () => close(null);
+    back.addEventListener('pointerdown', (e) => { if (e.target === back) close(null); });
+    for (const i of inputs) i.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') ok.click(); if (e.key === 'Escape') close(null); });
+    setTimeout(() => { inputs[0]?.focus(); inputs[0]?.select(); }, 0);
+  });
+}
+export async function askText(title, value = '') {
+  const r = await askFields(title, [{ label: '', value }]);
+  return r ? r[0] : null;
+}
