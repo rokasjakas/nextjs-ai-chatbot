@@ -649,13 +649,17 @@ void main(){
       P('glow', 'Core glow', 0, 2, 1), P('rays', 'Light rays', 0, 1, 0.45), P('star', 'Star flare', 0, 2, 1),
       P('hue', 'Glow hue', 0, 1, 0.975), P('smoke', 'Smoke brightness', 0, 2, 1), P('dust', 'Dust sparkle', 0, 1, 0.6),
       P('fringe', 'Colour fringe', 0, 1, 0.4), P('size', 'Cloud size', 0.5, 2, 1), P('react', 'Audio react', 0, 2, 1),
+      OPT('quality', 'Quality (GPU load)', ['Fast', 'Balanced', 'High'], 0),
     ],
     frag: LIB + `
-float fbm3(vec3 p){ float v = 0.0, a = 0.5; for(int i = 0; i < 4; i++){ v += a*noise3(p); p = p*2.03 + vec3(3.1, 1.7, 5.3); a *= 0.5; } return v; }
+int OCT;
+float fbm3(vec3 p){ float v = 0.0, a = 0.5; for(int i = 0; i < 4; i++){ if(i >= OCT) break; v += a*noise3(p); p = p*2.03 + vec3(3.1, 1.7, 5.3); a *= 0.5; } return v + a*0.5; }
 float T, S, WI, DE;
 float dens(vec3 p){
+  if(length(p) > 1.45*S) return 0.0;                     // outside the cloud: skip all the noise
   vec3 q = p*1.25/S;
-  vec3 w = vec3(noise3(q*0.9 + vec3(0.0, 0.0, T*0.3)), noise3(q*0.9 + vec3(5.2, 1.3, -T*0.25)), noise3(q*0.9 + vec3(2.7, 8.1, T*0.2)));
+  float w0 = noise3(q*0.9 + vec3(0.0, 0.0, T*0.3));
+  vec3 w = vec3(w0, noise3(q*0.9 + vec3(5.2, 1.3, -T*0.25)), fract(w0*7.3 + 0.37));   // 2 noises instead of 3
   float n = fbm3(q*1.7 + (w - 0.5)*3.8 + vec3(0.0, T*0.12, 0.0));
   float rid = 1.0 - abs(2.0*n - 1.0)*5.0;               // thin sheets along an iso-surface = smoke filaments
   float r = length(p)/S;
@@ -667,6 +671,8 @@ float dens(vec3 p){
 }
 void main(){
   T = uP[0]; S = uP[12]; WI = uP[4];
+  int Q = int(uP[14] + 0.5);
+  OCT = Q == 0 ? 3 : 4;
   float R = uP[13];
   float bass = uBass*R, kick = exp(-uKick*5.0)*R, drop = clamp(uDrop*R, 0.0, 1.0);
   DE = uP[3]*(0.9 + 0.3*bass);
@@ -679,18 +685,23 @@ void main(){
   vec3 rd = normalize(fw*1.6 + rt*p.x + up*p.y);
   // ---- march the smoke (front to back)
   vec3 col = vec3(0.0); float tr = 1.0;
-  const int N = 28;
-  float t0 = 3.0 - 1.6*S, t1 = 3.0 + 1.6*S, dt = (t1 - t0)/float(N);
+  int N = Q == 0 ? 14 : Q == 1 ? 22 : 30;
+  float t0 = 3.0 - 1.5*S, t1 = 3.0 + 1.5*S, dt = (t1 - t0)/float(N);
   float t = t0 + dt*hash(gl_FragCoord.xy + fract(uTime)*17.0);
   float core = uP[5]*(0.8 + 0.6*bass + 0.9*kick + drop);
-  for(int i = 0; i < N; i++){
+  // the ray only marches through the cloud's bounding sphere
+  float bb = dot(ro, rd), cc = dot(ro, ro) - 2.1*S*S, disc = bb*bb - cc;
+  if(disc < 0.0) N = 0;
+  for(int i = 0; i < 30; i++){
+    if(i >= N) break;
     vec3 pos = ro + rd*t;
     float d = dens(pos);
     if(d > 0.001){
       float r = length(pos)/S;
       float lit = core*(exp(-r*3.2)*2.2 + 0.1/(1.0 + r*r*8.0));          // light of the star scattered by the smoke
       float var = 0.3 + 1.3*pow(noise3(pos*6.0/S + T*0.2), 2.0);                // fine variation inside the wisps
-      float sh = clamp(1.0 - (dens(pos + normalize(vec3(0.4, 0.8, 0.3) - pos*0.4)*0.12*S) - d)*1.8, 0.15, 1.6);   // self-shadow: lit ridges, dark folds
+      float sh = Q == 2 ? clamp(1.0 - (dens(pos + normalize(vec3(0.4, 0.8, 0.3) - pos*0.4)*0.12*S) - d)*1.8, 0.15, 1.6)   // self-shadow: lit ridges, dark folds
+                        : 0.55 + 0.9*noise3(pos*4.0/S + vec3(T*0.1, 1.0, 2.0));                                              // cheap stand-in
       var *= sh;
       vec3 sc = vec3(0.36, 0.34, 0.35)*uP[9]*var*(0.3 + 0.7*smoothstep(1.4, 0.2, r)) + gc*lit;
       float aa = 1.0 - exp(-d*dt*24.0);
@@ -745,6 +756,7 @@ void main(){
       P('streak', 'Motion blur', 0, 1, 0.75), P('fur', 'Edge fur', 0, 1, 0.7), P('spray', 'Spray', 0, 1, 0.6),
       P('vortex', 'Swirl', 0, 1, 0.5), P('contrast', 'Contrast', 0, 1, 0.6), P('hue', 'Tint hue', 0, 1, 0.6),
       P('sat', 'Tint amount', 0, 1, 0), P('cam', 'Camera angle', 0, 1, 0, { motion: true }), P('react', 'Audio react', 0, 2, 1),
+      OPT('quality', 'Quality (GPU load)', ['Fast', 'Balanced', 'High'], 0),
     ],
     frag: LIB + `
 float M, SZ, LU, TW;
@@ -777,14 +789,20 @@ void main(){
   vec3 ro = vec3(sin(ca), 0.0, cos(ca))*3.2;
   vec3 fw = normalize(-ro), rt = normalize(cross(vec3(0.0, 1.0, 0.0), fw)), up = cross(fw, rt);
   vec3 rd = normalize(fw*1.5 + rt*p.x + up*p.y);
+  int Q = int(uP[14] + 0.5);
+  int NS = Q == 0 ? 32 : Q == 1 ? 48 : 64, NB = Q == 0 ? 4 : Q == 1 ? 6 : 8;
   float t = 1.2, md = 1e3, mt = 0.0; bool hit = false;
+  // skip rays that miss the blob's bounding sphere
+  float bb = dot(ro, rd), cc = dot(ro, ro) - pow(SZ*2.6, 2.0);
+  if(bb*bb - cc < 0.0) NS = 0;
   for(int i = 0; i < 64; i++){
+    if(i >= NS) break;
     float d = sdf(ro + rd*t);
     if(d < md){ md = d; mt = t; }
     if(d < 0.003){ hit = true; break; }
     t += d; if(t > 5.5) break;
   }
-  if(!hit){ float m0 = mt; for(int k = 0; k < 8; k++){ float tt = m0 + (float(k) - 3.5)*0.04; md = min(md, sdf(ro + rd*tt)); } }   // smooth distance to the silhouette
+  if(!hit && md < 0.5){ float m0 = mt; for(int k = 0; k < 6; k++){ if(k >= NB) break; float tt = m0 + (float(k) - 2.5)*0.05; md = min(md, sdf(ro + rd*tt)); } }   // smooth distance to the silhouette
   vec3 col = vec3(0.0);
   float px = 2.0/uRes.y;
   // object-frame coordinates around the spin axis (local up = y)
@@ -802,14 +820,15 @@ void main(){
     // motion-blurred fur: average streak samples along the spin direction
     float acc = 0.0;
     for(int k = 0; k < 8; k++){
-      float o = phi - float(k)*blur*0.13;
+      if(k >= NB) break;
+      float o = phi - float(k)*blur*0.13*8.0/float(NB);
       vec2 c = vec2(cos(o), sin(o));
       float hw = h + 0.12*noise3(vec3(c*1.5, h*2.0) + M);                     // strand bundles wander
       float bund = noise3(vec3(c*1.6, hw*11.0) + M*0.3);                      // bundles: bright locks with dark gaps
       float str = noise3(vec3(c*2.4, hw*60.0) + 3.0)*0.55 + noise3(vec3(c*3.5, hw*170.0) + 7.0)*0.45;
       acc += smoothstep(0.2, 0.8, bund)*0.45 + smoothstep(0.1, 0.9, str)*0.7*(0.5 + bund);
     }
-    acc /= 8.0;
+    acc /= float(NB);
     vec2 c0 = vec2(cos(phi), sin(phi));
     float fine = noise3(vec3(c0*30.0, h*140.0));
     float tex = mix(acc, acc*0.75 + fine*0.25, 1.0 - blur);

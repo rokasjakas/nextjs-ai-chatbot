@@ -2,7 +2,7 @@
 // Image nodes render to their own texture (GPU); value nodes compute numbers each frame (CPU)
 // and can drive any numeric parameter of any node through a wire.
 import { makeParams, paramsToJSON, disposeParams, Param } from './params.js';
-import { PRELUDE, GENERATORS, wrapGenColor } from './generators.js';
+import { PRELUDE, GENERATORS } from './generators.js';
 import { EFFECTS, FX_PRELUDE } from './effects.js';
 
 const P = (key, label, min, max, value, extra = {}) => ({ key, label, min, max, value, ...extra });
@@ -225,7 +225,7 @@ IMAGE_NODES.push({
 for (const g of GENERATORS) {
   // GPU particle generators (container foam/clouds, swarm) run their own simulation per node
   if (g.particles) { IMAGE_NODES.push({ type: 'gen:' + g.id, cat: 'Generators', label: g.name, inputs: [], params: g.params, particles: true, genId: g.id }); continue; }
-  IMAGE_NODES.push({ type: 'gen:' + g.id, cat: 'Generators', label: g.name, inputs: [], params: g.params, fs: wrapGenColor(PRELUDE + g.frag), genFrag: true });
+  IMAGE_NODES.push({ type: 'gen:' + g.id, cat: 'Generators', label: g.name, inputs: [], params: g.params, fs: PRELUDE + g.frag, genFrag: true });
 }
 for (const e of EFFECTS) {
   IMAGE_NODES.push({ type: 'fx:' + e.id, cat: 'Filter', label: e.name, inputs: ['in'], params: e.params, fs: FX_PRELUDE + e.frag, fx: true, feedback: !!e.feedback });

@@ -114,7 +114,7 @@ export class Param {
     }
     return v;
   }
-  dispose() { registry.delete(this.id); this.spd?.dispose(); }
+  dispose() { registry.delete(this.id); this.spd?.dispose(); this.vSat?.dispose(); this.vBright?.dispose(); }
 }
 
 function frac(x) { return x - Math.floor(x); }

@@ -1,6 +1,6 @@
 // Renderer: layers -> effects -> blend composite -> mapping slices -> canvas + NDI readback.
 import { Program, FBO, createQuad, createTexture, FULLSCREEN_VS } from './gl.js';
-import { PRELUDE, GENERATOR_MAP, TEST_PATTERN, wrapGenColor, genHSB } from './generators.js';
+import { PRELUDE, GENERATOR_MAP, TEST_PATTERN, genHSB } from './generators.js';
 import { FX_PRELUDE } from './effects.js';
 import { SPECTRUM_BINS } from './audio.js';
 import { parseShaderParams } from './layers.js';
@@ -177,7 +177,7 @@ export class Renderer {
     this.programs.set(key, p);
     return p.ready() ? p : null;
   }
-  genProgram(genId) { return this.getProgram('gen:' + genId, () => wrapGenColor(PRELUDE + GENERATOR_MAP[genId].frag)); }
+  genProgram(genId) { return this.getProgram('gen:' + genId, () => PRELUDE + GENERATOR_MAP[genId].frag); }
   fxProgram(def) { return this.getProgram('fx:' + def.id, () => FX_PRELUDE + def.frag); }
   shaderProgram(code) {
     const defs = parseShaderParams(code);
@@ -463,9 +463,9 @@ export class Renderer {
         uP.fill(0);
         defs.forEach((d, i) => { const prm = layer.sourceParams[d.key]; if (prm) uP[i] = prm.evaluate(m); });
         p.use().f2('uRes', this.sw, this.sh).f1('uTime', layer.time).fv('uP', uP).tex('uSpec', 0, this.specTex).tex('uWave', 1, this.waveTex);
-        const hsb = genHSB(layer.sourceParams, m, this._hsb || (this._hsb = [1, 1])); p.f2('uHSB', hsb[0], hsb[1]);
         this.setAudioUniforms(p, a);
         this.quad.draw();
+        if (c.type === 'generator') { const hsb = genHSB(layer.sourceParams, m, this._hsb || (this._hsb = [1, 1])); this.applyHSB(src, hsb[0], hsb[1]); }
         if (layer.error && c.type === 'shader') layer.error = null;
       } else {
         const md = this.media.get(layer.uid);
@@ -581,6 +581,22 @@ export class Renderer {
   }
 
   // multiply an image (rgb and alpha) by k in place: blend with a constant factor, no extra buffer
+  // saturation / brightness of a generator's hue-only colour (white, greys, dark colours). A separate small pass,
+  // only when the colour is not a full one, so the generator shaders themselves stay untouched.
+  applyHSB(fbo, s, b) {
+    if (s > 0.999 && b > 0.999) return;
+    const gl = this.gl;
+    if (!this.hsbP) this.hsbP = new Program(gl, FULLSCREEN_VS, `#version 300 es
+precision highp float; in vec2 vUv; out vec4 fragColor; uniform sampler2D uTex; uniform vec2 uHSB;
+void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fragColor = vec4(mix(vec3(mx), c.rgb, uHSB.x)*uHSB.y, c.a); }`, 'hsb');
+    const tmp = this._hsbTmp && this._hsbTmp.format === fbo.format ? this._hsbTmp : (this._hsbTmp?.dispose(), this._hsbTmp = new FBO(gl, fbo.w, fbo.h, fbo.format));
+    tmp.resize(fbo.w, fbo.h);
+    this.drawCopyAlpha(fbo.tex, tmp);
+    fbo.bind();
+    this.hsbP.use().tex('uTex', 0, tmp.tex).f2('uHSB', s, b);
+    this.quad.draw();
+  }
+
   scaleFbo(fbo, k) {
     const gl = this.gl;
     fbo.bind();
@@ -642,7 +658,6 @@ export class Renderer {
       ns.fbo.bind();
       gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
       p.use().f2('uRes', this.sw, this.sh).f1('uTime', layer.time).fv('uP', uP).v3('uC', uC).tex('uSpec', 8, this.specTex).tex('uWave', 9, this.waveTex);
-      if (def.genFrag) { const hsb = genHSB(n.params, m, this._hsb || (this._hsb = [1, 1])); p.f2('uHSB', hsb[0], hsb[1]); }
       this.setAudioUniforms(p, a);
       p.i1('uCount', inputs.length);
       // bind every input slot (unused ones to black) so no stale texture is ever sampled
@@ -659,6 +674,7 @@ export class Renderer {
         p.tex('uPrev', 10, ns.hist.tex);
       } else if (def.fx) p.tex('uPrev', 10, this.blackTex);
       this.quad.draw();
+      if (def.genFrag) { const hsb = genHSB(n.params, m, this._hsb || (this._hsb = [1, 1])); this.applyHSB(ns.fbo, hsb[0], hsb[1]); }
       if (def.feedback) this.drawCopyAlpha(ns.fbo.tex, ns.hist);
       if (fl < 0.999) this.scaleFbo(ns.fbo, fl);
     }

@@ -85,6 +85,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - **Efektų knob'ai** tarp feiderių ir bumpų: 16 knob'ų, 4 grupės (LYR 1, LYR 2 = Layer Effects, GLB 1, GLB 2 = Global Effects) ir po 4 puslapius. Virš knob'ų rodoma, pvz., „Layer Effects 1 / Page 1“. Spausk tuščią knob'ą ir pasirink bet kurio layer ar node efekto parametrą (arba „fill →“ – visus efekto parametrus iš eilės). Dešinys klikas: keisti, išvalyti, MIDI / klavišo learn. Knob'o MIDI lieka tas pats, o parametras keičiasi pagal grupę ir puslapį. Grupių ir puslapių mygtukus irgi galima mapinti. ◂ suskleidžia bloką
 - Efektams **♪ ON / OFF** audio react: muzika valdo efekto stiprumą (Beat / Bass / Mid / High / Level, depth – kiek nukrenta tarp smūgių, rel – užgesimo laikas)
 - Knob'ams **♪** mygtukas: įjungia arba išjungia priskirto parametro audio moduliaciją; dešinys klikas ant ♪ – šaltinis ir kiekis
+- Pataisyta: generatorių shaderiai vėl originalūs (Saturation / Brightness taikomas atskiru žingsniu ir tik kai pakeistas). Nebula ir Fur Storm daug lengvesni, turi **Quality** (Fast / Balanced / High; numatyta Fast). Jei vaizdo plokštė „nulūžta“ (WebGL context lost), programa pati persikrauna ir atstato projektą, užuot likusi juoda
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

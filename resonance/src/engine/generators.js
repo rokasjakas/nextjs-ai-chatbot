@@ -28,13 +28,6 @@ float wave(float x){ return texture(uWave, vec2(clamp(x,0.0,1.0),0.5)).r*2.0-1.0
 vec2 centered(){ vec2 p = vUv*2.0-1.0; p.x *= uRes.x/uRes.y; return p; }
 `;
 
-// The generator's own main() runs first, then its picture gets the saturation / brightness of its hue-only colours
-// (uHSB, see params.js linkColors). Desaturating towards the max channel turns full colours into white.
-export function wrapGenColor(src) {
-  const i = src.indexOf('\n', src.indexOf('#version'));
-  return src.slice(0, i + 1) + '#define main genMain\n' + src.slice(i + 1) +
-    '\n#undef main\nuniform vec2 uHSB;\nvoid main(){ genMain(); vec3 c = fragColor.rgb; float mx = max(c.r, max(c.g, c.b)); fragColor.rgb = mix(vec3(mx), c, uHSB.x)*uHSB.y; }\n';
-}
 // saturation x brightness of the hue-only colours of a param set (1, 1 = untouched)
 export function genHSB(params, m, out) {
   let s = 1, b = 1;

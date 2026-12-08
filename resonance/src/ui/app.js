@@ -85,6 +85,15 @@ class App {
 
     setInterval(() => this.autosave(), 5000);
     window.addEventListener('beforeunload', () => this.autosave());
+    // the GPU driver can reset the WebGL context (too heavy a frame, driver update, sleep...). Without this the
+    // picture stays black for good: save and restart the page, the project comes back from the autosave.
+    $('gl').addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this.toast('The graphics card reset (frame too heavy?). Restarting the renderer…', 4000);
+      this.autosave();
+      sessionStorage.setItem('resonance.skipSplash', '1');
+      setTimeout(() => location.reload(), 600);
+    });
     window.resonanceGetStream = () => this.getOutputStream();
 
     this.last = performance.now() / 1000;
@@ -1350,7 +1359,7 @@ function clipStyle(c) {
   return `background:${colors[c.type] || '#222'}`;
 }
 
-playSplash().then(() => {
+(sessionStorage.getItem('resonance.skipSplash') ? (sessionStorage.removeItem('resonance.skipSplash'), Promise.resolve()) : playSplash()).then(() => {
   try {
     window.app = new App();
     setupCollapse();
