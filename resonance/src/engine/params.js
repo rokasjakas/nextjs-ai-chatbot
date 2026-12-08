@@ -37,6 +37,14 @@ export class Param {
     this.midi = null; // {type:'cc'|'note', ch, num}
     this.kbd = null; // keyboard key code (KEYBOARD MAP)
     this.current = this.value; // value after modulation (for UI meters)
+    // integrate: a speed. The shader gets the travelled distance (∑ speed·dt) instead of the value, so moving the
+    // slider changes how fast things go without the picture jumping (uTime*speed would jump).
+    this.integrate = !!def.integrate;
+    // motion: a position / angle. It gets a companion "speed" slider that keeps moving / spinning it (wraps around).
+    if (def.motion) {
+      const turn = /angle|rotat|spin|phase/i.test(def.key + def.label);
+      this.spd = new Param({ key: def.key + 'Spd', label: (turn ? '↻ ' : '⇢ ') + this.label + (turn ? ' – spin speed' : ' – move speed'), min: -1, max: 1, value: 0 });
+    }
     if (saved) this.load(saved);
     registry.set(this.id, this);
   }
@@ -46,12 +54,14 @@ export class Param {
     if (s.mod) this.mod = { ...this.mod, ...s.mod };
     if (s.midi) this.midi = s.midi;
     if (s.kbd) this.kbd = s.kbd;
+    if (s.spd && this.spd) this.spd.load(s.spd);
   }
   toJSON() {
     const o = { value: this.value };
     if (this.mod.src !== 'none') o.mod = this.mod;
     if (this.midi) o.midi = this.midi;
     if (this.kbd) o.kbd = this.kbd;
+    if (this.spd) { const j = this.spd.toJSON(); if (j.value !== 0 || j.mod || j.midi || j.kbd) o.spd = j; }
     return o;
   }
   set(v) {
@@ -91,9 +101,16 @@ export class Param {
     }
     if (this.int) v = Math.round(v);
     this.current = v;
+    if (this.integrate) { this._acc = (this._acc || 0) + v * dt; return this._acc; }
+    if (this.spd) {
+      const r = this.max - this.min, sp = this.spd.evaluate(m);
+      // curved: the middle of the slider gives slow, fine motion; full = half the range per second
+      this._ph = ((this._ph || 0) + sp * Math.abs(sp) * r * 0.5 * dt) % r;
+      if (this._ph) { v = this.min + ((((v - this.min + this._ph) % r) + r) % r); this.current = v; }
+    }
     return v;
   }
-  dispose() { registry.delete(this.id); }
+  dispose() { registry.delete(this.id); this.spd?.dispose(); }
 }
 
 function frac(x) { return x - Math.floor(x); }

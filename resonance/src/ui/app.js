@@ -17,7 +17,7 @@ import { PATCH_PRESETS } from '../engine/nodes.js';
 const $ = (id) => document.getElementById(id);
 const native = window.resonanceNative || null;
 const AUTOSAVE_KEY = 'resonance.autosave.v1';
-const LAYER_SIZES = [[3840, 2160], [2560, 1440], [1920, 1080], [1280, 720], [960, 540], [640, 360], [1080, 1920], [1080, 1080], [800, 800], [512, 512], [256, 256]];
+const LAYER_SIZES = [[3840, 2160], [2560, 1440], [1920, 1080], [1280, 720], [960, 540], [640, 360], [2160, 3840], [1080, 1920], [720, 1280], [1080, 1350], [1080, 1080], [800, 800], [512, 512], [256, 256]];
 const RESOLUTIONS = [[1280, 720], [1920, 1080], [2560, 1440], [3840, 2160], [1080, 1920], [1920, 1200], [1024, 768]];
 
 class App {
@@ -179,13 +179,29 @@ class App {
     const goal = Math.min(q.refresh, this.fpsCap || 60, 60);
     const target = goal * 0.9;
     if (this.fps < target) { q.low++; q.high = 0; } else if (this.fps > goal * 0.96) { q.high++; q.low = 0; } else { q.low = 0; q.high = 0; }
-    if (q.low >= 2 && r.scale > 0.4) {
-      r.setScale(Math.round((r.scale - 0.15) * 20) / 20);
+    if (q.low >= 2 && r.scale > 0.65) {
+      r.setScale(Math.max(0.65, Math.round((r.scale - 0.1) * 20) / 20));
       q.low = 0; q.holdUntil = now + 8; // don't immediately climb back
     } else if (q.high >= 8 && r.scale < 1 && now > q.holdUntil) {
-      r.setScale(Math.min(1, Math.round((r.scale + 0.1) * 20) / 20));
+      r.setScale(Math.min(1, Math.round((r.scale + 0.1) * 20) / 20)); // auto never supersamples
       q.high = 0;
     }
+  }
+
+  // pixel size picker for a layer (deck) or a node (channel): presets + custom W x H
+  resSelect(obj, defLabel, promptLabel, title, done) {
+    const rk = obj.res ? `${obj.res.w}x${obj.res.h}` : '';
+    const opts = [['', defLabel], ...LAYER_SIZES.map(([w, hh]) => [`${w}x${hh}`, `${w} × ${hh}`]), ['custom', 'Custom…']];
+    if (rk && !opts.some((o) => o[0] === rk)) opts.splice(1, 0, [rk, obj.res.w + ' × ' + obj.res.h]);
+    return select(opts, rk, (v) => {
+      if (v === 'custom') {
+        const s = prompt(promptLabel + ' (width x height)', rk || '1280x720');
+        const m = s && s.match(/(\d+)\s*[x×*, ]\s*(\d+)/);
+        if (m) obj.res = { w: Math.max(16, Math.min(7680, +m[1])), h: Math.max(16, Math.min(7680, +m[2])) };
+      } else if (!v) obj.res = null;
+      else { const [w, hh] = v.split('x').map(Number); obj.res = { w, h: hh }; }
+      done();
+    }, { title });
   }
 
   setQuality(v) {
@@ -1031,18 +1047,8 @@ class App {
     const re = () => this.renderInspector();
 
     // ---- layer settings
-    const rk = D.res ? `${D.res.w}x${D.res.h}` : '';
-    const opts = [['', `Composition (${this.project.resolution.w}×${this.project.resolution.h})`], ...LAYER_SIZES.map(([w, hh]) => [`${w}x${hh}`, `${w} × ${hh}`]), ['custom', 'Custom…']];
-    if (rk && !opts.some((o) => o[0] === rk)) opts.splice(1, 0, [rk, D.res.w + ' × ' + D.res.h]);
-    const resSel = select(opts, rk, (v) => {
-      if (v === 'custom') {
-        const s = prompt('Layer pixel size (width x height)', rk || '1280x720');
-        const m = s && s.match(/(\d+)\s*[x×*, ]\s*(\d+)/);
-        if (m) D.res = { w: Math.max(16, Math.min(7680, +m[1])), h: Math.max(16, Math.min(7680, +m[2])) };
-      } else if (!v) D.res = null;
-      else { const [w, hh] = v.split('x').map(Number); D.res = { w, h: hh }; }
-      this.renderLayers(); re();
-    }, { title: 'Pixel size the nodes of this layer render at. They adapt to it; the layer is fitted into the composition.' });
+    const resSel = this.resSelect(D, `Composition (${this.project.resolution.w}×${this.project.resolution.h})`, 'Layer pixel size',
+      'Pixel size the nodes of this layer render at. They adapt to it; the layer is fitted into the composition.', () => { this.renderLayers(); re(); });
     box.append(sec(['LAYER SETTINGS', h('span', { class: 'dim' }, '· ' + D.name)],
       field('Name', h('input', { type: 'text', value: D.name, onchange: (e) => { D.name = e.target.value || D.name; this.renderLayers(); this.renderMixer(); } })),
       field('Blend', select(BLEND_MODES.map((b, i) => [String(i), b]), String(D.blend), (v) => { D.blend = +v; this.renderLayers(); })),
@@ -1114,6 +1120,7 @@ class App {
     box.append(sec('NODE MIX',
       field('Blend', select(BLEND_MODES.map((b, i) => [String(i), b]), String(l.blend), (v) => { l.blend = +v; this.renderMixer(); })),
       paramControl(l.params.opacity, this),
+      field('Pixel size', this.resSelect(l, 'Same as the layer', 'Node pixel size', 'Pixel size this node (generator) renders at, e.g. 1920 × 1080 or a custom 400 × 900. It is fitted into the layer; Scale / Position move it.', re)),
       field('Bump release (s)', h('input', { type: 'number', min: 0, max: 10, step: 0.05, value: l.bumpRelease, onchange: (e) => { l.bumpRelease = Math.max(0, +e.target.value || 0); this.renderMixer(); } })),
       ...['x', 'y', 'scale', 'rotation'].map((k) => paramControl(l.params[k], this))));
     box.append(sec('NODE EFFECTS', ...this.effectsEditor(l.effects, re, 'Effects run top to bottom on this node, then it is mixed into the layer with its fader.')));
@@ -1184,7 +1191,7 @@ class App {
     const capSel = select([['60', '60 fps (recommended)'], ['50', '50 fps (PAL / 50 Hz)'], ['30', '30 fps – lightest'], ['0', 'Unlimited (display rate)']], String(this.fpsCap), (v) => {
       this.fpsCap = +v; localStorage.setItem('resonance.fpsCap', v); this.autoScale.refresh = 60; this._nextT = 0;
     });
-    const qSel = select([['auto', 'Auto (keeps it smooth)'], ['1', '100% – full'], ['0.75', '75%'], ['0.5', '50% – fastest']], this.quality, (v) => this.setQuality(v));
+    const qSel = select([['auto', 'Auto (keeps it smooth, 65–100%)'], ['2', '200% – ultra (supersampling, smoothest edges)'], ['1.5', '150% – high (supersampling)'], ['1', '100% – full'], ['0.75', '75%'], ['0.5', '50% – fastest']], this.quality, (v) => this.setQuality(v));
     const r = this.renderer;
     const gpuHint = h('div', { class: 'hint' + (r.gpuSoftware || r.gpuIntegrated ? ' warn' : '') }, 'GPU: ' + r.gpu +
       (r.gpuSoftware ? ' — SOFTWARE rendering! Update your graphics driver.' : r.gpuIntegrated ? ' — integrated graphics. On a laptop with NVIDIA/AMD: Windows Settings → System → Display → Graphics → Resonance → High performance, then restart.' : ''));
@@ -1192,7 +1199,7 @@ class App {
       h('div', { class: 'grid2' },
         h('div', { class: 'sec-body' }, h('b', {}, 'Composition / output'), field('Resolution', resSel), h('div', { class: 'hint' }, 'Rendering resolution for the composition, mapping, the output window and NDI.'),
           field('Frame rate limit', capSel), h('div', { class: 'hint' }, 'Frames above this are never rendered: less GPU/CPU load, cooler laptop, smoother UI.'),
-          field('Render quality', qSel), h('div', { class: 'hint' }, 'Internal resolution of layers and nodes. Lower = faster; the output stays at full resolution.'), gpuHint),
+          field('Render quality', qSel), h('div', { class: 'hint' }, 'Internal resolution of layers and nodes. 150% / 200% render bigger and scale down: smooth, anti-aliased lines and particles (needs a strong GPU). Lower = faster; the output stays at full resolution.'), gpuHint),
         h('div', { class: 'sec-body' }, h('b', {}, 'Audio bands (Hz)'),
           ...['bass', 'mid', 'high'].map((k) => field(k[0].toUpperCase() + k.slice(1), h('div', { class: 'group' },
             h('input', { type: 'number', min: 10, max: 20000, value: this.audio.ranges[k][0], onchange: (e) => { this.audio.ranges[k][0] = Math.max(10, Math.min(+e.target.value || 10, this.audio.ranges[k][1] - 5)); } }), '–',

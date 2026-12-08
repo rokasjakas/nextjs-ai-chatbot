@@ -69,6 +69,7 @@ export function openPopover(anchor, build) {
 
 // Param slider with modulation + MIDI learn
 export function paramControl(p, app, opts = {}) {
+  if (p.spd && !opts.noSpd) return h('div', { class: 'param-pair' }, paramControl(p, app, { ...opts, noSpd: true }), paramControl(p.spd, app, opts));
   if (p.options) {
     const el = h('div', { class: 'param' }, h('span', { class: 'pl' }, p.label), h('span'),
       select(p.options.map(([v, l]) => [String(v), l]), String(p.value), (v) => { p.set(+v); opts.onchange?.(); }));

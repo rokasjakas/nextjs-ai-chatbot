@@ -97,15 +97,20 @@ export function createTexture(gl, w, h, opts = {}) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
   if (opts.format === 'r8') {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, w, h, 0, gl.RED, gl.UNSIGNED_BYTE, null);
+  } else if (opts.format === 'rgba16f') {
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
   } else {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
   }
   return t;
 }
 
+// format: 'rgba8' (default) or 'rgba16f' (half-float: smooth gradients, needs EXT_color_buffer_float)
 export class FBO {
-  constructor(gl, w, h) {
+  static defaultFormat = 'rgba8';
+  constructor(gl, w, h, format) {
     this.gl = gl;
+    this.format = format || FBO.defaultFormat;
     this.resize(w, h);
   }
   resize(w, h) {
@@ -114,7 +119,7 @@ export class FBO {
     this.dispose();
     this.w = w;
     this.h = h;
-    this.tex = createTexture(gl, w, h);
+    this.tex = createTexture(gl, w, h, { format: this.format });
     this.fb = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fb);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.tex, 0);

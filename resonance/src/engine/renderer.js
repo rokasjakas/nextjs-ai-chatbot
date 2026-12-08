@@ -61,7 +61,8 @@ void main(){
   float f = edge(vSt.x,uFeather.x)*edge(1.0-vSt.x,uFeather.y)*edge(1.0-vSt.y,uFeather.w)*edge(vSt.y,uFeather.z);
   f = pow(f*f*(3.0-2.0*f), uGamma*0.5);
   vec3 c = texture(uTex, vUv).rgb * uBright * f;
-  fragColor = vec4(c, 1.0); }`;
+  float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233)))*43758.5453) - 0.5;
+  fragColor = vec4(max(c + n/255.0, 0.0), 1.0); }`; // dither: 8-bit output without banding
 
 export class Renderer {
   constructor(canvas, app) {
@@ -70,6 +71,8 @@ export class Renderer {
     const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, preserveDrawingBuffer: false, premultipliedAlpha: false });
     if (!gl) throw new Error('WebGL2 not supported');
     this.gl = gl;
+    // composite buffers are half-float when possible: layer fades / blends stay smooth (no 8-bit banding)
+    this.hq = gl.getExtension('EXT_color_buffer_float') ? 'rgba16f' : 'rgba8';
     this.quad = createQuad(gl);
     this.programs = new Map();
     this.layerState = new Map();
@@ -115,14 +118,14 @@ export class Renderer {
     this.w = w; this.h = h;
     this.canvas.width = w; this.canvas.height = h;
     const gl = this.gl;
-    if (!this.accA) { this.accA = new FBO(gl, w, h); this.accB = new FBO(gl, w, h); this.out = new FBO(gl, w, h); this.test = new FBO(gl, w, h); }
+    if (!this.accA) { this.accA = new FBO(gl, w, h, this.hq); this.accB = new FBO(gl, w, h, this.hq); this.out = new FBO(gl, w, h, 'rgba8'); this.test = new FBO(gl, w, h, 'rgba8'); }
     else { this.accA.resize(w, h); this.accB.resize(w, h); this.out.resize(w, h); this.test.resize(w, h); }
     this.resizeWork();
   }
 
   // scale 0.25..1 of the composition size for every layer / node buffer
   setScale(s) {
-    s = Math.max(0.25, Math.min(1, s));
+    s = Math.max(0.25, Math.min(2, s)); // > 1 = supersampling: smooth, anti-aliased edges in every generator
     if (Math.abs(s - this.scale) < 0.001) return;
     this.scale = s;
     this.resizeWork();
@@ -311,10 +314,14 @@ export class Renderer {
         else L.bumpLevel = L.bumpRelease > 0.001 ? Math.max(0, L.bumpLevel - dt / L.bumpRelease) : 0;
         const op = Math.max(L.params.opacity.evaluate(m), L.bumpLevel);
         L.liveOpacity = op;
+        // a node can have its own pixel size (e.g. 400 x 900): it renders at it and is fitted into the layer
+        const lw = this.sw, lh = this.sh;
+        if (L.res) { this.sw = Math.max(16, Math.round(L.res.w * this.scale)); this.sh = Math.max(16, Math.round(L.res.h * this.scale)); }
         const src = this.renderChannel(L, a, m, dt, now, gspeed, dActive && L.visible && op > 0.001, uP);
+        this.sw = lw; this.sh = lh;
         if (!src) continue;
         dnext.bind();
-        this.compP.use().tex('uBase', 0, dacc.tex).tex('uLayer', 1, src.tex).f1('uOpacity', op).f1('uAspect', this.sw / this.sh).f1('uLAsp', 0).f1('uPremul', 0)
+        this.compP.use().tex('uBase', 0, dacc.tex).tex('uLayer', 1, src.tex).f1('uOpacity', op).f1('uAspect', this.sw / this.sh).f1('uLAsp', L.res ? L.res.w / L.res.h : 0).f1('uPremul', 0)
           .i1('uMode', L.blend)
           .f4('uXf', L.params.x.evaluate(m), L.params.y.evaluate(m), L.params.scale.evaluate(m), L.params.rotation.evaluate(m));
         this.quad.draw();
@@ -481,7 +488,7 @@ export class Renderer {
 
   deckStateFor(D) {
     let ds = this.layerState.get(D.uid);
-    if (!ds) { ds = { a: new FBO(this.gl, this.sw, this.sh), b: new FBO(this.gl, this.sw, this.sh), hist: new Map(), tex: null }; this.layerState.set(D.uid, ds); }
+    if (!ds) { ds = { a: new FBO(this.gl, this.sw, this.sh, this.hq), b: new FBO(this.gl, this.sw, this.sh, this.hq), hist: new Map(), tex: null }; this.layerState.set(D.uid, ds); }
     ds.a.resize(this.sw, this.sh); ds.b.resize(this.sw, this.sh);
     return ds;
   }
@@ -531,7 +538,8 @@ export class Renderer {
     const v = (k, d) => prm[k] ?? d;
     holder.swarm.step({
       shape: v('shape', 0), turb: v('turb', 1), speed: v('speed', 1) * speedMul, size: v('size', 1),
-      streak: v('streak', 0.12), hueA: v('hueA', 0.07), hueB: v('hueB', 0.75), orbit: v('orbit', 0.15), bright: 1,
+      streak: v('streak', 0.12), hueA: v('hueA', 0.07), hueB: v('hueB', 0.75), orbit: v('orbit', 0.15), cam: v('cam', 0), tilt: v('tilt', 0),
+      look: Math.round(v('look', 0)), thick: v('thick', 1), bright: v('bright', 1), density: v('density', 1),
     }, a, dt, time, this.quad, target, hsvToRgb);
     return null;
   }
@@ -743,7 +751,7 @@ precision highp float; in vec2 vUv; out vec4 fragColor; uniform sampler2D uTex; 
     if (n.fence || now - n.last < 1 / n.fps - 0.004) return;
     n.last = now;
     const w = n.w, h = n.h;
-    if (!n.fbo) n.fbo = new FBO(gl, w, h); else n.fbo.resize(w, h);
+    if (!n.fbo) n.fbo = new FBO(gl, w, h, 'rgba8'); else n.fbo.resize(w, h);
     n.fbo.bind();
     this.copyP.use().tex('uTex', 0, this.out.tex).f1('uFlip', 1); // top row first for NDI
     this.quad.draw();

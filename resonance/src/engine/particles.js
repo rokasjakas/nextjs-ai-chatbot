@@ -59,38 +59,93 @@ void main(){
   if(life < 0.0 || length(p) > 4.0){ p = spawn(seed, uShape, R); v = vec3(0.0); life = 2.0 + h1(seed + uTime)*3.0; }
   oPos = vec4(p, life); oVel = vec4(v, V.w); }`;
 
+// Drawing: every particle is an anti-aliased ribbon from its position back along its velocity
+// ("hair": bright head, fading tail, soft gaussian edge) plus an optional soft glowing dot.
+// Everything adds up in a half-float buffer and is tone-mapped at the end: smooth gradients, no banding.
 const DRAW_VS = `#version 300 es
 precision highp float;
 uniform sampler2D uPos, uVel;
-uniform float uStreak, uAspect, uTime, uOrbit, uMode, uPoint;
-out float vSpeed; out float vFade; out float vEnd;
-void main(){
-  int id = uMode > 0.5 ? gl_VertexID : gl_VertexID/2;
-  int end = uMode > 0.5 ? 0 : gl_VertexID - (gl_VertexID/2)*2;
-  ivec2 tc = ivec2(id % ${W}, id / ${W});
-  vec4 P = texelFetch(uPos, tc, 0), V = texelFetch(uVel, tc, 0);
-  vec3 p = P.xyz - (end == 1 ? V.xyz*uStreak : vec3(0.0));
-  // orbit camera
-  float a = uTime*uOrbit;
+uniform float uStreak, uAspect, uTime, uOrbit, uCam, uTilt, uMode, uWidth, uDot, uStride;
+uniform vec2 uRes;
+out float vSpeed; out float vFade; out vec2 vQ; out float vGain;
+vec4 project(vec3 p){
+  float a = uOrbit + uCam*6.2831853;
   float c = cos(a), s = sin(a);
   p.xz = mat2(c, -s, s, c)*p.xz;
-  p.yz = mat2(cos(0.25), -sin(0.25), sin(0.25), cos(0.25))*p.yz;
+  float tl = 0.25 + uTilt*1.2;
+  p.yz = mat2(cos(tl), -sin(tl), sin(tl), cos(tl))*p.yz;
   float z = p.z + 3.2;
-  vSpeed = length(V.xyz); vFade = clamp(P.w, 0.0, 1.0)*clamp(4.0 - z, 0.0, 1.0); vEnd = float(end);
-  gl_Position = vec4(p.x*1.9/uAspect, p.y*1.9, 0.0, z);
-  gl_PointSize = uPoint/z; }`;
+  return vec4(p.x*1.9/uAspect, p.y*1.9, 0.0, z);
+}
+void main(){
+  bool ribbon = uMode < 0.5;
+  int id = ribbon ? gl_VertexID/6 : gl_VertexID;
+  id = int(float(id)*uStride);
+  int corner = gl_VertexID - (gl_VertexID/6)*6;
+  ivec2 tc = ivec2(id % ${W}, id / ${W});
+  vec4 P = texelFetch(uPos, tc, 0), V = texelFetch(uVel, tc, 0);
+  vec4 h = project(P.xyz);
+  vSpeed = length(V.xyz);
+  vFade = clamp(P.w, 0.0, 1.0)*clamp(4.0 - h.w, 0.0, 1.0)*step(0.2, h.w);
+  if(!ribbon){
+    gl_Position = h;
+    float sz = uDot/h.w;
+    gl_PointSize = max(sz, 1.5);
+    vGain = min(1.0, sz*sz/2.25); // sub-pixel dots: keep the energy, not the size
+    vQ = vec2(0.0);
+    return;
+  }
+  vec4 t = project(P.xyz - V.xyz*uStreak);
+  // corners: (along 0 = head / 1 = tail, side -1 / +1)
+  int k = corner == 0 ? 0 : corner == 1 ? 1 : corner == 2 ? 2 : corner == 3 ? 2 : corner == 4 ? 1 : 3;
+  float along = (k == 2 || k == 3) ? 1.0 : 0.0;
+  float side = (k == 1 || k == 3) ? 1.0 : -1.0;
+  vec2 hs = h.xy/h.w*0.5*uRes, ts = t.xy/t.w*0.5*uRes;      // screen pixels
+  vec2 d = ts - hs; float len = length(d);
+  vec2 dir = len > 1e-3 ? d/len : vec2(1.0, 0.0);
+  vec2 nrm = vec2(-dir.y, dir.x);
+  float w = uWidth/h.w;                                      // half width in pixels (shrinks with distance)
+  float wd = max(w, 0.75);                                   // never thinner than ~1.5 px: no aliasing
+  vGain = min(1.0, w/wd)*(len < 1.0 ? 0.5 : 1.0);
+  vec2 sp = mix(hs, ts, along) + nrm*side*(wd + 1.0) + dir*(along > 0.5 ? 1.0 : -1.0)*wd;
+  float z = mix(h.w, t.w, along);
+  gl_Position = vec4(sp/(0.5*uRes)*z, 0.0, z);
+  vQ = vec2(along, side*(wd + 1.0)/wd);
+}`;
 
 const DRAW_FS = `#version 300 es
 precision highp float;
-in float vSpeed; in float vFade; in float vEnd;
+in float vSpeed; in float vFade; in vec2 vQ; in float vGain;
 out vec4 fragColor;
 uniform vec3 uColA, uColB; uniform float uBright, uMode;
 void main(){
   float k = clamp(vSpeed*0.6, 0.0, 1.0);
   vec3 c = mix(uColA, uColB, k);
-  float a = (1.0 - vEnd*0.85);
-  if(uMode > 0.5){ vec2 q = gl_PointCoord*2.0 - 1.0; float r = length(q); a = smoothstep(1.0, 0.7, r)*(0.35 + 0.65*smoothstep(0.5, 0.95, r)); }
-  fragColor = vec4(c*a*vFade*uBright, 1.0); }`;
+  float a;
+  if(uMode < 0.5){
+    float across = vQ.y;
+    a = exp(-across*across*2.2);                 // soft gaussian edge (anti-aliased)
+    a *= mix(1.0, 0.08, pow(vQ.x, 0.8));          // bright head, tail fades out like a hair
+  } else if(uMode < 1.5){
+    vec2 q = gl_PointCoord*2.0 - 1.0; float r2 = dot(q, q);
+    a = exp(-r2*3.5)*step(r2, 1.0);              // soft glowing dot
+  } else {
+    vec2 q = gl_PointCoord*2.0 - 1.0; float r = length(q);
+    a = smoothstep(1.0, 0.8, r)*(0.3 + 0.7*smoothstep(0.45, 0.92, r)); // bubble
+  }
+  fragColor = vec4(c*a*vFade*vGain*uBright, 1.0);
+}`;
+
+const TONE_FS = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 fragColor;
+uniform sampler2D uAcc; uniform float uExposure;
+void main(){
+  vec3 x = texture(uAcc, vUv).rgb*uExposure;
+  vec3 c = 1.0 - exp(-x);                        // filmic-ish soft shoulder: dense areas glow instead of clipping
+  float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233)))*43758.5453);
+  fragColor = vec4(c + (n - 0.5)/255.0, 1.0);    // dither: no banding in the dark gradients
+}`;
 
 export class Swarm {
   constructor(gl) {
@@ -98,6 +153,8 @@ export class Swarm {
     if (!gl.getExtension('EXT_color_buffer_float')) throw new Error('Swarm needs float render targets (EXT_color_buffer_float)');
     this.sim = new Program(gl, FULLSCREEN_VS, SIM_FS, 'swarm-sim');
     this.draw = new Program(gl, DRAW_VS, DRAW_FS, 'swarm-draw');
+    this.tone = new Program(gl, FULLSCREEN_VS, TONE_FS, 'swarm-tone');
+    this.acc = null; // half-float accumulation buffer at the target size
     this.vao = gl.createVertexArray();
     this.bufs = [this._make(), this._make()];
     this.cur = 0;
@@ -143,30 +200,75 @@ export class Swarm {
     gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
     this.init = false;
     this.cur = 1 - this.cur;
-    // 2. draw into the layer target, additive
-    target.bind();
-    gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+    // 2. draw every particle additively into a half-float buffer at the target's size
+    const acc = this._accFor(target.w, target.h);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, acc.fb);
+    gl.viewport(0, 0, acc.w, acc.h);
+    gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE);
-    const bright = 0.05 * (0.6 + a.bass * 0.9 + (a.energy || 0) * 0.5) * prm.bright;
+    const look = prm.look ?? 0, density = Math.max(0.1, Math.min(1, prm.density ?? 1));
+    const n = Math.floor(W * H * density), stride = 1 / density;
+    const res = target.h / 1080; // sizes are given for 1080p and scale with the output
+    const bright = 0.06 * (0.6 + a.bass * 0.9 + (a.energy || 0) * 0.5) * (prm.bright ?? 1) / Math.sqrt(density);
     const ca = hsv(prm.hueA, 0.85, 1), cb = hsv(prm.hueB, 0.6, 1);
     const d = this.draw.use().tex('uPos', 0, dst.pos).tex('uVel', 1, dst.vel)
-      .f1('uStreak', prm.streak).f1('uAspect', target.w / target.h).f1('uTime', time).f1('uOrbit', prm.orbit)
+      .f1('uStreak', prm.streak).f1('uAspect', target.w / target.h).f1('uTime', time).f1('uOrbit', prm.orbit).f1('uCam', prm.cam || 0).f1('uTilt', prm.tilt || 0)
+      .f2('uRes', acc.w, acc.h).f1('uStride', stride)
       .f3('uColA', ca[0], ca[1], ca[2]).f3('uColB', cb[0], cb[1], cb[2]);
     gl.bindVertexArray(this.vao);
-    d.f1('uMode', 0).f1('uBright', bright);
-    gl.drawArrays(gl.LINES, 0, W * H * 2);
-    d.f1('uMode', 1).f1('uBright', bright * 0.8).f1('uPoint', 9 * (target.h / 1080) + 2);
-    gl.drawArrays(gl.POINTS, 0, W * H);
+    const thick = prm.thick ?? 1;
+    if (look === 0) {
+      // hair: thin soft ribbons + a faint head dot
+      d.f1('uMode', 0).f1('uWidth', 1.1 * thick * res * 3.2).f1('uBright', bright);
+      gl.drawArrays(gl.TRIANGLES, 0, n * 6);
+      d.f1('uMode', 1).f1('uDot', 7 * thick * res * 3.2 / 3).f1('uBright', bright * 0.5);
+      gl.drawArrays(gl.POINTS, 0, n);
+    } else if (look === 1) {
+      // glowing dust: soft dots, short faint trails
+      d.f1('uMode', 0).f1('uWidth', 0.7 * thick * res * 3.2).f1('uBright', bright * 0.35);
+      gl.drawArrays(gl.TRIANGLES, 0, n * 6);
+      d.f1('uMode', 1).f1('uDot', 12 * thick * res * 3.2 / 3).f1('uBright', bright * 1.4);
+      gl.drawArrays(gl.POINTS, 0, n);
+    } else {
+      // bubbles
+      d.f1('uMode', 0).f1('uWidth', 0.8 * thick * res * 3.2).f1('uBright', bright * 0.6);
+      gl.drawArrays(gl.TRIANGLES, 0, n * 6);
+      d.f1('uMode', 2).f1('uDot', 30 * thick * res * 3.2 / 3).f1('uBright', bright * 0.8);
+      gl.drawArrays(gl.POINTS, 0, n);
+    }
     gl.bindVertexArray(null);
     gl.disable(gl.BLEND);
+    // 3. tone-map into the layer target
+    target.bind();
+    this.tone.use().tex('uAcc', 0, acc.tex).f1('uExposure', 2.0);
+    quad.draw();
+  }
+
+  _accFor(w, h) {
+    const gl = this.gl;
+    if (this.acc && this.acc.w === w && this.acc.h === h) return this.acc;
+    if (this.acc) { gl.deleteTexture(this.acc.tex); gl.deleteFramebuffer(this.acc.fb); }
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const fb = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    this.acc = { tex, fb, w, h };
+    return this.acc;
   }
 
   dispose() {
     const gl = this.gl;
     for (const b of this.bufs) { gl.deleteTexture(b.pos); gl.deleteTexture(b.vel); gl.deleteFramebuffer(b.fb); }
     gl.deleteVertexArray(this.vao);
-    this.sim.dispose(); this.draw.dispose();
+    if (this.acc) { gl.deleteTexture(this.acc.tex); gl.deleteFramebuffer(this.acc.fb); }
+    this.sim.dispose(); this.draw.dispose(); this.tone.dispose();
   }
 }
 
@@ -180,7 +282,13 @@ export const SWARM_GENERATOR = {
     { key: 'streak', label: 'Streak length', min: 0, max: 0.5, value: 0.12 },
     { key: 'hueA', label: 'Hue (slow)', min: 0, max: 1, value: 0.07 },
     { key: 'hueB', label: 'Hue (fast)', min: 0, max: 1, value: 0.75 },
-    { key: 'orbit', label: 'Camera orbit', min: 0, max: 1, value: 0.15 },
+    { key: 'orbit', label: 'Orbit speed', min: -1, max: 1, value: 0.15, integrate: true },
+    { key: 'cam', label: 'Camera angle', min: 0, max: 1, value: 0, motion: true },
+    { key: 'tilt', label: 'Camera tilt', min: -1, max: 1, value: 0 },
+    { key: 'look', label: 'Look', min: 0, max: 2, value: 0, int: true, options: [[0, 'Hair (fine strands)'], [1, 'Glowing dust'], [2, 'Bubbles']] },
+    { key: 'thick', label: 'Thickness', min: 0.3, max: 3, value: 1 },
+    { key: 'bright', label: 'Brightness', min: 0.2, max: 3, value: 1 },
+    { key: 'density', label: 'Particle count', min: 0.1, max: 1, value: 1 },
   ],
   frag: 'void main(){ fragColor = vec4(0.0); }',
 };

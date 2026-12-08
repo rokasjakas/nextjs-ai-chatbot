@@ -32,10 +32,10 @@ const IMAGE_NODES = [
     type: 'noise', cat: 'Generate', label: 'Noise', inputs: [],
     help: 'Animated noise field (grayscale). Feed it into Ramp to give it colors.',
     params: [OPT('mode', 'Type', ['Smooth', 'Ridged', 'Billow', 'Cells', 'Warped']), P('scale', 'Scale', 0.2, 20, 3), P('detail', 'Detail', 1, 8, 5, { int: true }),
-      P('speed', 'Speed', 0, 3, 0.3), P('seed', 'Seed', 0, 100, 0), P('contrast', 'Contrast', 0.2, 4, 1.2), P('x', 'Offset X', -4, 4, 0), P('y', 'Offset Y', -4, 4, 0)],
+      P('speed', 'Speed', 0, 3, 0.3, { integrate: true }), P('seed', 'Seed', 0, 100, 0), P('contrast', 'Contrast', 0.2, 4, 1.2), P('x', 'Offset X', -4, 4, 0, { motion: true }), P('y', 'Offset Y', -4, 4, 0, { motion: true })],
     frag: `void main(){
       vec2 p = (vUv-0.5)*aspect()*uP[1] + vec2(uP[6],uP[7]) + uP[4]*vec2(13.17,7.73);
-      float t = uTime*uP[3]; int m = int(uP[0]+0.5); float v;
+      float t = uP[3]; int m = int(uP[0]+0.5); float v;
       if(m==0) v = fbmN(p,uP[2],t)*1.3+0.5;
       else if(m==1) v = pow(1.0-abs(fbmN(p,uP[2],t))*1.8, 2.0);
       else if(m==2) v = abs(fbmN(p,uP[2],t))*2.2;
@@ -50,7 +50,7 @@ const IMAGE_NODES = [
     type: 'shape', cat: 'Generate', label: 'Shape', inputs: [], colors: [['fill', 'Color', '#ffffff']],
     help: 'Vector shape with soft edges. Outline > 0 turns it into a ring/outline.',
     params: [OPT('shape', 'Shape', ['Circle', 'Square', 'Polygon', 'Star', 'Cross', 'Line']), P('size', 'Size', 0, 2, 0.5), P('soft', 'Softness', 0.001, 0.5, 0.01),
-      P('rotate', 'Rotate', -1, 1, 0), P('sides', 'Sides / points', 3, 12, 5, { int: true }), P('outline', 'Outline', 0, 1, 0), P('x', 'Position X', -1, 1, 0), P('y', 'Position Y', -1, 1, 0)],
+      P('rotate', 'Rotate', -1, 1, 0, { motion: true }), P('sides', 'Sides / points', 3, 12, 5, { int: true }), P('outline', 'Outline', 0, 1, 0), P('x', 'Position X', -1, 1, 0, { motion: true }), P('y', 'Position Y', -1, 1, 0, { motion: true })],
     frag: `float sdBox(vec2 p, vec2 b){ vec2 d=abs(p)-b; return length(max(d,0.0))+min(max(d.x,d.y),0.0); }
     float sdPoly(vec2 p, float r, float n){ float a=atan(p.x,p.y)+PI; float s=TAU/n; return cos(floor(0.5+a/s)*s-a)*length(p)-r; }
     float sdStar(vec2 p, float r, float n){ float an=PI/n; float en=PI/(n*0.5+1.0); vec2 acs=vec2(cos(an),sin(an)), ecs=vec2(cos(en),sin(en));
@@ -71,10 +71,10 @@ const IMAGE_NODES = [
   {
     type: 'pattern', cat: 'Generate', label: 'Pattern', inputs: [],
     help: 'Repeating stripes, checkers, dots, grids, waves or rings (grayscale).',
-    params: [OPT('mode', 'Pattern', ['Stripes', 'Checker', 'Dots', 'Grid', 'Waves', 'Rings']), P('scale', 'Scale', 1, 60, 10), P('angle', 'Angle', 0, 1, 0),
-      P('width', 'Width', 0, 1, 0.5), P('soft', 'Softness', 0, 0.5, 0.05), P('speed', 'Scroll speed', -4, 4, 0.3)],
+    params: [OPT('mode', 'Pattern', ['Stripes', 'Checker', 'Dots', 'Grid', 'Waves', 'Rings']), P('scale', 'Scale', 1, 60, 10), P('angle', 'Angle', 0, 1, 0, { motion: true }),
+      P('width', 'Width', 0, 1, 0.5), P('soft', 'Softness', 0, 0.5, 0.05), P('speed', 'Scroll speed', -4, 4, 0.3, { integrate: true })],
     frag: `void main(){
-      vec2 p = rot(uP[2]*TAU)*((vUv-0.5)*aspect())*uP[1]; float t = uTime*uP[5]; int m = int(uP[0]+0.5);
+      vec2 p = rot(uP[2]*TAU)*((vUv-0.5)*aspect())*uP[1]; float t = uP[5]; int m = int(uP[0]+0.5);
       float w = uP[3], s = max(uP[4], 0.001); float v;
       if(m==0){ float d = abs(fract(p.x+t)-0.5)*2.0; v = 1.0-smoothstep(w-s,w+s,d); }
       else if(m==1){ vec2 q = floor(p+vec2(t,0.0)); v = mod(q.x+q.y,2.0); }
@@ -87,15 +87,15 @@ const IMAGE_NODES = [
   {
     type: 'gradient', cat: 'Generate', label: 'Gradient', inputs: [], colors: [['a', 'Color A', '#1b0b3a'], ['b', 'Color B', '#ff6a3d']],
     help: 'Two-color gradient: linear, radial, angular or diamond. Repeat + speed make it scroll.',
-    params: [OPT('mode', 'Type', ['Linear', 'Radial', 'Angular', 'Diamond']), P('angle', 'Angle', 0, 1, 0.25), P('offset', 'Offset', -1, 1, 0),
-      P('repeat', 'Repeat', 1, 12, 1), P('speed', 'Speed', -2, 2, 0)],
+    params: [OPT('mode', 'Type', ['Linear', 'Radial', 'Angular', 'Diamond']), P('angle', 'Angle', 0, 1, 0.25, { motion: true }), P('offset', 'Offset', -1, 1, 0),
+      P('repeat', 'Repeat', 1, 12, 1), P('speed', 'Speed', -2, 2, 0, { integrate: true })],
     frag: `void main(){
       vec2 p = (vUv-0.5)*aspect(); int m = int(uP[0]+0.5); float t;
       if(m==0) t = dot(p, vec2(cos(uP[1]*TAU), sin(uP[1]*TAU)))+0.5;
       else if(m==1) t = length(p)*1.6;
       else if(m==2) t = fract(atan(p.y,p.x)/TAU + uP[1]);
       else t = (abs(p.x)+abs(p.y))*1.4;
-      float x = t*uP[3] + uP[2] + uTime*uP[4];
+      float x = t*uP[3] + uP[2] + uP[4];
       float k = 1.0-abs(mod(x,2.0)-1.0);
       fragColor = vec4(mix(uC[0], uC[1], k), 1.0); }`,
   },
@@ -108,11 +108,11 @@ const IMAGE_NODES = [
   {
     type: 'transform', cat: 'Transform', label: 'Transform', inputs: ['in'],
     help: 'Move / scale / rotate the input. Spin rotates continuously. Wrap tiles it.',
-    params: [P('x', 'Position X', -1, 1, 0), P('y', 'Position Y', -1, 1, 0), P('scale', 'Scale', 0.05, 10, 1), P('rotate', 'Rotate', -1, 1, 0),
-      P('spin', 'Spin (turns/s)', -2, 2, 0), OPT('wrap', 'Wrap', ['None', 'Repeat', 'Mirror'])],
+    params: [P('x', 'Position X', -1, 1, 0, { motion: true }), P('y', 'Position Y', -1, 1, 0, { motion: true }), P('scale', 'Scale', 0.05, 10, 1), P('rotate', 'Rotate', -1, 1, 0),
+      P('spin', 'Spin (turns/s)', -2, 2, 0, { integrate: true }), OPT('wrap', 'Wrap', ['None', 'Repeat', 'Mirror'])],
     frag: `void main(){
       vec2 c = (vUv-0.5)*aspect() - vec2(uP[0],uP[1])*aspect()*0.5;
-      c = rot(-(uP[3]*0.5 + uTime*uP[4])*TAU)*c / uP[2];
+      c = rot(-(uP[3]*0.5 + uP[4])*TAU)*c / uP[2];
       vec2 uv = c/aspect()+0.5; int w = int(uP[5]+0.5);
       if(w==1) uv = fract(uv); else if(w==2) uv = 1.0-abs(mod(uv,2.0)-1.0);
       else if(uv.x<0.0||uv.x>1.0||uv.y<0.0||uv.y>1.0){ fragColor = vec4(0); return; }
@@ -121,17 +121,17 @@ const IMAGE_NODES = [
   {
     type: 'polar', cat: 'Transform', label: 'Polar', inputs: ['in'],
     help: 'Wraps the image around the center (tunnels, radial patterns) or unwraps it.',
-    params: [OPT('mode', 'Mode', ['To polar (wrap)', 'From polar (unwrap)']), P('repeat', 'Repeat', 1, 12, 1, { int: true }), P('zoom', 'Zoom', 0.1, 4, 1), P('twist', 'Twist', -4, 4, 0), P('speed', 'Speed', -2, 2, 0)],
+    params: [OPT('mode', 'Mode', ['To polar (wrap)', 'From polar (unwrap)']), P('repeat', 'Repeat', 1, 12, 1, { int: true }), P('zoom', 'Zoom', 0.1, 4, 1), P('twist', 'Twist', -4, 4, 0), P('speed', 'Speed', -2, 2, 0, { integrate: true })],
     frag: `void main(){ vec2 uv;
       if(uP[0] < 0.5){ vec2 p = (vUv-0.5)*aspect(); float r = length(p)*uP[2]; float a = atan(p.y,p.x)/TAU+0.5;
-        uv = vec2(fract(a*uP[1] + r*uP[3]), fract(r - uTime*uP[4])); }
+        uv = vec2(fract(a*uP[1] + r*uP[3]), fract(r - uP[4])); }
       else { float a = (vUv.x-0.5)*TAU/uP[1]; float r = vUv.y*0.5/uP[2]; uv = vec2(cos(a),sin(a))*r/aspect()+0.5; }
       fragColor = texture(uIn0, uv); }`,
   },
   {
     type: 'displace', cat: 'Transform', label: 'Displace', inputs: ['in', 'map'],
     help: 'Warps the first input using the brightness/colors of the second (e.g. Noise).',
-    params: [P('amount', 'Amount', -0.5, 0.5, 0.05), OPT('mode', 'Mode', ['Luma angle', 'RG vector', 'Luma radial']), P('angle', 'Angle', 0, 1, 0)],
+    params: [P('amount', 'Amount', -0.5, 0.5, 0.05), OPT('mode', 'Mode', ['Luma angle', 'RG vector', 'Luma radial']), P('angle', 'Angle', 0, 1, 0, { motion: true })],
     frag: `void main(){ vec4 d = texture(uIn1, vUv); vec2 off; int m = int(uP[1]+0.5);
       if(m==0){ float a = luma(d.rgb)*TAU + uP[2]*TAU; off = vec2(cos(a),sin(a)); }
       else if(m==1) off = d.rg*2.0-1.0;
@@ -143,14 +143,14 @@ const IMAGE_NODES = [
     type: 'ramp', cat: 'Color', label: 'Ramp (colorize)', inputs: ['in'],
     colors: [['c1', 'Color 1', '#0b0320'], ['c2', 'Color 2', '#6d1aa8'], ['c3', 'Color 3', '#ff5a36'], ['c4', 'Color 4', '#ffe08a']],
     help: 'Maps brightness to a 4-color palette. Offset/Speed cycle the colors.',
-    params: [P('pos2', 'Stop 2', 0, 1, 0.33), P('pos3', 'Stop 3', 0, 1, 0.66), P('offset', 'Offset', -1, 1, 0), P('speed', 'Cycle speed', -2, 2, 0),
+    params: [P('pos2', 'Stop 2', 0, 1, 0.33), P('pos3', 'Stop 3', 0, 1, 0.66), P('offset', 'Offset', -1, 1, 0), P('speed', 'Cycle speed', -2, 2, 0, { integrate: true }),
       P('repeat', 'Repeat', 1, 8, 1), OPT('alpha', 'Alpha', ['From input', 'From brightness', 'Opaque'], 2)],
     frag: `vec3 ramp(float t){ float a = uP[0], b = max(uP[1], uP[0]+0.001);
       if(t < a) return mix(uC[0], uC[1], t/max(a,0.001));
       if(t < b) return mix(uC[1], uC[2], (t-a)/(b-a));
       return mix(uC[2], uC[3], (t-b)/max(1.0-b,0.001)); }
     void main(){ vec4 c = texture(uIn0, vUv); float l = luma(c.rgb);
-      float x = l*uP[4] + uP[2] + uTime*uP[3]; float t = 1.0-abs(mod(x,2.0)-1.0);
+      float x = l*uP[4] + uP[2] + uP[3]; float t = 1.0-abs(mod(x,2.0)-1.0);
       vec3 col = ramp(t); int m = int(uP[5]+0.5);
       if(m==0) fragColor = vec4(col*c.a, c.a); else if(m==1) fragColor = vec4(col*l, l); else fragColor = vec4(col, 1.0); }`,
   },
@@ -504,6 +504,7 @@ export class Patch {
       let v = p.min + x * (p.max - p.min);
       if (p.int) v = Math.round(v);
       p.current = v;
+      if (p.integrate) { const t = performance.now() / 1000, dt = p._wt ? Math.min(0.25, t - p._wt) : 0; p._wt = t; p._acc = (p._acc || 0) + v * dt; return p._acc; }
       return v;
     }
     return p.evaluate(m);

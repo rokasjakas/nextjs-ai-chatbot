@@ -6,7 +6,7 @@ export const EXTRA_EFFECTS = [
   {
     id: 'lightrays', name: 'Light Rays',
     params: [P('intensity', 'Intensity', 0, 3, 1.2), P('length', 'Length', 0.05, 1, 0.45), P('threshold', 'Threshold', 0, 1, 0.35),
-      P('beat', 'Beat boost', 0, 2, 0.8), P('cx', 'Center X', -0.5, 0.5, 0), P('cy', 'Center Y', -0.5, 0.5, 0)],
+      P('beat', 'Beat boost', 0, 2, 0.8), P('cx', 'Center X', -0.5, 0.5, 0, { motion: true }), P('cy', 'Center Y', -0.5, 0.5, 0, { motion: true })],
     frag: `void main(){ vec4 c = tx(vUv);
       vec2 ctr = vec2(0.5) + vec2(uP[4], uP[5]);
       vec2 d = (vUv - ctr)*uP[1]/32.0; vec2 uv = vUv; vec3 s = vec3(0); float w = 1.0, ws = 0.0;
@@ -74,7 +74,7 @@ export const EXTRA_EFFECTS = [
   },
   {
     id: 'relief', name: 'Relief / Chrome',
-    params: [P('height', 'Height', 0, 20, 6), P('angle', 'Light angle', 0, 1, 0.15), P('spec', 'Specular', 0, 2, 0.8), P('metal', 'Chrome stripes', 0, 1, 0.4),
+    params: [P('height', 'Height', 0, 20, 6), P('angle', 'Light angle', 0, 1, 0.15, { motion: true }), P('spec', 'Specular', 0, 2, 0.8), P('metal', 'Chrome stripes', 0, 1, 0.4),
       P('hue', 'Tint hue', 0, 1, 0.6), P('tint', 'Tint', 0, 1, 0.1), P('mix', 'Mix', 0, 1, 1)],
     frag: `void main(){ vec2 e = 1.5/uRes; vec4 c = tx(vUv);
       float hx = luma(tx(vUv+vec2(e.x,0)).rgb) - luma(tx(vUv-vec2(e.x,0)).rgb);
@@ -127,11 +127,11 @@ export const EXTRA_EFFECTS = [
   },
   {
     id: 'sparks', name: 'Sparks / Dust',
-    params: [P('amount', 'Amount', 0, 1, 0.5), P('speed', 'Speed', 0, 3, 1), OPT('dir', 'Direction', ['Falling', 'Rising', 'Floating']), P('hue', 'Hue', 0, 1, 0.08), P('size', 'Size', 0.5, 4, 1.2), P('streak', 'Streak', 0, 1, 0.6)],
+    params: [P('amount', 'Amount', 0, 1, 0.5), P('speed', 'Speed', 0, 3, 1, { integrate: true }), OPT('dir', 'Direction', ['Falling', 'Rising', 'Floating']), P('hue', 'Hue', 0, 1, 0.08), P('size', 'Size', 0.5, 4, 1.2), P('streak', 'Streak', 0, 1, 0.6)],
     frag: `void main(){ vec4 c = tx(vUv); vec3 add = vec3(0); int d = int(uP[2]+0.5);
       for(int l=0;l<3;l++){ float fl = float(l); float sc = 40.0 + fl*35.0;
         vec2 uv = vUv*vec2(uRes.x/uRes.y, 1.0)*sc;
-        float mv = uTime*uP[1]*(3.0 + fl*2.0);
+        float mv = uP[1]*(3.0 + fl*2.0);
         if(d==0) uv.y += mv; else if(d==1) uv.y -= mv; else uv += vec2(sin(uTime*0.3+fl), cos(uTime*0.2))*mv*0.2;
         vec2 id = floor(uv); vec2 f = fract(uv) - 0.5;
         float h = hash(id + fl*13.0);
@@ -150,5 +150,99 @@ export const EXTRA_EFFECTS = [
       acc /= w;
       float g = uP[2]*0.02/(length(d) + 0.02)*(0.4 + uBass);
       fragColor = vec4(acc.rgb + g*acc.rgb, acc.a); }`,
+  },
+  {
+    // noise that lives inside the generated details (lines, shapes, particles): black stays black
+    id: 'detailnoise', name: 'Detail Noise',
+    params: [OPT('mode', 'Mode', ['Grain in details', 'Gritty / crackled edges', 'Wobble (warp the details)', 'Dissolve into dust', 'Static shimmer']),
+      P('amount', 'Amount', 0, 1, 0.5), P('size', 'Noise size (px)', 1, 24, 2), P('speed', 'Speed', 0, 10, 3, { integrate: true }),
+      P('threshold', 'Detail threshold', 0, 1, 0.18), P('color', 'Colour noise', 0, 1, 0.2), P('react', 'Audio react', 0, 2, 0.5)],
+    frag: `void main(){
+      vec2 g = vUv*uRes/uP[2];
+      float t = uP[3];
+      float A = clamp(uP[1]*(1.0 + uP[6]*(uBass*0.8 + exp(-uKick*6.0)*0.6)), 0.0, 1.5);
+      int m = int(uP[0] + 0.5);
+      vec2 uv = vUv;
+      if(m == 2){ // wobble: the details shiver and bend; empty space stays empty
+        vec2 w = vec2(vnoise(g*0.35 + vec2(t, 0.0)), vnoise(g*0.35 + vec2(7.3, -t))) - 0.5;
+        w += (vec2(vnoise(g*1.3 + floor(t*12.0)*3.7), vnoise(g*1.3 + floor(t*12.0)*5.1 + 3.1)) - 0.5)*0.35;
+        uv += w*A*5.0*uP[2]/uRes; }
+      vec4 c = tx(uv);
+      float l = luma(c.rgb);
+      float mk = smoothstep(uP[4], uP[4] + 0.2, l);          // where the details are
+      // smooth (interpolated) noise, re-seeded 24x per second: round soft grains, never square blocks
+      vec2 fr = vec2(floor(t*24.0)*13.7, floor(t*24.0)*31.1);
+      float n = vnoise(g + fr);
+      vec3 cn = vec3(vnoise(g + fr + 17.0), vnoise(g + fr + 53.0), vnoise(g + fr + 91.0)) - 0.5;
+      float sn = vnoise(g*0.5 + vec2(t*0.7, -t*0.4));          // smooth, drifting noise
+      if(m == 0){
+        float k = (mix(sn, n, 0.65) - 0.5)*2.0;
+        c.rgb *= 1.0 + k*A*1.4*mk;
+        c.rgb += cn*A*uP[5]*0.6*mk*l;
+      } else if(m == 1){
+        vec2 px = 1.0/uRes;
+        float e = abs(luma(tx(uv + vec2(px.x, 0.0)).rgb) - luma(tx(uv - vec2(px.x, 0.0)).rgb))
+                + abs(luma(tx(uv + vec2(0.0, px.y)).rgb) - luma(tx(uv - vec2(0.0, px.y)).rgb));
+        float edge = smoothstep(0.02, 0.25, e)*step(uP[4]*0.5, l);
+        float bite = smoothstep(mix(1.0, 0.25, A), mix(1.0, 0.25, A) + 0.08, mix(sn, n, 0.5));  // chunks eaten out of the edges
+        float spark = smoothstep(1.0 - 0.12*A, 1.0 - 0.04*A, n);                     // bright specks on the edges
+        c.rgb *= 1.0 - edge*bite*0.9;
+        c.rgb += edge*spark*(c.rgb*2.0 + 0.2) + cn*edge*A*uP[5];
+      } else if(m == 3){
+        float field = sn*0.55 + n*0.45;
+        float keep = smoothstep(A - 0.06, A + 0.06, field + 0.12);
+        float rim = smoothstep(0.08, 0.0, abs(field + 0.12 - A))*mk;  // glowing dust at the dissolving border
+        c.rgb = c.rgb*mix(1.0, keep, mk) + c.rgb*rim*1.5;
+        c.a *= mix(1.0, keep, mk);
+      } else if(m == 4){
+        vec3 st = vec3(n) + cn*uP[5]*1.5;
+        c.rgb = mix(c.rgb, st*l*1.6, clamp(A, 0.0, 1.0)*mk);
+      } else {
+        c.rgb *= 1.0 + (n - 0.5)*0.3*A*mk;
+      }
+      fragColor = vec4(max(c.rgb, 0.0), c.a); }`,
+  },
+  {
+    // Lightroom-style film grain: Amount / Size / Roughness, plus roundness, colour, where it sits and how it moves
+    id: 'grain', name: 'Film Grain',
+    params: [P('amount', 'Amount', 0, 1, 0.35), P('size', 'Size (px)', 0.5, 12, 1.6), P('rough', 'Roughness', 0, 1, 0.5),
+      P('round', 'Roundness', 0, 1, 0.3), P('color', 'Colour grain', 0, 1, 0), OPT('where', 'Apply to', ['Whole image', 'Details only (black stays clean)', 'Shadows + midtones', 'Highlights']),
+      P('fps', 'Animation (fps)', 0, 30, 24), P('soft', 'Softness', 0, 1, 0.3)],
+    frag: `
+// soft round grains: nearest jittered dot in a 3x3 neighbourhood, random size and sign
+float dots(vec2 g, float seed, float soft){
+  vec2 c = floor(g), f = fract(g); float v = 0.0;
+  for(int y = -1; y <= 1; y++) for(int x = -1; x <= 1; x++){
+    vec2 o = vec2(float(x), float(y)); vec2 id = c + o + seed;
+    vec2 pt = o + vec2(hash(id), hash(id + 7.1))*0.8 + 0.1;
+    float r = 0.3 + 0.45*hash(id + 3.3);
+    float d = length(f - pt);
+    v += (hash(id + 5.7)*2.0 - 1.0)*smoothstep(r, r*mix(0.6, 0.05, soft), d);
+  }
+  return v*0.5; }
+void main(){
+  vec4 c = tx(vUv);
+  float l = luma(c.rgb);
+  vec2 g = vUv*uRes/uP[1];
+  float fr = uP[6] < 0.5 ? 0.0 : floor(uTime*uP[6]);
+  float seed = fr*17.31;
+  float soft = uP[7];
+  // value-noise grain (fine film grain) ...
+  float vn = vnoise(g + seed) - 0.5;
+  // ... roughness breaks it up: finer octave + uneven grain strength
+  vn += (vnoise(g*2.7 + seed*1.3 + 11.0) - 0.5)*uP[2]*0.8;
+  vn *= mix(1.0, 0.4 + 1.2*vnoise(g*0.45 + seed + 3.0), uP[2]);
+  // sharpen / soften the grain edges
+  vn = mix(sign(vn)*pow(abs(vn)*2.0, 0.6)*0.5, vn, soft);
+  float gr = mix(vn, dots(g, seed, soft), uP[3]);
+  vec3 col = vec3(gr);
+  if(uP[4] > 0.0) col += (vec3(vnoise(g + seed + 41.0), vnoise(g + seed + 77.0), vnoise(g + seed + 113.0)) - 0.5)*uP[4]*1.2;
+  int w = int(uP[5] + 0.5);
+  float wt = 0.45 + 2.2*l*(1.0 - l);                       // like film: strongest in the midtones
+  if(w == 1) wt *= smoothstep(0.05, 0.25, l);
+  else if(w == 2) wt *= smoothstep(0.85, 0.35, l);
+  else if(w == 3) wt *= smoothstep(0.35, 0.85, l);
+  c.rgb = max(c.rgb + col*uP[0]*0.45*wt, 0.0);
+  fragColor = c; }`,
   },
 ];

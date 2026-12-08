@@ -214,7 +214,7 @@ export const GENERATORS = [
   },
   {
     id: 'gradient', name: 'Gradient / Color',
-    params: [P('hueA', 'Hue A', 0, 1, 0.6), P('hueB', 'Hue B', 0, 1, 0.9), P('angle', 'Angle', 0, 1, 0.25), P('sat', 'Saturation', 0, 1, 0.8), P('bright', 'Brightness', 0, 1, 1)],
+    params: [P('hueA', 'Hue A', 0, 1, 0.6), P('hueB', 'Hue B', 0, 1, 0.9), P('angle', 'Angle', 0, 1, 0.25, { motion: true }), P('sat', 'Saturation', 0, 1, 0.8), P('bright', 'Brightness', 0, 1, 1)],
     frag: `void main(){ vec2 p = vUv-0.5; float a = uP[2]*TAU; float t = dot(p, vec2(cos(a),sin(a)))+0.5;
       vec3 c = mix(hsv(uP[0],uP[3],uP[4]), hsv(uP[1],uP[3],uP[4]), clamp(t,0.0,1.0));
       fragColor = vec4(c,1.0); }`,

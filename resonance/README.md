@@ -60,6 +60,14 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - **Grupės Nodes puslapyje:** Shift + tempimas apibrėžia mazgus (arba Ctrl + spustelėjimas), tada dešinys → **Group** (Ctrl+G). Grupė susitraukia į vieną langelį su mazgų sąrašu, spustelėjus išsiskleidžia (su rėmeliu), paspaudus antraštę vėl susitraukia. Grupę galima tempti, pervadinti, išgrupuoti
 - **Garso juostų ribos:** Bass / Mid / High ribas galima tempti tiesiai ant spektro apačioje (dvigubas spustelėjimas = atstatyti) arba įvesti Settings lange. Moduliacijos šaltinis **Custom band (Hz)** leidžia parametrui reaguoti tik į pasirinktą ruožą (greiti mygtukai: Kick, Sub, Bass, Snare, Vocal, Hats)
 - **Platesnė garso dinamika:** analizatorius nebekerpa garsios muzikos iki maksimumo, o kiekviena juosta automatiškai ištempiama tarp tyliausio ir garsiausio lygio, todėl reakcija tolygi per visą 0–100 %
+- **Aukšta kokybė:** dalelės (Particle Swarm) piešiamos kaip ploni, glotnūs „plaukai“ su minkštais kraštais ir HDR švytėjimu (nebe kvadratiniai taškai); naujas Look (plaukai / švytinčios dulkės / burbulai), Thickness, Brightness, Particle count
+- Settings → Render quality: 150 % ir 200 % (supersampling – lygios linijos visuose generatoriuose); Auto nebenuleidžia kokybės žemiau 65 %; sluoksnių maišymas 16-bit, išvestis su dithering (be juostų gradientuose)
+- Judėjimo parametrai (pozicija, kampas, rotacija, centras) turi savo **greičio slankiklį** (↻ spin speed / ⇢ move speed) – objektas sukasi / juda pats; greičio parametrai (Orbit speed, Speed, Spin…) keičiami be šuolių
+- Particle Swarm ir Chrome Crown: Camera angle + Orbit speed + Camera tilt / height
+- Kiekvienam node'ui galima nustatyti savo **pikselių dydį** (NODE MIX → Pixel size: 1920×1080, 1080×1920, ... arba Custom, pvz. 400×900)
+- Naujas generatorius **Vortex Grid Tunnel**: neoninis tinklelio tunelis (apvalus ↔ kvadratinis), skrendantys portalų rėmai, žaibai, warp linijos, Fire spalvos per drop
+- Naujas efektas **Detail Noise**: triukšmas tik ant sugeneruotų detalių (grain, aštrūs kraštai, banguojančios detalės, išsisklaidymas į dulkes, statika) – juoda lieka švari
+- Naujas efektas **Film Grain** (kaip Lightroom): Amount, Size, Roughness, Roundness, Colour grain, Apply to (visur / tik detalės / šešėliai / šviesios vietos), Animation fps, Softness
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

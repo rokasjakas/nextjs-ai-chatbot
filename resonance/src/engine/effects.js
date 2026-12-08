@@ -40,7 +40,7 @@ export const EFFECTS = [
   },
   {
     id: 'kaleido', name: 'Kaleidoscope',
-    params: [P('segments', 'Segments', 2, 24, 6, { int: true }), P('rotate', 'Rotation', 0, 1, 0), P('zoom', 'Zoom', 0.2, 3, 1)],
+    params: [P('segments', 'Segments', 2, 24, 6, { int: true }), P('rotate', 'Rotation', 0, 1, 0, { motion: true }), P('zoom', 'Zoom', 0.2, 3, 1)],
     frag: `void main(){ vec2 p = vUv-0.5; p.x *= uRes.x/uRes.y;
       float r = length(p)/uP[2]; float a = atan(p.y,p.x) + uP[1]*TAU;
       float seg = TAU/uP[0]; a = mod(a, seg); a = abs(a - seg*0.5);
@@ -58,7 +58,7 @@ export const EFFECTS = [
   },
   {
     id: 'rgbshift', name: 'RGB Shift',
-    params: [P('amount', 'Amount', 0, 0.05, 0.008), P('angle', 'Angle', 0, 1, 0)],
+    params: [P('amount', 'Amount', 0, 0.05, 0.008), P('angle', 'Angle', 0, 1, 0, { motion: true })],
     frag: `void main(){ vec2 d = vec2(cos(uP[1]*TAU), sin(uP[1]*TAU))*uP[0];
       vec4 r = tx(vUv+d), g = tx(vUv), b = tx(vUv-d);
       fragColor = vec4(r.r, g.g, b.b, max(max(r.a,g.a),b.a)); }`,
@@ -109,8 +109,8 @@ export const EFFECTS = [
   },
   {
     id: 'wave', name: 'Wave Distort',
-    params: [P('amp', 'Amplitude', 0, 0.1, 0.02), P('freq', 'Frequency', 1, 50, 10), P('speed', 'Speed', 0, 10, 2)],
-    frag: `void main(){ vec2 uv = vUv; uv.x += sin(uv.y*uP[1]+uTime*uP[2])*uP[0]; uv.y += cos(uv.x*uP[1]*0.7+uTime*uP[2])*uP[0]*0.5;
+    params: [P('amp', 'Amplitude', 0, 0.1, 0.02), P('freq', 'Frequency', 1, 50, 10), P('speed', 'Speed', 0, 10, 2, { integrate: true })],
+    frag: `void main(){ vec2 uv = vUv; uv.x += sin(uv.y*uP[1]+uP[2])*uP[0]; uv.y += cos(uv.x*uP[1]*0.7+uP[2])*uP[0]*0.5;
       fragColor = tx(uv); }`,
   },
   {

@@ -97,10 +97,10 @@ export class Effect {
 let layerSeq = 1;
 const LAYER_PARAMS = [
   { key: 'opacity', label: 'Opacity', min: 0, max: 1, value: 1 },
-  { key: 'x', label: 'Position X', min: -1, max: 1, value: 0 },
-  { key: 'y', label: 'Position Y', min: -1, max: 1, value: 0 },
+  { key: 'x', label: 'Position X', min: -1, max: 1, value: 0, motion: true },
+  { key: 'y', label: 'Position Y', min: -1, max: 1, value: 0, motion: true },
   { key: 'scale', label: 'Scale', min: 0.05, max: 4, value: 1 },
-  { key: 'rotation', label: 'Rotation', min: -1, max: 1, value: 0 },
+  { key: 'rotation', label: 'Rotation', min: -1, max: 1, value: 0, motion: true },
 ];
 
 export class Layer {
@@ -122,6 +122,7 @@ export class Layer {
     this.error = null;
     // bump button (piano key): while held the node is at 100 %, on release it fades out over bumpRelease seconds
     this.bumpRelease = saved.bumpRelease ?? 0.25;
+    this.res = saved.res && saved.res.w ? { w: saved.res.w, h: saved.res.h } : null; // own pixel size (null = the layer's)
     this.bumpHeld = false;
     this.bumpLevel = 0;
     this.bumpKey = saved.bumpKey || null; // keyboard / MIDI mapping of the bump button
@@ -195,8 +196,8 @@ export class Layer {
       params: paramsToJSON(this.params),
       effects: this.effects.map((e) => e.toJSON()),
       clips: this.clips.map((c) => ({ ...c, url: c.path || (c.url && c.url.startsWith('blob:')) ? undefined : c.url })),
-      activeClip: this.activeClip,
       bumpRelease: this.bumpRelease,
+      res: this.res || undefined,
       bumpKey: this.bumpKey || undefined,
       bumpMidi: this.bumpMidi || undefined,
       selKey: this.selKey || undefined,

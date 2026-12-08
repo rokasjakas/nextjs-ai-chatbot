@@ -316,7 +316,8 @@ void main(){
     params: [
       P('sym', 'Symmetry', 3, 8, 4, { int: true }), P('spikes', 'Spikes', 0, 1, 0.6), P('react', 'Bass → spikes', 0, 2, 1),
       P('glow', 'Neon', 0, 2, 1), P('hue', 'Neon hue', 0, 1, 0.76), P('hue2', 'Drop accent hue', 0, 1, 0.36),
-      P('explode', 'Explode', 0, 1, 0), P('orbit', 'Camera orbit', 0, 1, 0.25),
+      P('explode', 'Explode', 0, 1, 0), P('orbit', 'Orbit speed', -1, 1, 0.25, { integrate: true }),
+      P('cam', 'Camera angle', 0, 1, 0, { motion: true }), P('tilt', 'Camera height', -1, 1, 0),
     ],
     frag: LIB + `
 float N; float SP; float EXP; float GL; float emit;
@@ -363,8 +364,8 @@ void main(){
   N = floor(uP[0]+0.5); SP = uP[1]*(1.0 + uP[2]*0.0) ; GL = uP[3];
   float ex = clamp(max(uP[6], uDrop), 0.0, 1.0);
   EXP = ex;
-  float ang = uTime*uP[7]*0.6;
-  vec3 ro = vec3(sin(ang)*2.4, 0.9 + 0.3*sin(uTime*0.2), cos(ang)*2.4);
+  float ang = uP[7]*0.6 + uP[8]*TAU;
+  vec3 ro = vec3(sin(ang)*2.4, 0.9 + 0.3*sin(uTime*0.2) + uP[9]*1.6, cos(ang)*2.4);
   if(EXP > 0.5) ro *= 0.55;
   vec3 ta = vec3(0.0);
   vec3 ww = normalize(ta - ro), uu = normalize(cross(ww, vec3(0,1,0))), vv = cross(uu, ww);
@@ -396,7 +397,7 @@ void main(){
     id: 'chromeliquid', name: 'Chrome Liquid (3D)', onBlack: true,
     params: [
       P('blobs', 'Blobs', 2, 8, 5, { int: true }), P('size', 'Size', 0.1, 0.8, 0.35), P('merge', 'Merge', 0.05, 0.8, 0.35),
-      P('spikes', 'Bass → spikes', 0, 1, 0.4), P('speed', 'Speed', 0, 2, 0.5), OPT('mirror', 'Mirror', ['Off', 'Left / right']),
+      P('spikes', 'Bass → spikes', 0, 1, 0.4), P('speed', 'Speed', 0, 2, 0.5, { integrate: true }), OPT('mirror', 'Mirror', ['Off', 'Left / right']),
       P('hue', 'Tint hue', 0, 1, 0.0), P('tint', 'Tint amount', 0, 1, 0.35),
     ],
     frag: LIB + `
@@ -404,7 +405,7 @@ float K; int NB; float SZ;
 float smin(float a, float b, float k){ float h = clamp(0.5+0.5*(b-a)/k, 0.0, 1.0); return mix(b,a,h) - k*h*(1.0-h); }
 float map(vec3 p){
   float d = 9.0;
-  float t = uTime*uP[4];
+  float t = uP[4];
   for(int i=0;i<8;i++){
     if(i >= NB) break;
     float fi = float(i);
@@ -442,7 +443,7 @@ void main(){
     params: [
       P('rings', 'Rings', 1, 4, 2, { int: true }), P('thick', 'Thickness', 0.03, 0.3, 0.12), P('bubbles', 'Bubbles / foam', 0, 1, 0.6),
       P('swirl', 'Swirl', 0, 2, 0.6), P('hue', 'Hue', 0, 1, 0.47), P('rays', 'Light rays', 0, 1, 0.6),
-      P('speed', 'Speed', 0, 2, 0.5), P('react', 'Beat pulse', 0, 1, 0.5),
+      P('speed', 'Speed', 0, 2, 0.5, { integrate: true }), P('react', 'Beat pulse', 0, 1, 0.5),
     ],
     frag: LIB + `
 float vor(vec2 p){ vec2 i = floor(p), f = fract(p); float m = 9.0;
@@ -452,13 +453,13 @@ float vor(vec2 p){ vec2 i = floor(p), f = fract(p); float m = 9.0;
 float height(vec2 p){
   float r = length(p), a = atan(p.y, p.x);
   float tw = uP[3]*0.6/(r + 0.25);
-  vec2 q = rot(tw + uTime*0.1*uP[6])*p;
+  vec2 q = rot(tw + 0.1*uP[6])*p;
   float h = 0.0;
   int n = int(uP[0]+0.5);
   float pulse = 1.0 + uP[7]*0.12*exp(-uKick*6.0);
   for(int i=0;i<4;i++){
     if(i >= n) break;
-    float ri = (0.32 + 0.3*float(i))*pulse + 0.02*sin(a*5.0 + uTime*uP[6] + float(i));
+    float ri = (0.32 + 0.3*float(i))*pulse + 0.02*sin(a*5.0 + uP[6] + float(i));
     float w = uP[1]*(1.0 - 0.15*float(i));
     h = max(h, exp(-pow((r - ri)/w, 2.0)));
   }
@@ -545,5 +546,98 @@ void main(){
   v += uP[4]*0.5*(line(p.x*1.0 - p.y*0.8, px*1.2) + line(p.x*1.0 + p.y*0.8, px*1.2))*step(r, 0.9)*step(0.18, r);
   vec3 col = hsv(uP[6], uP[7], 1.0)*clamp(v, 0.0, 1.5)*fl;
   fragColor = onBlack(col); }`,
+  },
+  // ------------------------------------------------------------------ Vortex Grid Tunnel
+  {
+    id: 'vortex', name: 'Vortex Grid Tunnel',
+    params: [
+      P('speed', 'Fly speed', -1, 4, 1, { integrate: true }), P('shape', 'Round ↔ square', 0, 1, 1), P('morph', 'Auto morph', 0, 1, 0.35),
+      P('grid', 'Grid density', 3, 24, 9), P('glow', 'Line glow', 0, 2, 1), P('portal', 'Portal rings', 0, 1, 0.8),
+      P('bolts', 'Lightning', 0, 1, 0.6), P('warp', 'Warp streaks', 0, 1, 0.25), P('hue', 'Grid hue', 0, 1, 0.58),
+      P('accent', 'Lightning hue', 0, 1, 0.86), P('fire', 'Fire colours', 0, 1, 0), P('roll', 'Roll', 0, 1, 0, { motion: true }),
+      P('bend', 'Bend / sway', 0, 1, 0.3), P('react', 'Audio react', 0, 2, 1),
+    ],
+    frag: LIB + `
+// anti-aliased line on a periodic coordinate x (lines at integers); w = core width in pixels
+float gridLineF(float x, float w, float fw){ fw = max(fw, 1e-5); float d = abs(fract(x + 0.5) - 0.5)/fw; return smoothstep(w, 0.0, d) + exp(-d*0.35)*0.22; }
+float gridLine(float x, float w){ return gridLineF(x, w, fwidth(x)); }
+// pixel footprint of an angle-like coordinate that wraps at 1 (no seam)
+float fwWrap(float a){ return min(fwidth(a), fwidth(fract(a + 0.5))); }
+void main(){
+  float T = uP[0];                                     // travelled distance (speed integrated on the CPU: no jumps)
+  float R = uP[13];
+  float bass = uBass*R, drop = clamp(uDrop*R, 0.0, 1.0), kick = exp(-uKick*6.0)*R;
+  vec2 p = centered();
+  p = rot(uP[11]*TAU + 0.04*sin(T*0.21)*uP[12])*p;
+  // sway: the vanishing point drifts, strongest in the distance
+  vec2 sway = vec2(sin(T*0.23 + 1.3), cos(T*0.17))*0.22*uP[12];
+  float r0 = length(p);
+  vec2 q = p - sway*smoothstep(1.2, 0.0, r0);
+  // cross-section between a circle (n = 2) and a rounded square (n large)
+  float sq = clamp(uP[1] + uP[2]*0.6*sin(T*0.13), 0.0, 1.0);
+  float n = mix(2.0, 14.0, sq*sq);
+  vec2 aq = abs(q) + 1e-5;
+  float r = pow(pow(aq.x, n) + pow(aq.y, n), 1.0/n);
+  float z = 0.55/max(r, 1e-4);                          // depth: centre = far away
+  float W = z + T*2.0;                                  // world position along the tunnel
+  float fog = smoothstep(0.02, 0.45, r);                // the far end disappears into black
+  // ---- grid: rings across the tunnel + lines along it
+  float dens = uP[3];
+  float rings = gridLine(W*dens*0.25, 1.1);
+  vec2 v = q/r;
+  float side = abs(v.x) > abs(v.y) ? v.y : v.x;         // position along one wall (square tunnel)
+  float ang = atan(q.y, q.x)/TAU;                       // position around (round tunnel)
+  float alongSq = gridLineF(side*dens*0.5, 1.0, dens*0.5*(2.0/uRes.y)/max(r, 1e-3)*1.2); // analytic footprint: no dots on the corners
+  float alongRd = gridLineF(ang*dens*4.0, 1.0, fwWrap(ang)*dens*4.0);
+  float along = mix(alongRd, alongSq, smoothstep(0.35, 0.75, sq));
+  float corner = smoothstep(0.82, 1.0, max(abs(v.x), abs(v.y))*min(abs(v.x), abs(v.y))*1.9)*sq; // edges of the box glow a bit
+  float grid = (rings + along)*(0.55 + 0.45*uP[4]) + corner*0.3;
+  grid *= fog*(0.75 + 0.4*bass);
+  // ---- portal rings: bright, thick frames flying at you (a few stacked copies)
+  // two glowing frames take turns flying from the far end to the camera (same cross-section as the tunnel)
+  float portal = 0.0;
+  for(int k = 0; k < 2; k++){
+    float ph = fract(T*0.09 + float(k)*0.5);
+    float rp = 0.07*exp(ph*2.9);                         // grows steadily from the far end to past the screen edge             // screen radius of the frame
+    float th = max(rp*0.022, 1.5/uRes.y);               // real thickness: thick near, thin far
+    float fade = smoothstep(0.0, 0.1, ph)*smoothstep(1.0, 0.94, ph);
+    for(int j = 0; j < 4; j++){
+      float rr = rp*(1.0 + float(j)*0.045);
+      float d = abs(r - rr);
+      float w = j == 0 ? th : th*0.35;
+      portal += fade*(smoothstep(w + 1.5/uRes.y, max(w - 1.0/uRes.y, 0.0), d)*(j == 0 ? 1.4 : 0.6) + exp(-d/(th*2.5 + 3.0/uRes.y))*(j == 0 ? 0.7 : 0.15));
+    }
+  }
+  portal *= uP[5]*(0.7 + 0.8*bass + 0.6*kick)*smoothstep(0.03, 0.12, r);
+  // ---- warp streaks: radial light lines shooting outward
+  float ab = (ang + 0.5)*220.0, id = floor(ab);
+  float fwA = max(fwWrap(ang)*220.0, 1e-4);
+  float lane = smoothstep(1.4, 0.0, abs(fract(ab) - 0.5)/fwA) + exp(-abs(fract(ab)-0.5)/fwA*0.5)*0.3;
+  float seg = fract(log(r0 + 0.02)*1.3 - T*0.9 + hash1(id)*13.0);
+  float streak = lane*step(1.0 - (uP[7] + drop*0.8)*0.75, hash1(id*1.7 + 3.0))*smoothstep(0.0, 0.25, seg)*smoothstep(0.75, 0.35, seg)*smoothstep(0.03, 0.4, r0);
+  // ---- lightning bolts from the centre, jagged, flickering on the beat
+  float bolt = 0.0;
+  float px = 2.0/uRes.y;
+  for(int i = 0; i < 7; i++){
+    float fi = float(i);
+    float epoch = floor(uKickN + fi*0.37);
+    float on = step(hash1(epoch*7.1 + fi*3.3), uP[6]*(0.75 + 0.5*kick));
+    float a0 = hash1(epoch*1.31 + fi*11.7)*TAU + T*0.05*(hash1(fi) - 0.5);
+    float jag = (s1(r0*4.0 + fi*17.0 + uTime*1.6) - 0.5)*0.45/(1.0 + r0) + (s1(r0*14.0 + fi*5.0 + uTime*4.0) - 0.5)*0.08 + (n1(r0*45.0 + fi*3.0 + uTime*9.0) - 0.5)*0.015;
+    float da = abs(mod(atan(p.y, p.x) - a0 - jag + PI, TAU) - PI);
+    float d = da*r0;
+    float w = px*(1.0 + 1.5*r0);
+    float core = smoothstep(w*1.2, 0.0, d), halo = exp(-d/(w*4.0))*0.5 + exp(-d/(w*16.0))*0.06;
+    bolt += on*(core + halo)*smoothstep(0.04, 0.25, r0)*(0.6 + 0.6*hash1(fi + epoch));
+  }
+  // ---- colour
+  float fire = clamp(uP[10] + drop*0.9, 0.0, 1.0);
+  vec3 gcol = mix(hsv(uP[8], 0.78, 1.0), hsv(0.07, 0.85, 1.0), fire);
+  vec3 pcol = mix(hsv(uP[8] - 0.02, 0.68, 1.0), hsv(0.05, 0.6, 1.0), fire);
+  vec3 acol = hsv(uP[9], 0.75, 1.0);
+  vec3 c = gcol*grid*0.9 + pcol*portal*1.2 + mix(gcol, vec3(0.85, 0.92, 1.0), 0.4)*streak*1.1 + acol*bolt*1.3;
+  c += gcol*0.06*fog*fog;                               // faint haze in the tunnel
+  c = 1.0 - exp(-c*(1.25 + 0.4*fire));                  // soft highlight roll-off
+  fragColor = vec4(c, 1.0); }`,
   },
 ];
