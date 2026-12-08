@@ -40,6 +40,7 @@ export class Param {
     // integrate: a speed. The shader gets the travelled distance (∑ speed·dt) instead of the value, so moving the
     // slider changes how fast things go without the picture jumping (uTime*speed would jump).
     this.integrate = !!def.integrate;
+    this.sec = def.sec || null; // a section title shown above this parameter (long generator panels)
     // motion: a position / angle. It gets a companion "speed" slider that keeps moving / spinning it (wraps around).
     if (def.motion) {
       const turn = /angle|rotat|spin|phase/i.test(def.key + def.label);

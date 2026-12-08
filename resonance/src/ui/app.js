@@ -104,9 +104,51 @@ class App {
       setTimeout(() => location.reload(), 600);
     });
     window.resonanceGetStream = () => this.getOutputStream();
+    this.setupPreviewCamera();
+    document.addEventListener('fullscreenchange', () => setTimeout(() => this.layoutStage(), 50));
 
     this.last = performance.now() / 1000;
     requestAnimationFrame((t) => this.frame(t));
+  }
+
+  // 3D generators (Digital Face): drag the preview to turn the camera, wheel to zoom
+  cameraTarget() {
+    const isCam = (ch) => ch && ch.clip.type === 'generator' && GENERATORS.find((g) => g.id === ch.clip.genId)?.mouseCamera;
+    if (isCam(this.layer)) return this.layer;
+    const D = this.deck;
+    const inDeck = D && D.channels.find((ch) => isCam(ch) && ch.params.opacity.value > 0);
+    if (inDeck) return inDeck;
+    for (const ch of this.project.allChannels()) if (isCam(ch)) return ch;
+    return null;
+  }
+  setupPreviewCamera() {
+    const cv = $('gl');
+    let drag = null;
+    cv.addEventListener('pointerdown', (e) => {
+      if (this.tab === 'map' || e.button !== 0) return;
+      const ch = this.cameraTarget();
+      if (!ch) return;
+      drag = { ch, x: e.clientX, y: e.clientY };
+      cv.setPointerCapture(e.pointerId);
+    });
+    cv.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      const sp = drag.ch.sourceParams, dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      drag.x = e.clientX; drag.y = e.clientY;
+      const fine = e.shiftKey ? 0.25 : 1;
+      if (sp.yaw) { let v = sp.yaw.value - (dx / 260) * fine; v = ((((v + 1) % 2) + 2) % 2) - 1; sp.yaw.value = v; }
+      if (sp.pitch) sp.pitch.value = Math.max(-1, Math.min(1, sp.pitch.value + (dy / 300) * fine));
+    });
+    const up = () => { drag = null; };
+    cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+    cv.addEventListener('wheel', (e) => {
+      if (this.tab === 'map') return;
+      const ch = this.cameraTarget();
+      if (!ch || !ch.sourceParams.zoom) return;
+      e.preventDefault();
+      const z = ch.sourceParams.zoom;
+      z.value = Math.max(z.min, Math.min(z.max, z.value * Math.exp(-e.deltaY * 0.0012)));
+    }, { passive: false });
   }
 
   // ------------------------------------------------------------ util
@@ -1186,7 +1228,29 @@ class App {
       }
     }
     srcBody.push(field('Auto-advance clips', select(AUTO_ADVANCE.map(([v, t]) => [String(v), t]), String(l.autoAdvance || 0), (v) => { l.autoAdvance = +v; })));
-    for (const k in l.sourceParams) srcBody.push(paramControl(l.sourceParams[k], this));
+    const gdef = c.type === 'generator' ? GENERATORS.find((g) => g.id === c.genId) : null;
+    if (gdef && gdef.mouseCamera) {
+      srcBody.push(h('div', { class: 'group' },
+        h('button', { title: 'Every setting of this generator back to its default', onclick: () => { if (!confirm('Reset all ' + gdef.name + ' settings?')) return; for (const k in l.sourceParams) { const p = l.sourceParams[k]; p.value = p.default; p.mod = { ...p.mod, src: 'none' }; if (p.spd) p.spd.value = 0; } this.renderInspector(); } }, 'Reset'),
+        h('button', { title: 'Preview fullscreen (Esc to leave). For the show use OUTPUT WINDOW.', onclick: () => $('pane-output').requestFullscreen?.() }, 'Fullscreen'),
+        h('span', { class: 'dim', style: 'font-size:10px' }, 'Drag the preview = rotate · wheel = zoom')));
+    }
+    // long generator panels come in sections (click a title to fold it)
+    let secBody = null;
+    this._secClosed = this._secClosed || new Set();
+    for (const k in l.sourceParams) {
+      const p = l.sourceParams[k];
+      if (p.sec) {
+        const id = (gdef ? gdef.id : '') + ':' + p.sec, open = !this._secClosed.has(id);
+        secBody = h('div', { class: 'psec-body' + (open ? '' : ' hidden') });
+        const head = h('div', { class: 'psec-head' }, (open ? '▾ ' : '▸ ') + p.sec);
+        head.onclick = () => { const o = this._secClosed.has(id); if (o) this._secClosed.delete(id); else this._secClosed.add(id); secBody2.classList.toggle('hidden', !o); head.textContent = (o ? '▾ ' : '▸ ') + p.sec; };
+        const secBody2 = secBody;
+        srcBody.push(head, secBody);
+      }
+      const ctl = paramControl(p, this);
+      if (secBody) secBody.append(ctl); else srcBody.push(ctl);
+    }
     const err = h('div', { class: 'err-line' }, l.error ? '⚠ ' + l.error.split('\n')[0] : '');
     srcBody.push(err);
     box.append(sec([`NODE ${D.selected + 1}`, h('span', { class: 'dim', style: 'flex:1' }, '· ' + l.name + ' · ' + clipLabel(c)), this.nodePresetButton(D, l)], ...srcBody));

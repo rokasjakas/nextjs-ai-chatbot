@@ -6,6 +6,7 @@ import { SPECTRUM_BINS } from './audio.js';
 import { parseShaderParams } from './layers.js';
 import { buildSliceMesh } from './mapping.js';
 import { Swarm } from './particles.js';
+import { DigitalFace } from './dface.js';
 import { FaceShatter } from './face.js';
 import { FoamBox, FOAM_GENERATOR } from './foam.js';
 
@@ -209,10 +210,11 @@ export class Renderer {
     if (st) {
       st.a.dispose(); st.b.dispose();
       for (const f of st.hist.values()) f.dispose();
-      if (st.nodes) for (const ns of st.nodes.values()) { ns.fbo.dispose(); ns.hist?.dispose(); ns.foam?.dispose(); ns.swarm?.dispose(); ns.face?.dispose(); this.stopCamera(ns); }
+      if (st.nodes) for (const ns of st.nodes.values()) { ns.fbo.dispose(); ns.hist?.dispose(); ns.foam?.dispose(); ns.swarm?.dispose(); ns.face?.dispose(); ns.dface?.dispose(); this.stopCamera(ns); }
       if (st.tex) this.gl.deleteTexture(st.tex);
       if (st.swarm) st.swarm.dispose();
       if (st.face) st.face.dispose();
+      if (st.dface) st.dface.dispose();
       if (st.foam) st.foam.dispose();
       this.layerState.delete(uid);
     }
@@ -566,6 +568,11 @@ export class Renderer {
 
   // one step of a GPU particle generator; holder keeps its simulation (layer state or patch node state)
   particleStep(genId, holder, prm, speedMul, target, a, dt, time) {
+    if (genId === 'dface') {
+      if (!holder.dface) { try { holder.dface = new DigitalFace(this.gl, FULLSCREEN_VS); } catch (e) { return e.message; } }
+      holder.dface.step(prm, a, dt, time, this.quad, target, hsvToRgb);
+      return null;
+    }
     if (genId === 'face') {
       if (!holder.face) { try { holder.face = new FaceShatter(this.gl, FULLSCREEN_VS); } catch (e) { return e.message; } }
       holder.face.step(prm, a, dt, time, this.quad, target, hsvToRgb);
@@ -719,7 +726,7 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
       }
       this.quad.draw();
     }
-    for (const [id, ns] of st.nodes) if (!P.nodes.has(id)) { ns.fbo.dispose(); ns.hist?.dispose(); ns.foam?.dispose(); ns.swarm?.dispose(); ns.face?.dispose(); this.stopCamera(ns); st.nodes.delete(id); }
+    for (const [id, ns] of st.nodes) if (!P.nodes.has(id)) { ns.fbo.dispose(); ns.hist?.dispose(); ns.foam?.dispose(); ns.swarm?.dispose(); ns.face?.dispose(); ns.dface?.dispose(); this.stopCamera(ns); st.nodes.delete(id); }
     if (layer.patchPreviews) this.drawPatchPreviews(layer, st, layer.patchPreviews);
     else if (layer.compPreviews) this.drawPatchPreviews(layer, st, layer.compPreviews);
   }

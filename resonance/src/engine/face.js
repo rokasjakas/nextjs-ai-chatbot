@@ -7,7 +7,7 @@ import { FACE_V, FACE_F } from './face-mesh.js';
 // ------------------------------------------------------------------ face mesh
 // A real human face mask (MediaPipe canonical face, 468 points), its eye and mouth openings closed,
 // subdivided (Loop-style edge rule keeps it smooth) and lightly jittered so the triangles look hand-cut.
-function subdivide(V, F) {
+export function subdivide(V, F) {
   const key = (a, b) => (a < b ? a * 65536 + b : b * 65536 + a);
   const opp = new Map(); // edge -> opposite vertices
   for (let i = 0; i < F.length; i += 3) for (let k = 0; k < 3; k++) {
@@ -37,7 +37,7 @@ function subdivide(V, F) {
   return [NV, NF];
 }
 // close every hole but the outer rim (eyes, mouth): a fan from the hole's centre, set a little back
-function closeHoles(V, F) {
+export function closeHoles(V, F) {
   const cnt = new Map(), next = new Map();
   const key = (a, b) => a + ',' + b;
   for (let i = 0; i < F.length; i += 3) for (let k = 0; k < 3; k++) { const a = F[i + k], b = F[i + (k + 1) % 3]; cnt.set(key(a, b), 1); }

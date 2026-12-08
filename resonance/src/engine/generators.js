@@ -2,6 +2,7 @@ import { EXTRA_GENERATORS } from './gen-extra.js';
 import { SWARM_GENERATOR } from './particles.js';
 import { FOAM_GENERATOR } from './foam.js';
 import { FACE_GENERATOR } from './face.js';
+import { DFACE_GENERATOR } from './dface.js';
 // Generative GLSL sources. Each generator gets the common prelude + uP[0..7] mapped from its params.
 export const PRELUDE = `#version 300 es
 precision highp float;
@@ -235,7 +236,7 @@ export const GENERATORS = [
   },
 ];
 
-GENERATORS.push(...EXTRA_GENERATORS, SWARM_GENERATOR, FOAM_GENERATOR, FACE_GENERATOR);
+GENERATORS.push(...EXTRA_GENERATORS, SWARM_GENERATOR, FOAM_GENERATOR, FACE_GENERATOR, DFACE_GENERATOR);
 export const GENERATOR_MAP = Object.fromEntries(GENERATORS.map((g) => [g.id, g]));
 
 // Test pattern for mapping
