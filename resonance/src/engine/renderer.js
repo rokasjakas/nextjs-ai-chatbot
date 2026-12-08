@@ -178,7 +178,7 @@ export class Renderer {
     if (st) {
       st.a.dispose(); st.b.dispose();
       for (const f of st.hist.values()) f.dispose();
-      if (st.nodes) for (const ns of st.nodes.values()) { ns.fbo.dispose(); ns.hist?.dispose(); }
+      if (st.nodes) for (const ns of st.nodes.values()) { ns.fbo.dispose(); ns.hist?.dispose(); ns.foam?.dispose(); ns.swarm?.dispose(); }
       if (st.tex) this.gl.deleteTexture(st.tex);
       if (st.swarm) st.swarm.dispose();
       if (st.foam) st.foam.dispose();
@@ -280,6 +280,7 @@ export class Renderer {
     const gl = this.gl;
     const { layers, master } = state;
     gl.disable(gl.BLEND);
+    this._dt = dt;
 
     gl.bindTexture(gl.TEXTURE_2D, this.specTex);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, SPECTRUM_BINS, 1, gl.RED, gl.UNSIGNED_BYTE, this.app.audio.spectrum);
@@ -420,7 +421,7 @@ export class Renderer {
       if (c.type === 'patch') {
         if (layer.patch) this.renderPatch(layer, st, a, m);
       } else if (c.type === 'generator' && GENERATOR_MAP[c.genId]?.particles) {
-        this.renderSwarm(layer, src, a, m, dt, now);
+        this.renderSwarm(layer, src, a, m, dt);
       } else if (c.type === 'generator' || c.type === 'shader') {
         let p, defs;
         if (c.type === 'generator') { const g = GENERATOR_MAP[c.genId]; if (!g) return null; p = this.genProgram(c.genId); defs = g.params; }
@@ -509,27 +510,30 @@ export class Renderer {
   }
 
   // ------------------------------------------------------ particle swarm
-  renderSwarm(layer, target, a, m, dt, now) {
+  renderSwarm(layer, target, a, m, dt) {
     const st = this.layerStateFor(layer);
-    if (layer.clip.genId === 'foambox') {
-      if (!st.foam) {
-        try { st.foam = new FoamBox(this.gl); } catch (e) { layer.error = e.message; return; }
-      }
-      const prm = {};
-      for (const d of FOAM_GENERATOR.params) prm[d.key] = layer.sourceParams[d.key] ? layer.sourceParams[d.key].evaluate(m) : d.value;
-      prm.speed *= layer.sourceParams._speed ? layer.sourceParams._speed.evaluate(m) : 1;
-      st.foam.step(prm, a, dt, layer.time, this.quad, target, hsvToRgb);
-      return;
-    }
-    if (!st.swarm) {
-      try { st.swarm = new Swarm(this.gl); } catch (e) { layer.error = e.message; return; }
-    }
     const sp = layer.sourceParams;
-    const v = (k, d) => (sp[k] ? sp[k].evaluate(m) : d);
-    st.swarm.step({
-      shape: v('shape', 0), turb: v('turb', 1), speed: v('speed', 1) * (sp._speed ? sp._speed.evaluate(m) : 1), size: v('size', 1),
+    const prm = {};
+    for (const d of GENERATOR_MAP[layer.clip.genId].params) prm[d.key] = sp[d.key] ? sp[d.key].evaluate(m) : d.value;
+    const err = this.particleStep(layer.clip.genId, st, prm, sp._speed ? sp._speed.evaluate(m) : 1, target, a, dt, layer.time);
+    if (err) layer.error = err;
+  }
+
+  // one step of a GPU particle generator; holder keeps its simulation (layer state or patch node state)
+  particleStep(genId, holder, prm, speedMul, target, a, dt, time) {
+    if (genId === 'foambox') {
+      if (!holder.foam) { try { holder.foam = new FoamBox(this.gl); } catch (e) { return e.message; } }
+      prm.speed = (prm.speed ?? 1) * speedMul;
+      holder.foam.step(prm, a, dt, time, this.quad, target, hsvToRgb);
+      return null;
+    }
+    if (!holder.swarm) { try { holder.swarm = new Swarm(this.gl); } catch (e) { return e.message; } }
+    const v = (k, d) => prm[k] ?? d;
+    holder.swarm.step({
+      shape: v('shape', 0), turb: v('turb', 1), speed: v('speed', 1) * speedMul, size: v('size', 1),
       streak: v('streak', 0.12), hueA: v('hueA', 0.07), hueB: v('hueB', 0.75), orbit: v('orbit', 0.15), bright: 1,
-    }, a, dt, layer.time, this.quad, target, hsvToRgb);
+    }, a, dt, time, this.quad, target, hsvToRgb);
+    return null;
   }
 
   // ------------------------------------------------------ node patches
@@ -551,6 +555,13 @@ export class Renderer {
       let ns = st.nodes.get(n.id);
       if (!ns) { ns = { fbo: new FBO(gl, this.sw, this.sh), hist: null }; st.nodes.set(n.id, ns); }
       ns.fbo.resize(this.sw, this.sh); ns.hist?.resize(this.sw, this.sh);
+      if (def.particles) {
+        const prm = {};
+        for (const d of def.params) prm[d.key] = P.paramValue(n, d.key, m);
+        const err = this.particleStep(def.genId, ns, prm, 1, ns.fbo, a, this._dt || 1 / 60, layer.time);
+        if (err) (layer.nodeErrors ||= {})[n.id] = err;
+        continue;
+      }
       let p;
       try { p = this.getProgram('node:' + def.type, () => def.fs); } catch (e) { (layer.nodeErrors ||= {})[n.id] = e.message; continue; }
       if (!p) continue;
@@ -597,7 +608,7 @@ export class Renderer {
       }
       this.quad.draw();
     }
-    for (const [id, ns] of st.nodes) if (!P.nodes.has(id)) { ns.fbo.dispose(); ns.hist?.dispose(); st.nodes.delete(id); }
+    for (const [id, ns] of st.nodes) if (!P.nodes.has(id)) { ns.fbo.dispose(); ns.hist?.dispose(); ns.foam?.dispose(); ns.swarm?.dispose(); st.nodes.delete(id); }
     if (layer.patchPreviews) this.drawPatchPreviews(layer, st);
   }
 

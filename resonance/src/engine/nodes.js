@@ -201,7 +201,8 @@ const IMAGE_NODES = [
 
 // wrap the existing generators and effects as nodes
 for (const g of GENERATORS) {
-  if (g.particles) continue; // GPU particle swarm runs only as a layer source
+  // GPU particle generators (container foam/clouds, swarm) run their own simulation per node
+  if (g.particles) { IMAGE_NODES.push({ type: 'gen:' + g.id, cat: 'Generators', label: g.name, inputs: [], params: g.params, particles: true, genId: g.id }); continue; }
   IMAGE_NODES.push({ type: 'gen:' + g.id, cat: 'Generators', label: g.name, inputs: [], params: g.params, fs: PRELUDE + g.frag });
 }
 for (const e of EFFECTS) {
