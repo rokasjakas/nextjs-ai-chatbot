@@ -84,6 +84,8 @@ class App {
   // ------------------------------------------------------------ loop
   frame(tms) {
     requestAnimationFrame((t) => this.frame(t));
+    // safety cap: never render faster than ~250 fps, even if the browser stops syncing to the display
+    if (this.last && tms / 1000 - this.last < 0.0035) return;
     try { this.tick(tms); } catch (e) { console.error(e); }
   }
 
