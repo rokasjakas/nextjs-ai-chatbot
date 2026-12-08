@@ -53,7 +53,7 @@ export class Project {
     this.sceneFade = 1.5;
     this.resolution = { w: 1920, h: 1080 };
     this.ndi = { name: 'Resonance', w: 1920, h: 1080, fps: 30 };
-    this.audio = { gain: 1, smoothing: 0.6, agc: true, sens: { bass: 1, mid: 1, high: 1 }, ranges: { bass: [20, 150], mid: [150, 2000], high: [2000, 12000] } };
+    this.audio = { gain: 1, smoothing: 0.6, agc: true, sens: { bass: 1, mid: 1, high: 1 }, iso: { bass: 0, mid: 0, high: 0 }, ranges: { bass: [20, 150], mid: [150, 2000], high: [2000, 12000] } };
     this.controls = {}; // MIDI / keyboard mappings of buttons (scenes, tap...): id -> {midi, kbd}
     this.transition = null;
     this.knobs = newKnobs();

@@ -7,7 +7,7 @@ import { EFFECTS } from '../engine/effects.js';
 import { makeParams, animateAll } from '../engine/params.js';
 import { makeSlice, resampleSlice } from '../engine/mapping.js';
 import { Midi } from '../engine/midi.js';
-import { h, select, field, paramControl, vFader, liveEl, updateLive, openPopover, closePopover, getPalettes, setPalettes, askFields, askText } from './widgets.js';
+import { isoKnob, h, select, field, paramControl, vFader, liveEl, updateLive, openPopover, closePopover, getPalettes, setPalettes, askFields, askText } from './widgets.js';
 import { setupCollapse } from './collapse.js';
 import { renderKnobs } from './knobs.js';
 import { ControlMap } from './control-map.js';
@@ -222,6 +222,7 @@ class App {
       $('fps').textContent = this.fps.toFixed(0) + ' fps' + (this.renderer.scale < 0.999 ? ` · ${Math.round(this.renderer.scale * 100)}%` : '');
       $('fps').classList.toggle('warn', this.fps < 40);
       if (this.quality === 'auto') this.adaptQuality(now);
+      this.pollSysStats();
       for (const l of this.project.allChannels()) { const el = this.errEls.get(l.uid); if (el) { el.textContent = l.error ? '⚠' : ''; el.title = l.error || ''; } }
     }
     $('beat-lamp').classList.toggle('on', a.beat > 0.6);
@@ -290,6 +291,31 @@ class App {
     this.renderer.setScale(v === 'auto' ? 1 : +v);
   }
 
+  // ------------------------------------------------------- PC resources next to the fps (CPU / RAM / GPU)
+  pollSysStats() {
+    const now = performance.now();
+    if (this._sysBusy || now - (this._sysT || 0) < 1500) return;
+    this._sysT = now;
+    const el = $('sysres');
+    const gb = (b) => (b / 1073741824).toFixed(1);
+    const seg = (label, pct, extra) => `<b class="${pct >= 90 ? 'hot' : pct >= 70 ? 'warm' : ''}">${label} ${Math.round(pct)}%</b>${extra ? ' ' + extra : ''}`;
+    if (!native?.sysStats) {
+      const m = performance.memory;
+      if (m) { el.innerHTML = `RAM ${(m.usedJSHeapSize / 1048576).toFixed(0)} MB`; el.title = 'JS memory of this page (CPU / GPU load: desktop app only)'; }
+      return;
+    }
+    this._sysBusy = true;
+    native.sysStats().then((s) => {
+      const parts = [];
+      if (s.cpu !== null) parts.push(seg('CPU', s.cpu));
+      parts.push(seg('RAM', (s.ramUsed / s.ramTotal) * 100, `${gb(s.ramUsed)}/${gb(s.ramTotal)} GB`));
+      if (s.gpu !== null) parts.push(seg('GPU', s.gpu, s.vram ? `${gb(s.vram)} GB` : ''));
+      el.innerHTML = parts.join(' · ');
+      el.title = `CPU: whole PC (${s.cores} threads) · Resonance ${Math.round(s.appCpu)}%\nRAM: whole PC · Resonance ${gb(s.appMem)} GB` +
+        (s.gpu !== null ? `\nGPU: 3D load of the graphics card${s.vram ? ' · video memory in use ' + gb(s.vram) + ' GB' : ''}` : '\nGPU: reading the graphics card counters (Windows)…');
+    }).catch(() => {}).finally(() => { this._sysBusy = false; });
+  }
+
   // ------------------------------------------------------- audio UI
   setupAudioParams() {
     const pa = this.project.audio;
@@ -299,6 +325,9 @@ class App {
       { key: 'bass', label: 'Bass sens', min: 0, max: 3, value: pa.sens.bass },
       { key: 'mid', label: 'Mid sens', min: 0, max: 3, value: pa.sens.mid },
       { key: 'high', label: 'High sens', min: 0, max: 3, value: pa.sens.high },
+      { key: 'isoBass', label: 'Isolator BASS', min: -1, max: 1, value: pa.iso?.bass ?? 0 },
+      { key: 'isoMid', label: 'Isolator MID', min: -1, max: 1, value: pa.iso?.mid ?? 0 },
+      { key: 'isoHigh', label: 'Isolator HIGH', min: -1, max: 1, value: pa.iso?.high ?? 0 },
     ]);
     this.audio.agc = pa.agc;
     this.audio.ranges = pa.ranges; // the same object: edits on the spectrum are saved with the project
@@ -310,6 +339,9 @@ class App {
     a.sensitivity.bass = pa.sens.bass = p.bass.value;
     a.sensitivity.mid = pa.sens.mid = p.mid.value;
     a.sensitivity.high = pa.sens.high = p.high.value;
+    pa.iso = { bass: p.isoBass.value, mid: p.isoMid.value, high: p.isoHigh.value };
+    const ik = pa.iso.bass + ',' + pa.iso.mid + ',' + pa.iso.high;
+    if (ik !== this._isoKey || !a.isoGain !== !this._isoReady) { this._isoKey = ik; this._isoReady = !!a.isoGain; a.setIsolator(pa.iso); }
     pa.agc = a.agc;
   }
 
@@ -367,6 +399,8 @@ class App {
     const agc = h('button', { class: 'toggle small' + (this.audio.agc ? ' on' : ''), title: 'Auto gain: normalise each band to its recent peak' }, 'AGC');
     agc.onclick = () => { this.audio.agc = !this.audio.agc; agc.classList.toggle('on', this.audio.agc); };
     ctr.append(agc);
+    ctr.append(h('div', { class: 'iso', title: 'Isolator: turn a band down to kill it, up for +6 dB · double-click = reset' },
+      isoKnob(this.audioParams.isoBass, this, 'BASS'), isoKnob(this.audioParams.isoMid, this, 'MID'), isoKnob(this.audioParams.isoHigh, this, 'HIGH')));
 
     const bands = $('bands');
     bands.innerHTML = '';

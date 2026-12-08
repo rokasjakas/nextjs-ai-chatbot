@@ -40,6 +40,7 @@ contextBridge.exposeInMainWorld('resonanceNative', {
   saveJSON: (name, json) => ipcRenderer.invoke('file:save-json', { name, json }),
   openJSON: () => ipcRenderer.invoke('file:open-json'),
   version: () => ipcRenderer.invoke('app:version'),
+  sysStats: () => ipcRenderer.invoke('sys:stats'),
   timecode: {
     artnetStart: (port) => ipcRenderer.invoke('tc:artnet-start', port),
     artnetStop: () => ipcRenderer.invoke('tc:artnet-stop'),

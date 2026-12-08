@@ -244,6 +244,52 @@ ipcMain.handle('tc:artnet-start', (_e, port) => new Promise((resolve) => {
 }));
 ipcMain.handle('tc:artnet-stop', () => artnetStop());
 
+// ---------------------------------------------------------- PC resources (CPU / RAM / GPU) -----
+// CPU: whole-system load from os.cpus() deltas. RAM: system used / total + this app. GPU (Windows): a hidden
+// PowerShell reads the GPU performance counters through CIM (class names are not localized, so it works on any
+// Windows language) once a second: 3D engine load and dedicated video memory in use.
+const os = require('os');
+let cpuPrev = null, gpuStat = null, gpuProc = null;
+function cpuLoad() {
+  const t = os.cpus().reduce((o, c) => { for (const k in c.times) o[k] = (o[k] || 0) + c.times[k]; return o; }, {});
+  const total = Object.values(t).reduce((x, y) => x + y, 0);
+  let pct = null;
+  if (cpuPrev) { const dt = total - cpuPrev.total, di = t.idle - cpuPrev.idle; if (dt > 0) pct = Math.max(0, Math.min(100, (1 - di / dt) * 100)); }
+  cpuPrev = { total, idle: t.idle };
+  return pct;
+}
+function gpuStart() {
+  if (gpuProc || process.platform !== 'win32') return;
+  const ps = "$ErrorActionPreference='SilentlyContinue'; while($true){ " +
+    "$e = Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine | Where-Object { $_.Name -like '*engtype_3D' }; " +
+    "$u = ($e | Measure-Object -Property UtilizationPercentage -Sum).Sum; " +
+    "$m = (Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUAdapterMemory | Measure-Object -Property DedicatedUsage -Sum).Sum; " +
+    "[Console]::Out.WriteLine(\"$u $m\"); [Console]::Out.Flush(); Start-Sleep -Milliseconds 900 }";
+  try {
+    gpuProc = require('child_process').spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', ps], { windowsHide: true });
+    let buf = '';
+    gpuProc.stdout.on('data', (d) => {
+      buf += d.toString();
+      const lines = buf.split(/\r?\n/); buf = lines.pop();
+      for (const l of lines) { const [u, m] = l.trim().split(/\s+/).map(Number); if (Number.isFinite(u)) gpuStat = { load: Math.min(100, u), vram: Number.isFinite(m) ? m : null, t: Date.now() }; }
+    });
+    gpuProc.on('exit', () => { gpuProc = null; });
+    gpuProc.on('error', () => { gpuProc = null; });
+  } catch (_) { gpuProc = null; }
+}
+app.on('will-quit', () => { try { gpuProc?.kill(); } catch (_) {} });
+ipcMain.handle('sys:stats', () => {
+  gpuStart();
+  let appMem = 0, appCpu = 0;
+  try { for (const m of app.getAppMetrics()) { appMem += m.memory?.workingSetSize || 0; appCpu += m.cpu?.percentCPUUsage || 0; } } catch (_) {}
+  const g = gpuStat && Date.now() - gpuStat.t < 5000 ? gpuStat : null;
+  return {
+    cpu: cpuLoad(), cores: os.cpus().length, appCpu: appCpu / Math.max(1, os.cpus().length),
+    ramUsed: os.totalmem() - os.freemem(), ramTotal: os.totalmem(), appMem: appMem * 1024,
+    gpu: g ? g.load : null, vram: g ? g.vram : null,
+  };
+});
+
 // ---------------------------------------------------------- windows -----
 function createMain() {
   mainWin = new BrowserWindow({

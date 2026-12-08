@@ -95,6 +95,8 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - **Parametrų animacija** visiems programos parametrams: mygtukas ▸ prie parametro atidaro (pagal nutylėjimą suskleistą) skydelį – Position juosta su In/Out ribomis ir grojimo galvute, atgal / pauzė / groti, režimai Bounce / Loop / Random / Play once, trukmė sekundėmis arba beat'ais (BPM), −/+, /2, ×2 ir greitis. Išsaugoma projekte
 - Parametrų animacijoje **Envelope** (pagal nutylėjimą suskleistas): taškai (Phase / Position), tarp jų 22 kreivės (Linear, Quadratic, Sine, Circular, Exponential, Elastic, Back, Bounce – In/Out/In-Out, Hold); spausti = pridėti tašką, tempti, dvigubas/dešinys spaudimas = ištrinti; P. – paruošti ir savi envelope presetai
 - Random režime: **Interval** (kas kiek keičiasi vertė), **Distance** (kiek toli gali peršokti, 0 = bet kur) ir **Glide** (kaip švelniai pereina)
+- Audio juostoje **Isolator** rankenėlės BASS / MID / HIGH (kaip DJ pulte, 24 dB/okt. ties 250 Hz ir 2,5 kHz): kairėn – juosta užgesinama (KILL), viduryje 0 dB, dešinėn iki +6 dB. Veikia ir vizualų analizei, ir girdimam failo garsui; dvigubas spaudimas = 0 dB, dešinys = MIDI/klavišo priskyrimas; išsaugoma projekte
+- Viršuje prie FPS rodomi PC resursai: CPU, RAM (naudojama / visa) ir GPU apkrova su vaizdo atmintimi (Windows); užvedus pele – kiek naudoja pati Resonance
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

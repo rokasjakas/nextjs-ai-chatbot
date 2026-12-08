@@ -662,3 +662,39 @@ export async function askText(title, value = '') {
   const r = await askFields(title, [{ label: '', value }]);
   return r ? r[0] : null;
 }
+
+// ------------------------------------------------------------------ isolator knob (bipolar, centre = 0 dB)
+// drag up / down (Shift = fine), wheel, double-click = centre, right-click = learn MIDI / key
+export function isoKnob(p, app, label) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', '0 0 32 32'); svg.setAttribute('class', 'iso-svg');
+  const mk = (tag, at) => { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); svg.append(e); return e; };
+  const R = 12, C = 2 * Math.PI * R, ARC = 0.75;
+  mk('circle', { cx: 16, cy: 16, r: R, fill: 'none', stroke: '#2a2a2a', 'stroke-width': 3, 'stroke-dasharray': `${C * ARC} ${C}`, transform: 'rotate(135 16 16)' });
+  const val = mk('circle', { cx: 16, cy: 16, r: R, fill: 'none', stroke: 'var(--accent)', 'stroke-width': 3 });
+  mk('circle', { cx: 16, cy: 16, r: 8, fill: '#1b1b1b', stroke: '#333' });
+  const ptr = mk('line', { x1: 16, y1: 16, x2: 16, y2: 9, stroke: '#fff', 'stroke-width': 2, 'stroke-linecap': 'round' });
+  const txt = h('span', { class: 'iso-v' });
+  const el = h('div', { class: 'iso-k', title: p.label + ' · drag up/down · double-click = 0 dB · right-click = learn MIDI / key' }, svg, h('span', { class: 'iso-l' }, label), txt);
+  const db = (v) => (v <= -0.995 ? 'KILL' : v < 0 ? (20 * Math.log10(Math.pow(1 + v, 2))).toFixed(0) + 'dB' : v > 0.005 ? '+' + (20 * Math.log10(1 + v)).toFixed(1) + 'dB' : '0dB');
+  let last = null;
+  live.add({ el, update() {
+    const v = p.value; if (v === last) return; last = v;
+    const ang = v * 135; ptr.setAttribute('transform', `rotate(${ang} 16 16)`);
+    // arc from the centre (top) to the value
+    const len = C * ARC * Math.abs(v) / 2;
+    val.setAttribute('stroke-dasharray', `${len} ${C}`);
+    val.setAttribute('transform', `rotate(${v >= 0 ? 270 : 270 + v * 135} 16 16)`);
+    txt.textContent = db(v);
+    el.classList.toggle('cut', v < -0.005); el.classList.toggle('boost', v > 0.005);
+  } });
+  let y0 = 0, v0 = 0, drag = false;
+  svg.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; svg.setPointerCapture(e.pointerId); drag = true; y0 = e.clientY; v0 = p.value; });
+  svg.addEventListener('pointermove', (e) => { if (!drag) return; let v = v0 - ((e.clientY - y0) / 120) * (e.shiftKey ? 0.15 : 1); if (Math.abs(v) < 0.03 && !e.shiftKey) v = 0; p.set(v); });
+  svg.addEventListener('pointerup', () => { drag = false; });
+  svg.addEventListener('dblclick', () => p.set(0));
+  svg.addEventListener('wheel', (e) => { e.preventDefault(); p.set(p.value + (e.deltaY < 0 ? 1 : -1) * (e.shiftKey ? 0.005 : 0.05)); }, { passive: false });
+  svg.addEventListener('contextmenu', (e) => learnMenu(e, p, app));
+  app.cmap?.bind(el, app.cmap.param(p));
+  return el;
+}

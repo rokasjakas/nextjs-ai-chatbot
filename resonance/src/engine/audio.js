@@ -63,21 +63,43 @@ export class AudioEngine {
       this.analyser.minDecibels = -90;
       this.analyser.maxDecibels = -6;
       this.inputGain = this.ctx.createGain();
-      this.inputGain.connect(this.analyser);
+      // DJ isolator: the signal splits into bass / mid / high (24 dB/oct crossovers at 250 Hz and 2.5 kHz),
+      // each band has its own level (kill .. +6 dB) and they are summed again. Analysis and monitoring hear the result.
+      const bq = (type, f) => { const b = this.ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = Math.SQRT1_2; return b; };
+      const chain = (...n) => { for (let i = 0; i < n.length - 1; i++) n[i].connect(n[i + 1]); return n; };
+      this.isoOut = this.ctx.createGain();
+      this.isoGain = { bass: this.ctx.createGain(), mid: this.ctx.createGain(), high: this.ctx.createGain() };
+      chain(this.inputGain, bq('lowpass', 250), bq('lowpass', 250), this.isoGain.bass, this.isoOut);
+      chain(this.inputGain, bq('highpass', 250), bq('highpass', 250), bq('lowpass', 2500), bq('lowpass', 2500), this.isoGain.mid, this.isoOut);
+      chain(this.inputGain, bq('highpass', 2500), bq('highpass', 2500), this.isoGain.high, this.isoOut);
+      this.setIsolator(this.iso || { bass: 0, mid: 0, high: 0 });
+      this.isoOut.connect(this.analyser);
       this.monitorGain = this.ctx.createGain();
       this.monitorGain.gain.value = 0;
-      this.inputGain.connect(this.monitorGain);
+      this.isoOut.connect(this.monitorGain);
       this.monitorGain.connect(this.ctx.destination);
       // separate unsmoothed analyser for transient (beat) detection
       this.beatAnalyser = this.ctx.createAnalyser();
       this.beatAnalyser.fftSize = 1024;
       this.beatAnalyser.smoothingTimeConstant = 0;
-      this.inputGain.connect(this.beatAnalyser);
+      this.isoOut.connect(this.beatAnalyser);
       this.beatFreq = new Float32Array(this.beatAnalyser.frequencyBinCount);
       this.freq = new Uint8Array(this.analyser.frequencyBinCount);
       this.time = new Uint8Array(this.analyser.fftSize);
     }
     if (this.ctx.state !== 'running') await this.ctx.resume();
+  }
+
+  // isolator knobs: -1 = band killed, 0 = unchanged, +1 = +6 dB
+  setIsolator(iso) {
+    this.iso = { ...iso };
+    if (!this.isoGain) return;
+    for (const k of ['bass', 'mid', 'high']) {
+      const v = Math.max(-1, Math.min(1, iso[k] || 0));
+      const g = v < 0 ? Math.pow(1 + v, 2) : 1 + v;
+      const prm = this.isoGain[k].gain;
+      if (Math.abs(prm.value - g) > 1e-4) prm.setTargetAtTime(g, this.ctx.currentTime, 0.015);
+    }
   }
 
   async listInputs() {
