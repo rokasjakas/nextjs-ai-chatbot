@@ -1,4 +1,4 @@
-import { MOD_SOURCES, LFO_RATES } from '../engine/params.js';
+import { MOD_SOURCES, LFO_RATES, EASES, envValue, defaultEnvelope } from '../engine/params.js';
 
 export function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);
@@ -218,15 +218,28 @@ export function animPanel(p, opts = {}) {
   const setSp = (v) => { a.speed = Math.min(10, Math.max(0, +(+v).toFixed(3))); spV.textContent = +a.speed.toFixed(2) + ''; spR.value = a.speed; changed(); };
   spR.oninput = () => setSp(spR.value);
   numEdit(spV, () => a.speed, setSp);
-  const smV = h('span', { class: 'an-num' }, Math.round(a.smooth * 100) + '%');
-  const smR = h('input', { type: 'range', min: 0, max: 1, step: 0.01, value: a.smooth, class: 'an-range-in', oninput: (e) => { a.smooth = +e.target.value; smV.textContent = Math.round(a.smooth * 100) + '%'; changed(); } });
-  const smRow = h('div', { class: 'an-row', style: a.mode === 'random' ? '' : 'display:none' }, h('span', { class: 'an-l' }, 'Glide'), smV, smR);
+  // random mode: Interval, Distance, Glide
+  const sliderRow = (label, key, min, max, step, fmtV, title) => {
+    const v = h('span', { class: 'an-num' });
+    const r = h('input', { type: 'range', min, max, step, class: 'an-range-in' });
+    const set = (x) => { a[key] = Math.min(max, Math.max(min, +(+x).toFixed(4))); show(); changed(); };
+    const show = () => { v.textContent = fmtV(a[key] ?? 0); r.value = a[key] ?? 0; };
+    r.oninput = () => set(r.value);
+    numEdit(v, () => a[key] ?? 0, set);
+    show();
+    return h('div', { class: 'an-row', title }, h('span', { class: 'an-l' }, label), v, sb('−', () => set((a[key] ?? 0) - step * 10), ''), sb('+', () => set((a[key] ?? 0) + step * 10), ''), r);
+  };
+  a.interval ??= 0.25; a.dist ??= 0;
+  const smRow = h('div', { class: 'an-rnd', style: a.mode === 'random' ? '' : 'display:none' },
+    sliderRow('Interval', 'interval', 0.01, 1, 0.001, (x) => x.toFixed(2), 'Time between new random values (part of the duration)'),
+    sliderRow('Distance', 'dist', 0, 1, 0.001, (x) => x.toFixed(2), 'How far one jump may go (0 = anywhere in the range)'),
+    sliderRow('Glide', 'smooth', 0, 1, 0.001, (x) => Math.round(x * 100) + '%', 'How smoothly it moves to the new value (0 = jumps)'));
   const panel = h('div', { class: 'anim-panel' },
     h('div', { class: 'an-row' }, h('span', { class: 'an-l' }, 'Position'), bar),
     h('div', { class: 'an-row an-tr' }, bRev, bPause, bPlay, mode, unit, h('span', { class: 'an-sp' }), durV,
       sb('−', () => setDur(a.dur - stepD()), 'Shorter'), sb('+', () => setDur(a.dur + stepD()), 'Longer'), sb('/2', () => setDur(a.dur / 2), 'Half the duration'), sb('×2', () => setDur(a.dur * 2), 'Double the duration')),
     h('div', { class: 'an-row' }, h('span', { class: 'an-l' }, 'Speed'), spV, sb('−', () => setSp(a.speed - 0.1), 'Slower'), sb('+', () => setSp(a.speed + 0.1), 'Faster'), spR),
-    smRow);
+    smRow, envSection(p, a, changed));
   for (const ev of ['pointerdown', 'dblclick', 'wheel', 'contextmenu']) panel.addEventListener(ev, (e) => e.stopPropagation());
   let lp = null, li = null, lo = null, lpl = null;
   live.add({ el: panel, update() {
@@ -241,6 +254,129 @@ export function animPanel(p, opts = {}) {
   } });
   return panel;
 }
+// ---- envelope: phase (time) -> position, points joined by easing curves. Collapsed by default.
+const ENV_PRESETS_KEY = 'resonance.envPresets';
+const BUILTIN_ENVS = {
+  'Ramp up': [{ x: 0, y: 0, c: 'linear' }, { x: 1, y: 1, c: 'linear' }],
+  'Ramp down': [{ x: 0, y: 1, c: 'linear' }, { x: 1, y: 0, c: 'linear' }],
+  'Triangle': [{ x: 0, y: 0, c: 'linear' }, { x: 0.5, y: 1, c: 'linear' }, { x: 1, y: 0, c: 'linear' }],
+  'Smooth wave': [{ x: 0, y: 0, c: 'sineInOut' }, { x: 0.5, y: 1, c: 'sineInOut' }, { x: 1, y: 0, c: 'linear' }],
+  'S-curve': [{ x: 0, y: 0, c: 'quadInOut' }, { x: 1, y: 1, c: 'linear' }],
+  'Pulse': [{ x: 0, y: 1, c: 'expoOut' }, { x: 0.35, y: 0, c: 'hold' }, { x: 1, y: 0, c: 'linear' }],
+  'Steps (4)': [{ x: 0, y: 0, c: 'hold' }, { x: 0.25, y: 0.33, c: 'hold' }, { x: 0.5, y: 0.67, c: 'hold' }, { x: 0.75, y: 1, c: 'hold' }, { x: 1, y: 1, c: 'linear' }],
+  'Bounce drop': [{ x: 0, y: 1, c: 'bounceOut' }, { x: 1, y: 0, c: 'linear' }],
+};
+function envSection(p, a, changed) {
+  const head = h('div', { class: 'an-envhead', title: 'Shape the animation: phase (time) → position, with easing curves' }, h('span', { class: 'tri' }, '▸'), 'Envelope', h('span', { class: 'dim an-envstate' }));
+  const wrap = h('div', { class: 'an-env' }, head);
+  let body = null;
+  const state = () => { wrap.querySelector('.an-envstate').textContent = a.env ? ' · ' + a.env.length + ' points' : ''; };
+  state();
+  head.onclick = () => {
+    if (body) { body.remove(); body = null; head.firstChild.textContent = '▸'; return; }
+    body = envEditor(p, a, () => { state(); changed(); });
+    wrap.append(body); head.firstChild.textContent = '▾';
+  };
+  return wrap;
+}
+function envEditor(p, a, changed) {
+  const cv = h('canvas', { class: 'an-envcv', title: 'Click = add a point · drag = move · double-click / right-click = delete' });
+  const ctx = cv.getContext('2d');
+  let sel = 1;
+  const env = () => (a.env ??= defaultEnvelope());
+  const PAD = 8;
+  const geo = () => { const r = cv.getBoundingClientRect(); return { w: r.width, h: r.height, r }; };
+  const toPx = (pt, g) => [PAD + pt.x * (g.w - 2 * PAD), PAD + (1 - pt.y) * (g.h - 2 * PAD)];
+  const fromPx = (x, y, g) => [Math.min(1, Math.max(0, (x - PAD) / (g.w - 2 * PAD))), Math.min(1, Math.max(0, 1 - (y - PAD) / (g.h - 2 * PAD)))];
+  const draw = () => {
+    const g = geo(), dpr = window.devicePixelRatio || 1;
+    const W = Math.max(1, Math.round(g.w * dpr)), H = Math.max(1, Math.round(g.h * dpr));
+    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, g.w, g.h);
+    ctx.fillStyle = '#0d0d0d'; ctx.fillRect(0, 0, g.w, g.h);
+    ctx.strokeStyle = '#222'; ctx.lineWidth = 1;
+    for (let i = 1; i < 4; i++) { const x = PAD + (i / 4) * (g.w - 2 * PAD), y = PAD + (i / 4) * (g.h - 2 * PAD); ctx.beginPath(); ctx.moveTo(x, PAD); ctx.lineTo(x, g.h - PAD); ctx.moveTo(PAD, y); ctx.lineTo(g.w - PAD, y); ctx.stroke(); }
+    const E = env();
+    ctx.strokeStyle = '#9fd9c4'; ctx.lineWidth = 1.6; ctx.beginPath();
+    const N = Math.max(60, Math.round(g.w));
+    for (let i = 0; i <= N; i++) { const t = i / N, [x, y] = toPx({ x: t, y: envValue(E, t) }, g); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+    ctx.stroke();
+    // play head
+    const [hx] = toPx({ x: a.pos, y: 0 }, g);
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.beginPath(); ctx.moveTo(hx, PAD); ctx.lineTo(hx, g.h - PAD); ctx.stroke();
+    const [, hy] = toPx({ x: a.pos, y: envValue(E, a.pos) }, g);
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(hx, hy, 2.5, 0, 7); ctx.fill();
+    E.forEach((pt, i) => { const [x, y] = toPx(pt, g); ctx.fillStyle = i === sel ? '#fff' : '#4f9c82'; ctx.beginPath(); ctx.arc(x, y, i === sel ? 5.5 : 4.5, 0, 7); ctx.fill(); });
+  };
+  const hit = (e) => { const g = geo(), mx = e.clientX - g.r.left, my = e.clientY - g.r.top; let best = -1, bd = 10; env().forEach((pt, i) => { const [x, y] = toPx(pt, g); const d = Math.hypot(x - mx, y - my); if (d < bd) { bd = d; best = i; } }); return best; };
+  const del = (i) => { const E = env(); if (i <= 0 || i >= E.length - 1) return; E.splice(i, 1); sel = Math.min(sel, E.length - 1); fields(); changed(); };
+  let drag = -1;
+  cv.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    cv.setPointerCapture(e.pointerId);
+    let i = hit(e);
+    if (i < 0) {
+      const g = geo(), [x, y] = fromPx(e.clientX - g.r.left, e.clientY - g.r.top, g), E = env();
+      i = E.findIndex((pt) => pt.x > x);
+      if (i <= 0) i = E.length - 1;
+      E.splice(i, 0, { x, y, c: E[i - 1].c });
+      changed();
+    }
+    sel = i; drag = i; fields();
+  });
+  cv.addEventListener('pointermove', (e) => {
+    if (drag < 0) return;
+    const g = geo(), [x, y] = fromPx(e.clientX - g.r.left, e.clientY - g.r.top, g), E = env(), pt = E[drag];
+    pt.y = +y.toFixed(4);
+    if (drag > 0 && drag < E.length - 1) pt.x = +Math.min(E[drag + 1].x, Math.max(E[drag - 1].x, x)).toFixed(4);
+    fields(); changed();
+  });
+  cv.addEventListener('pointerup', () => { drag = -1; });
+  cv.addEventListener('dblclick', (e) => del(hit(e)));
+  cv.addEventListener('contextmenu', (e) => { e.preventDefault(); del(hit(e)); });
+  // fields of the selected point
+  const phV = h('span', { class: 'an-num' }), poV = h('span', { class: 'an-num' });
+  const curve = select(Object.entries(EASES).map(([k, [l]]) => [k, l]), 'linear', (v) => { const E = env(); E[Math.min(sel, E.length - 2)].c = v; changed(); }, { class: 'an-sel an-curve', title: 'Curve from this point to the next' });
+  const setPh = (v) => { const E = env(); if (sel <= 0 || sel >= E.length - 1) return; E[sel].x = +Math.min(E[sel + 1].x, Math.max(E[sel - 1].x, v)).toFixed(4); fields(); changed(); };
+  const setPo = (v) => { env()[sel].y = +Math.min(1, Math.max(0, v)).toFixed(4); fields(); changed(); };
+  numEdit(phV, () => env()[sel].x * 100, (v) => setPh(v / 100));
+  numEdit(poV, () => env()[sel].y, setPo);
+  const fields = () => {
+    const E = env(); sel = Math.max(0, Math.min(sel, E.length - 1));
+    phV.textContent = Math.round(E[sel].x * 100) + ' %'; poV.textContent = E[sel].y.toFixed(2);
+    curve.value = E[Math.min(sel, E.length - 2)].c;
+  };
+  const sb = (t, f, title) => h('button', { class: 'an-s', title, onclick: f }, t);
+  const presets = h('button', { class: 'an-s', title: 'Envelope presets: built-in, save / load your own' }, 'P.');
+  presets.onclick = () => openPopover(presets, (pop) => {
+    const mine = (() => { try { return JSON.parse(localStorage.getItem(ENV_PRESETS_KEY)) || {}; } catch (_) { return {}; } })();
+    const use = (E) => { a.env = E.map((q) => ({ ...q })); sel = Math.min(1, a.env.length - 1); fields(); changed(); closePopover(); };
+    pop.append(h('div', { style: 'font-weight:700' }, 'Envelope presets'));
+    for (const [n, E] of Object.entries(BUILTIN_ENVS)) { const it = h('div', { class: 'fx-item' }, h('span', { class: 'n' }, n)); it.onclick = () => use(E); pop.append(it); }
+    const names = Object.keys(mine);
+    if (names.length) pop.append(h('div', { class: 'hint' }, 'Saved'));
+    for (const n of names) {
+      const x = h('button', { class: 'icon small danger', title: 'Delete' }, '✕');
+      x.onclick = (e) => { e.stopPropagation(); delete mine[n]; localStorage.setItem(ENV_PRESETS_KEY, JSON.stringify(mine)); closePopover(); };
+      const it = h('div', { class: 'fx-item' }, h('span', { class: 'n' }, n), x); it.onclick = () => use(mine[n]); pop.append(it);
+    }
+    const name = h('input', { type: 'text', placeholder: 'Preset name', style: 'flex:1' });
+    name.addEventListener('keydown', (e) => e.stopPropagation());
+    pop.append(h('div', { class: 'group', style: 'margin-top:6px' }, name, h('button', { class: 'small', onclick: () => { const n = name.value.trim(); if (!n) return; mine[n] = env().map((q) => ({ ...q })); localStorage.setItem(ENV_PRESETS_KEY, JSON.stringify(mine)); closePopover(); } }, 'Save')),
+      h('button', { class: 'small', style: 'margin-top:4px', onclick: () => { a.env = null; sel = 1; fields(); changed(); closePopover(); } }, 'Reset (straight line)'));
+  });
+  const body = h('div', { class: 'an-envbody' }, cv,
+    h('div', { class: 'an-row an-envf' },
+      h('span', { class: 'an-l' }, 'Phase'), phV, sb('−', () => setPh(env()[sel].x - 0.01), '−1 %'), sb('+', () => setPh(env()[sel].x + 0.01), '+1 %'),
+      h('span', { class: 'an-l', style: 'width:auto;margin-left:6px' }, 'Position'), poV, sb('−', () => setPo(env()[sel].y - 0.01), '−0.01'), sb('+', () => setPo(env()[sel].y + 0.01), '+0.01'),
+      h('span', { class: 'an-sp' }), curve, presets));
+  fields();
+  let lk = '';
+  live.add({ el: body, update() { const k = a.pos.toFixed(4) + JSON.stringify(a.env) + sel + cv.clientWidth; if (k !== lk) { lk = k; draw(); } } });
+  return body;
+}
+
 function numEdit(span, get, set) {
   span.addEventListener('dblclick', (e) => {
     e.stopPropagation();

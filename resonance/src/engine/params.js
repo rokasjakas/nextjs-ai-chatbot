@@ -135,8 +135,13 @@ export class Param {
     else if (a.mode === 'once') { if (pos >= 1 || pos <= 0) { pos = Math.min(1, Math.max(0, pos)); a.play = 0; } }
     else if (a.mode === 'random') {
       // a new random target every period; it glides there (smooth = how much of the period it takes)
-      a._rt = (a._rt ?? 0) + (step * a.speed) / dur;
-      if (a._to === undefined || a._rt >= 1) { a._rt %= 1; a._from = a.pos; a._to = Math.random(); }
+      // Interval = time between new values (part of the duration), Distance = how far one jump may go (0 = anywhere)
+      a._rt = (a._rt ?? 0) + (step * a.speed) / (dur * Math.max(0.01, a.interval ?? 0.25));
+      if (a._to === undefined || a._rt >= 1) {
+        a._rt %= 1; a._from = a.pos;
+        const d = a.dist ?? 0;
+        a._to = d > 0 ? Math.min(1, Math.max(0, a.pos + (Math.random() * 2 - 1) * d)) : Math.random();
+      }
       const k = Math.min(1, a._rt / Math.max(0.001, a.smooth));
       pos = a._from + (a._to - a._from) * k * k * (3 - 2 * k);
     }
@@ -146,7 +151,7 @@ export class Param {
   setAnimPos(pos) {
     const a = this.animState();
     a.pos = pos;
-    const n = a.in + (a.out - a.in) * pos;
+    const n = a.in + (a.out - a.in) * (a.env ? envValue(a.env, pos) : pos);
     if (this.options) { const i = Math.round(n * (this.options.length - 1)); this.set(+this.options[Math.max(0, Math.min(this.options.length - 1, i))][0]); }
     else this.setNormalized(n);
   }
@@ -158,8 +163,46 @@ export function animateAll(dt, beats) {
   const m = { beats };
   for (const p of registry.values()) if (p.anim?.play) p._animate(m, dt);
 }
-export function animDefaults() { return { play: 0, mode: 'bounce', unit: 'sec', in: 0, out: 1, pos: 0, dur: 4, speed: 1, smooth: 0.5 }; }
-function isDefaultAnim(a) { const d = animDefaults(); return ['mode', 'unit', 'in', 'out', 'dur', 'speed', 'smooth'].every((k) => a[k] === d[k]); }
+export function animDefaults() { return { play: 0, mode: 'bounce', unit: 'sec', in: 0, out: 1, pos: 0, dur: 4, speed: 1, smooth: 0.5, interval: 0.25, dist: 0 }; }
+function isDefaultAnim(a) { const d = animDefaults(); return !a.env && ['mode', 'unit', 'in', 'out', 'dur', 'speed', 'smooth', 'interval', 'dist'].every((k) => a[k] === d[k]); }
+
+// ---- envelopes: the animation's phase (0..1) -> position (0..1) through points joined by easing curves.
+// env = [{ x, y, c }]: sorted by x, first x = 0, last x = 1; c = the curve from this point to the next.
+const PI = Math.PI, c1 = 1.70158, c2 = c1 * 1.525, c3 = c1 + 1, c4 = (2 * PI) / 3, c5 = (2 * PI) / 4.5;
+const bounceOut = (x) => { const n = 7.5625, d = 2.75; if (x < 1 / d) return n * x * x; if (x < 2 / d) return n * (x -= 1.5 / d) * x + 0.75; if (x < 2.5 / d) return n * (x -= 2.25 / d) * x + 0.9375; return n * (x -= 2.625 / d) * x + 0.984375; };
+export const EASES = {
+  linear: ['Linear', (x) => x],
+  quadIn: ['Quadratic In', (x) => x * x], quadOut: ['Quadratic Out', (x) => 1 - (1 - x) * (1 - x)],
+  quadInOut: ['Quadratic In/Out', (x) => (x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2)],
+  sineIn: ['Sine In', (x) => 1 - Math.cos((x * PI) / 2)], sineOut: ['Sine Out', (x) => Math.sin((x * PI) / 2)],
+  sineInOut: ['Sine In/Out', (x) => -(Math.cos(PI * x) - 1) / 2],
+  circIn: ['Circular In', (x) => 1 - Math.sqrt(1 - x * x)], circOut: ['Circular Out', (x) => Math.sqrt(1 - Math.pow(x - 1, 2))],
+  circInOut: ['Circular In/Out', (x) => (x < 0.5 ? (1 - Math.sqrt(1 - Math.pow(2 * x, 2))) / 2 : (Math.sqrt(1 - Math.pow(-2 * x + 2, 2)) + 1) / 2)],
+  expoIn: ['Exponential In', (x) => (x === 0 ? 0 : Math.pow(2, 10 * x - 10))], expoOut: ['Exponential Out', (x) => (x === 1 ? 1 : 1 - Math.pow(2, -10 * x))],
+  expoInOut: ['Exponential In/Out', (x) => (x === 0 ? 0 : x === 1 ? 1 : x < 0.5 ? Math.pow(2, 20 * x - 10) / 2 : (2 - Math.pow(2, -20 * x + 10)) / 2)],
+  elasticIn: ['Elastic In', (x) => (x === 0 ? 0 : x === 1 ? 1 : -Math.pow(2, 10 * x - 10) * Math.sin((x * 10 - 10.75) * c4))],
+  elasticOut: ['Elastic Out', (x) => (x === 0 ? 0 : x === 1 ? 1 : Math.pow(2, -10 * x) * Math.sin((x * 10 - 0.75) * c4) + 1)],
+  elasticInOut: ['Elastic In/Out', (x) => (x === 0 ? 0 : x === 1 ? 1 : x < 0.5 ? -(Math.pow(2, 20 * x - 10) * Math.sin((20 * x - 11.125) * c5)) / 2 : (Math.pow(2, -20 * x + 10) * Math.sin((20 * x - 11.125) * c5)) / 2 + 1)],
+  backIn: ['Back In', (x) => c3 * x * x * x - c1 * x * x], backOut: ['Back Out', (x) => 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2)],
+  backInOut: ['Back In/Out', (x) => (x < 0.5 ? (Math.pow(2 * x, 2) * ((c2 + 1) * 2 * x - c2)) / 2 : (Math.pow(2 * x - 2, 2) * ((c2 + 1) * (x * 2 - 2) + c2) + 2) / 2)],
+  bounceIn: ['Bounce In', (x) => 1 - bounceOut(1 - x)], bounceOut: ['Bounce Out', bounceOut],
+  bounceInOut: ['Bounce In/Out', (x) => (x < 0.5 ? (1 - bounceOut(1 - 2 * x)) / 2 : (1 + bounceOut(2 * x - 1)) / 2)],
+  hold: ['Hold', (x) => (x < 1 ? 0 : 1)],
+};
+export function envValue(env, t) {
+  if (!env.length) return t;
+  if (t <= env[0].x) return env[0].y;
+  for (let i = 0; i < env.length - 1; i++) {
+    const a = env[i], b = env[i + 1];
+    if (t <= b.x) {
+      const u = b.x - a.x > 1e-9 ? (t - a.x) / (b.x - a.x) : 1;
+      const f = (EASES[a.c] || EASES.linear)[1];
+      return Math.min(1.5, Math.max(-0.5, a.y + (b.y - a.y) * f(u)));
+    }
+  }
+  return env[env.length - 1].y;
+}
+export const defaultEnvelope = () => [{ x: 0, y: 0, c: 'linear' }, { x: 1, y: 1, c: 'linear' }];
 
 function frac(x) { return x - Math.floor(x); }
 export function modSignal(src, m, rate = 1, mod = null) {
