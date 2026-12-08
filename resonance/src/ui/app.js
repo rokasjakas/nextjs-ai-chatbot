@@ -115,7 +115,7 @@ class App {
     const dropHit = a.drop > (this.lastDrop || 0) + 0.5;
     this.lastDrop = a.drop;
     const m = { bass: a.bass, mid: a.mid, high: a.high, level: a.level, beat: a.beat, beats: this.beatInt + a.phase, random: this.random, clockBeat, kick,
-      energy: a.energy, tone: a.tone, drop: a.drop, dropHit };
+      energy: a.energy, tone: a.tone, drop: a.drop, dropHit, band: this._bandFn || (this._bandFn = (lo, hi) => this.audio.bandLevel(lo, hi)) };
     this.syncAudioParams();
     this.project.stepTransition(dt);
     if (clockBeat || dropHit) this.autoAdvance(clockBeat, dropHit);
@@ -206,6 +206,7 @@ class App {
       { key: 'high', label: 'High sens', min: 0, max: 3, value: pa.sens.high },
     ]);
     this.audio.agc = pa.agc;
+    this.audio.ranges = pa.ranges; // the same object: edits on the spectrum are saved with the project
   }
   syncAudioParams() {
     const p = this.audioParams, a = this.audio, pa = this.project.audio;
@@ -282,10 +283,54 @@ class App {
       bands.append(b);
       this.bandEls[k] = i;
     }
+    this.setupBandEditor();
     const top = $('top-meters');
     top.innerHTML = '';
     this.topMeters = ['bass', 'mid', 'high'].map((k) => { const i = h('i'); top.append(h('div', { class: 'm', title: k }, i)); return [k, i]; });
   }
+
+  // ---- band ranges drawn over the spectrum; drag a band's edges (or the band itself) to change its Hz range
+  specX(f, W) { return (Math.log(f / 30) / Math.log(16000 / 30)) * W; }
+  specF(x, W) { return 30 * Math.pow(16000 / 30, Math.min(1, Math.max(0, x / W))); }
+  setupBandEditor() {
+    const c = $('spectrum');
+    if (c._bands) return;
+    c._bands = true;
+    const keys = ['bass', 'mid', 'high'];
+    let drag = null;
+    const hit = (e) => {
+      const r = c.getBoundingClientRect(), x = e.clientX - r.left, W = r.width, R = this.audio.ranges;
+      let best = null, bd = 7;
+      for (const k of keys) for (const side of [0, 1]) { const d = Math.abs(this.specX(R[k][side], W) - x); if (d < bd) { bd = d; best = { k, side }; } }
+      if (best) return best;
+      for (const k of keys) { const x0 = this.specX(R[k][0], W), x1 = this.specX(R[k][1], W); if (x > x0 && x < x1) return { k, side: 2, f0: this.specF(x, W), r0: [...R[k]] }; }
+      return null;
+    };
+    c.addEventListener('pointermove', (e) => {
+      const r = c.getBoundingClientRect(), W = r.width;
+      const f = this.specF(e.clientX - r.left, W);
+      if (!drag) {
+        const ht = hit(e);
+        c.style.cursor = ht ? (ht.side === 2 ? 'grab' : 'ew-resize') : 'default';
+        c.title = Math.round(f) + ' Hz · drag the edges of BASS / MID / HIGH to change their range · double-click = reset';
+        return;
+      }
+      const R = this.audio.ranges[drag.k];
+      if (drag.side === 2) {
+        const k = f / drag.f0;
+        let lo = drag.r0[0] * k, hi = drag.r0[1] * k;
+        if (lo < 20) { hi *= 20 / lo; lo = 20; }
+        if (hi > 16000) { lo *= 16000 / hi; hi = 16000; }
+        R[0] = Math.round(lo); R[1] = Math.round(hi);
+      } else if (drag.side === 0) R[0] = Math.round(Math.max(20, Math.min(f, R[1] - 10)));
+      else R[1] = Math.round(Math.min(16000, Math.max(f, R[0] + 10)));
+      this.toastBand(drag.k);
+    });
+    c.addEventListener('pointerdown', (e) => { drag = hit(e); if (drag) c.setPointerCapture(e.pointerId); });
+    c.addEventListener('pointerup', () => { drag = null; });
+    c.addEventListener('dblclick', () => { Object.assign(this.audio.ranges, { bass: [20, 150], mid: [150, 2000], high: [2000, 12000] }); this.toast('Band ranges reset'); });
+  }
+  toastBand(k) { const R = this.audio.ranges[k]; this.toast(`${k.toUpperCase()}: ${R[0]}–${R[1]} Hz`, 1200); }
 
   drawAudio() {
     const a = this.audio;
@@ -312,6 +357,16 @@ class App {
       const v = a.spectrum[i] / 255;
       g.fillStyle = `hsl(${20 + (i / n) * 200}, 90%, ${35 + v * 30}%)`;
       g.fillRect(i * bw, H - v * H, Math.ceil(bw), v * H);
+    }
+    // band ranges
+    const cols = { bass: '255,106,61', mid: '255,204,77', high: '56,189,248' };
+    g.font = `${9 * dpr}px sans-serif`;
+    for (const k of ['bass', 'mid', 'high']) {
+      const R = a.ranges[k], x0 = this.specX(R[0], W), x1 = this.specX(R[1], W);
+      g.fillStyle = `rgba(${cols[k]},0.10)`; g.fillRect(x0, 0, x1 - x0, H);
+      g.fillStyle = `rgba(${cols[k]},0.9)`; g.fillRect(x0, 0, Math.max(1, dpr), H); g.fillRect(x1 - Math.max(1, dpr), 0, Math.max(1, dpr), H);
+      g.fillRect(x0, H - 3 * dpr * 1, (x1 - x0) * Math.min(1, a[k]), 3 * dpr);
+      g.fillText(k.toUpperCase(), x0 + 3 * dpr, 10 * dpr);
     }
     g.strokeStyle = '#ffffff55';
     g.beginPath();
@@ -639,8 +694,16 @@ class App {
     const fb = $('faders'), bb = $('bumps');
     fb.innerHTML = ''; bb.innerHTML = '';
     const D = this.deck;
-    $('mixer-title').textContent = D ? D.name : '';
+    const tt = $('mixer-title');
+    tt.innerHTML = '';
     if (!D) { fb.append(h('div', { class: 'hint', style: 'padding:12px' }, 'Add a layer to mix nodes.')); return; }
+    // two views: the 8 faders of the selected patch (nodes assigned on the Nodes page) or the layer's node mixer
+    const P = this.layer?.patch;
+    const patchMode = !!P && this.mixMode !== 'layer';
+    const tab = (label, on, fn) => h('button', { class: 'mx-tab' + (on ? ' on' : ''), onclick: fn }, label);
+    tt.append(tab('Layer · ' + D.name, !patchMode, () => { this.mixMode = 'layer'; this.renderMixer(); }));
+    if (P) tt.append(tab('Patch faders · ' + this.layer.name, patchMode, () => { this.mixMode = 'patch'; this.renderMixer(); }));
+    if (patchMode) { this.renderPatchMixer(P, fb, bb); return; }
     D.channels.forEach((ch, i) => {
       const sel = D.selected === i;
       const head = h('button', { class: 'mx-name' + (sel ? ' on' : ''), title: 'Select node · double-click = rename' }, `${i + 1} ${ch.name}`);
@@ -689,6 +752,28 @@ class App {
       add.onclick = () => this.addNodeMenu(add, D);
       fb.append(add);
     }
+  }
+
+  // 8 named faders of a node patch; each scales the nodes assigned to it (right-click a node on the Nodes page)
+  renderPatchMixer(P, fb, bb) {
+    P.faders.forEach((F, i) => {
+      const nodes = P.faderNodes(i);
+      const name = h('button', { class: 'mx-name' + (nodes.length ? ' on' : ''), title: 'Double-click = rename' }, `${i + 1} ${F.name}`);
+      name.ondblclick = () => { const n = prompt('Fader name', F.name); if (n) { F.rename(n); this.renderMixer(); this.nodeEditor.build?.(); } };
+      const list = h('div', { class: 'mx-clip dim', title: nodes.map((n) => n.label).join(', ') || 'No nodes yet: right-click a node on the Nodes page → Fader ' + (i + 1) }, nodes.length ? nodes.length + ' node' + (nodes.length > 1 ? 's' : '') + ': ' + nodes.map((n) => n.label).join(', ') : '— empty —');
+      fb.append(h('div', { class: 'strip' + (nodes.length ? '' : ' muted') }, name, list, vFader(F.param, this, () => F.live)));
+      const lvl = h('i');
+      const pad = h('button', { class: 'bump', title: 'Hold = 100 % · release = fade out' }, h('span', { class: 'bn' }, String(i + 1)), h('span', { class: 'bt' }, F.name), lvl);
+      liveEl(lvl, () => { lvl.style.opacity = F.bumpLevel.toFixed(2); pad.classList.toggle('held', F.bumpHeld); });
+      pad.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; pad.setPointerCapture(e.pointerId); F.bumpHeld = true; });
+      const off = () => { F.bumpHeld = false; };
+      pad.addEventListener('pointerup', off); pad.addEventListener('pointercancel', off); pad.addEventListener('lostpointercapture', off);
+      pad.addEventListener('contextmenu', (e) => { e.preventDefault(); const t = this.cmap.bump(F); if (e.shiftKey) this.cmap.clear(t); else this.cmap.learnOnce(t); });
+      this.cmap.bind(pad, this.cmap.bump(F));
+      const rel = h('input', { type: 'number', min: 0, max: 10, step: 0.05, value: F.bumpRelease, title: 'Release: seconds to fade out after letting go (0 = instant)',
+        onchange: (e) => { F.bumpRelease = Math.max(0, Math.min(10, +e.target.value || 0)); } });
+      bb.append(h('div', { class: 'bump-cell' }, pad, h('label', { class: 'rel' }, 'rel', rel, 's')));
+    });
   }
 
   addNodeMenu(anchor, D) {
@@ -1108,6 +1193,11 @@ class App {
         h('div', { class: 'sec-body' }, h('b', {}, 'Composition / output'), field('Resolution', resSel), h('div', { class: 'hint' }, 'Rendering resolution for the composition, mapping, the output window and NDI.'),
           field('Frame rate limit', capSel), h('div', { class: 'hint' }, 'Frames above this are never rendered: less GPU/CPU load, cooler laptop, smoother UI.'),
           field('Render quality', qSel), h('div', { class: 'hint' }, 'Internal resolution of layers and nodes. Lower = faster; the output stays at full resolution.'), gpuHint),
+        h('div', { class: 'sec-body' }, h('b', {}, 'Audio bands (Hz)'),
+          ...['bass', 'mid', 'high'].map((k) => field(k[0].toUpperCase() + k.slice(1), h('div', { class: 'group' },
+            h('input', { type: 'number', min: 10, max: 20000, value: this.audio.ranges[k][0], onchange: (e) => { this.audio.ranges[k][0] = Math.max(10, Math.min(+e.target.value || 10, this.audio.ranges[k][1] - 5)); } }), '–',
+            h('input', { type: 'number', min: 10, max: 20000, value: this.audio.ranges[k][1], onchange: (e) => { this.audio.ranges[k][1] = Math.min(20000, Math.max(+e.target.value || 20000, this.audio.ranges[k][0] + 5)); } }), 'Hz'))),
+          h('div', { class: 'hint' }, 'Also: drag the coloured edges on the spectrum in the audio bar (double-click it = reset). Typical: kick 40–100, bass 60–250, snare 150–300 + 2–5 k, vocals 300–3 k, hats 6–12 k. For one parameter only: modulation source "Custom band (Hz)".')),
         h('div', { class: 'sec-body' }, h('b', {}, 'NDI output'), field('Source name', ndiName), field('Resolution', ndiRes), field('Frame rate', ndiFps), h('div', { class: 'hint' }, ndiInfo)),
         h('div', { class: 'sec-body' }, h('b', {}, 'MIDI'), h('div', { class: 'hint' }, 'Status: ' + this.midi.status + '. MIDI MAP / KEY MAP (top bar): click any slider, fader, bump, scene, layer or node, then move a MIDI control or press a key. Delete clears, Esc ends. Right-click a slider = learn just that one; Shift+right-click clears.')),
         h('div', { class: 'sec-body' }, h('b', {}, 'App'), h('div', { class: 'hint' }, `Resonance ${ver}. Updates download automatically in the background and install on restart.`), upd),

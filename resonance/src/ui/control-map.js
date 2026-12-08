@@ -67,7 +67,10 @@ export class ControlMap {
     const app = this.app;
     for (const D of app.project.layers) {
       yield this.deck(D);
-      for (const ch of D.channels) { yield this.bump(ch); yield this.node(D, ch); }
+      for (const ch of D.channels) {
+        yield this.bump(ch); yield this.node(D, ch);
+        if (ch.patch) for (const F of ch.patch.faders) yield this.bump(F); // patch fader bumps
+      }
     }
     for (let i = 0; i < SCENE_SLOTS; i++) yield this.action('scene' + i, 'Scene ' + (i + 1), () => app.recallScene(i));
     yield this.action('tap', 'Tap tempo', () => app.audio.tap());

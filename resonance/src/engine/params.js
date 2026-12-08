@@ -9,6 +9,7 @@ export const MOD_SOURCES = [
   ['energy', 'Energy (slow)'],
   ['tone', 'Tone (bright sound)'],
   ['drop', 'Drop'],
+  ['band', 'Custom band (Hz)…'],
   ['sine', 'LFO Sine'],
   ['saw', 'LFO Saw'],
   ['tri', 'LFO Tri'],
@@ -32,7 +33,7 @@ export class Param {
     this.options = def.options || null; // [[value,label],...] => select
     this.default = def.value ?? def.default ?? this.min;
     this.value = this.default;
-    this.mod = { src: 'none', amount: 0.5, rate: 1, smooth: 0.15 };
+    this.mod = { src: 'none', amount: 0.5, rate: 1, smooth: 0.15, lo: 40, hi: 90 };
     this.midi = null; // {type:'cc'|'note', ch, num}
     this.kbd = null; // keyboard key code (KEYBOARD MAP)
     this.current = this.value; // value after modulation (for UI meters)
@@ -73,7 +74,7 @@ export class Param {
     }
     const src = this.mod.src;
     if (src !== 'none' && !this.options) {
-      let s = modSignal(src, m, this.mod.rate);
+      let s = modSignal(src, m, this.mod.rate, this.mod);
       // smooth the audio / LFO signal: quick rise, then it falls back over "smooth" seconds,
       // so the parameter follows the music evenly instead of flicking between nothing and maximum
       const sm = this.mod.smooth ?? 0.15;
@@ -96,7 +97,7 @@ export class Param {
 }
 
 function frac(x) { return x - Math.floor(x); }
-export function modSignal(src, m, rate = 1) {
+export function modSignal(src, m, rate = 1, mod = null) {
   switch (src) {
     case 'bass': return m.bass;
     case 'mid': return m.mid;
@@ -106,6 +107,7 @@ export function modSignal(src, m, rate = 1) {
     case 'energy': return m.energy || 0;
     case 'tone': return m.tone || 0;
     case 'drop': return m.drop || 0;
+    case 'band': return m.band && mod ? m.band(mod.lo ?? 40, mod.hi ?? 90) : 0;
     case 'sine': return 0.5 + 0.5 * Math.sin((m.beats / rate) * Math.PI * 2);
     case 'saw': return frac(m.beats / rate);
     case 'tri': { const p = frac(m.beats / rate); return p < 0.5 ? p * 2 : 2 - p * 2; }

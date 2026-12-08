@@ -1,7 +1,7 @@
 // Node patch system (TouchDesigner / Notch style).
 // Image nodes render to their own texture (GPU); value nodes compute numbers each frame (CPU)
 // and can drive any numeric parameter of any node through a wire.
-import { makeParams, paramsToJSON, disposeParams } from './params.js';
+import { makeParams, paramsToJSON, disposeParams, Param } from './params.js';
 import { PRELUDE, GENERATORS } from './generators.js';
 import { EFFECTS, FX_PRELUDE } from './effects.js';
 
@@ -365,6 +365,7 @@ export class PatchNode {
     for (const [k, , dflt] of def.colors) this.colors[k] = (saved.colors && saved.colors[k]) || dflt;
     this.state = {};
     this.out = 0;
+    this.fader = Number.isInteger(saved.fader) ? saved.fader : null; // which of the patch's 8 faders scales this node
   }
   get label() { return this.def.label; }
   // input names (multi-input nodes can grow)
@@ -376,9 +377,26 @@ export class PatchNode {
   toJSON() {
     const j = { id: this.id, type: this.type, x: Math.round(this.x), y: Math.round(this.y), params: paramsToJSON(this.params), colors: { ...this.colors } };
     if (this.def.multi) j.inputs = this.inputCount;
+    if (this.fader !== null) j.fader = this.fader;
     return j;
   }
   dispose() { disposeParams(this.params); }
+}
+
+export const PATCH_FADERS = 8;
+export class PatchFader {
+  constructor(saved = {}, i = 0) {
+    saved ||= {};
+    this.index = i;
+    this.name = saved.name || 'Fader ' + (i + 1);
+    this.param = new Param({ key: 'f' + i, label: this.name, min: 0, max: 1, value: 1 }, saved.value);
+    this.bumpRelease = saved.bumpRelease ?? 0.25;
+    this.bumpKey = saved.bumpKey || null; this.bumpMidi = saved.bumpMidi || null;
+    this.bumpHeld = false; this.bumpLevel = 0; this.live = 1;
+  }
+  rename(n) { this.name = n; this.param.label = n; }
+  toJSON() { return { name: this.name, value: this.param.toJSON(), bumpRelease: this.bumpRelease, bumpKey: this.bumpKey || undefined, bumpMidi: this.bumpMidi || undefined }; }
+  dispose() { this.param.dispose(); }
 }
 
 export class Patch {
@@ -387,6 +405,10 @@ export class Patch {
     for (const n of json.nodes || []) { const d = NODE_DEFS[n.type]; if (d) this.addNodeObj(new PatchNode(d, n)); }
     this.links = (json.links || []).filter((l) => this.nodes.has(l.from) && this.nodes.has(l.to));
     if (![...this.nodes.values()].some((n) => n.type === 'output')) this.addNode('output', 700, 120);
+    // groups: several nodes folded into one box in the editor (display only, rendering is unchanged)
+    this.groups = (json.groups || []).map((g) => ({ ...g, nodes: (g.nodes || []).filter((id) => this.nodes.has(id)) })).filter((g) => g.nodes.length);
+    // 8 named faders (+ bump buttons): nodes assigned to a fader are scaled by its level
+    this.faders = Array.from({ length: PATCH_FADERS }, (_, i) => new PatchFader((json.faders || [])[i], i));
     this.version = 1;
     this._order = null;
     this.lastBeat = null;
@@ -411,6 +433,8 @@ export class Patch {
     n.dispose();
     this.nodes.delete(id);
     this.links = this.links.filter((l) => l.from !== id && l.to !== id);
+    for (const g of this.groups) g.nodes = g.nodes.filter((x) => x !== id);
+    this.groups = this.groups.filter((g) => g.nodes.length);
     this.changed();
   }
   changed() { this.version = (this.version || 0) + 1; this._order = null; }
@@ -492,9 +516,10 @@ export class Patch {
     }
   }
 
-  toJSON() { return { nodes: [...this.nodes.values()].map((n) => n.toJSON()), links: this.links.map((l) => ({ ...l })) }; }
+  toJSON() { return { nodes: [...this.nodes.values()].map((n) => n.toJSON()), links: this.links.map((l) => ({ ...l })), groups: this.groups.map((g) => ({ ...g, nodes: [...g.nodes] })), faders: this.faders.map((f) => f.toJSON()) }; }
   structureKey() { return JSON.stringify([[...this.nodes.values()].map((n) => n.id + n.type), this.links]); }
-  dispose() { for (const n of this.nodes.values()) n.dispose(); }
+  dispose() { for (const n of this.nodes.values()) n.dispose(); for (const f of this.faders) f.dispose(); }
+  faderNodes(i) { return [...this.nodes.values()].filter((n) => n.fader === i); }
 }
 
 // ---------------------------------------------------------------- presets

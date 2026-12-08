@@ -25,7 +25,7 @@ export class Project {
     this.sceneFade = 1.5;
     this.resolution = { w: 1920, h: 1080 };
     this.ndi = { name: 'Resonance', w: 1920, h: 1080, fps: 30 };
-    this.audio = { gain: 1, smoothing: 0.6, agc: true, sens: { bass: 1, mid: 1, high: 1 } };
+    this.audio = { gain: 1, smoothing: 0.6, agc: true, sens: { bass: 1, mid: 1, high: 1 }, ranges: { bass: [20, 150], mid: [150, 2000], high: [2000, 12000] } };
     this.controls = {}; // MIDI / keyboard mappings of buttons (scenes, tap...): id -> {midi, kbd}
     this.transition = null;
   }
@@ -80,6 +80,7 @@ export class Project {
     p.resolution = j.resolution || p.resolution;
     p.ndi = { ...p.ndi, ...(j.ndi || {}) };
     p.audio = { ...p.audio, ...(j.audio || {}) };
+    p.audio.ranges = { ...new Project().audio.ranges, ...(p.audio.ranges || {}) };
     p.master = makeParams(MASTER_PARAMS, j.master || {});
     p.layers = (j.layers || []).map((l) => new Deck(l));
     p.masterEffects = (j.masterEffects || []).filter((e) => EFFECT_MAP[e.fxId]).map((e) => new Effect(e.fxId, e));

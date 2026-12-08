@@ -536,6 +536,18 @@ export class Renderer {
     return null;
   }
 
+  // multiply an image (rgb and alpha) by k in place: blend with a constant factor, no extra buffer
+  scaleFbo(fbo, k) {
+    const gl = this.gl;
+    fbo.bind();
+    gl.enable(gl.BLEND);
+    gl.blendColor(0, 0, 0, k);
+    gl.blendFunc(gl.ZERO, gl.CONSTANT_ALPHA);
+    this.copyP.use().tex('uTex', 0, this.blackTex).f1('uFlip', 0);
+    this.quad.draw();
+    gl.disable(gl.BLEND);
+  }
+
   // ------------------------------------------------------ node patches
   renderPatch(layer, st, a, m) {
     const gl = this.gl;
@@ -547,6 +559,13 @@ export class Renderer {
     const uP = this._nodeP || (this._nodeP = new Float32Array(16));
     const uC = this._nodeC || (this._nodeC = new Float32Array(12));
     layer.nodeErrors = null;
+    // patch faders + bump buttons (hold = 100 %, release fades out)
+    const dt = this._dt || 1 / 60;
+    for (const F of P.faders) {
+      if (F.bumpHeld) F.bumpLevel = 1;
+      else F.bumpLevel = F.bumpRelease > 0.001 ? Math.max(0, F.bumpLevel - dt / F.bumpRelease) : 0;
+      F.live = Math.max(F.param.evaluate(m), F.bumpLevel);
+    }
     for (const n of P.order()) {
       const def = n.def;
       if (def.kind !== 'image' || n.type === 'output') continue;
@@ -555,11 +574,14 @@ export class Renderer {
       let ns = st.nodes.get(n.id);
       if (!ns) { ns = { fbo: new FBO(gl, this.sw, this.sh), hist: null }; st.nodes.set(n.id, ns); }
       ns.fbo.resize(this.sw, this.sh); ns.hist?.resize(this.sw, this.sh);
+      const fl = n.fader !== null && P.faders[n.fader] ? P.faders[n.fader].live : 1;
+      if (fl <= 0.001) { ns.fbo.clear(0, 0, 0, 0); continue; } // fader down: the node costs nothing
       if (def.particles) {
         const prm = {};
         for (const d of def.params) prm[d.key] = P.paramValue(n, d.key, m);
         const err = this.particleStep(def.genId, ns, prm, 1, ns.fbo, a, this._dt || 1 / 60, layer.time);
         if (err) (layer.nodeErrors ||= {})[n.id] = err;
+        if (fl < 0.999) this.scaleFbo(ns.fbo, fl);
         continue;
       }
       let p;
@@ -588,6 +610,7 @@ export class Renderer {
       } else if (def.fx) p.tex('uPrev', 10, this.blackTex);
       this.quad.draw();
       if (def.feedback) this.drawCopyAlpha(ns.fbo.tex, ns.hist);
+      if (fl < 0.999) this.scaleFbo(ns.fbo, fl);
     }
     const outP = out.inputCount > 1 ? this.getProgram('node:output', () => out.def.fs) : null;
     if (out.inputCount <= 1 || !outP) {

@@ -139,12 +139,32 @@ export function paramControl(p, app, opts = {}) {
 
 export function openModPopover(anchor, p) {
   openPopover(anchor, (pop) => {
+    pop.classList.add('wide');
     const pct = (x) => Math.round(x * 100) + '%';
     const amtV = h('span', { class: 'dim' }, pct(p.mod.amount));
     const smV = h('span', { class: 'dim' }, (p.mod.smooth ?? 0.15).toFixed(2) + ' s');
+    // custom band: a log slider pair 20 Hz .. 16 kHz + number boxes
+    const lf = (x) => Math.round(20 * Math.pow(800, x)), fl = (f) => Math.log(f / 20) / Math.log(800);
+    p.mod.lo ??= 40; p.mod.hi ??= 90;
+    const loN = h('input', { type: 'number', min: 10, max: 20000, value: p.mod.lo, style: 'width:58px' });
+    const hiN = h('input', { type: 'number', min: 10, max: 20000, value: p.mod.hi, style: 'width:58px' });
+    const loS = h('input', { type: 'range', min: 0, max: 1, step: 0.001, value: fl(p.mod.lo), style: 'flex:1' });
+    const hiS = h('input', { type: 'range', min: 0, max: 1, step: 0.001, value: fl(p.mod.hi), style: 'flex:1' });
+    const sync = () => { loN.value = p.mod.lo; hiN.value = p.mod.hi; loS.value = fl(p.mod.lo); hiS.value = fl(p.mod.hi); };
+    loS.oninput = () => { p.mod.lo = Math.min(lf(+loS.value), p.mod.hi - 5); sync(); };
+    hiS.oninput = () => { p.mod.hi = Math.max(lf(+hiS.value), p.mod.lo + 5); sync(); };
+    loN.onchange = () => { p.mod.lo = Math.max(10, Math.min(+loN.value || 10, p.mod.hi - 5)); sync(); };
+    hiN.onchange = () => { p.mod.hi = Math.min(20000, Math.max(+hiN.value || 20000, p.mod.lo + 5)); sync(); };
+    for (const n of [loN, hiN]) n.addEventListener('keydown', (e) => e.stopPropagation());
+    const presets = [['Kick', 40, 90], ['Sub', 20, 60], ['Bass', 60, 250], ['Snare', 150, 300], ['Vocal', 300, 3000], ['Hats', 6000, 12000]];
+    const bandRow = h('div', { class: 'band-row', style: p.mod.src === 'band' ? '' : 'display:none' },
+      field('From', h('div', { class: 'group' }, loS, loN, 'Hz')),
+      field('To', h('div', { class: 'group' }, hiS, hiN, 'Hz')),
+      h('div', { class: 'group', style: 'flex-wrap:wrap;gap:3px' }, ...presets.map(([n, lo, hi]) => h('button', { class: 'small', onclick: () => { p.mod.lo = lo; p.mod.hi = hi; sync(); } }, n))));
     pop.append(
       h('div', { style: 'font-weight:700' }, 'Modulate: ' + p.label),
-      field('Source', select(MOD_SOURCES, p.mod.src, (v) => { p.mod.src = v; })),
+      field('Source', select(MOD_SOURCES, p.mod.src, (v) => { p.mod.src = v; bandRow.style.display = v === 'band' ? '' : 'none'; })),
+      bandRow,
       field('Amount', h('div', { class: 'group' }, h('input', { type: 'range', min: -1, max: 1, step: 0.005, value: p.mod.amount, style: 'flex:1', oninput: (e) => { p.mod.amount = +e.target.value; amtV.textContent = pct(p.mod.amount); } }), amtV)),
       field('Smooth', h('div', { class: 'group' }, h('input', { type: 'range', min: 0, max: 1.5, step: 0.01, value: p.mod.smooth ?? 0.15, style: 'flex:1', oninput: (e) => { p.mod.smooth = +e.target.value; smV.textContent = p.mod.smooth.toFixed(2) + ' s'; } }), smV)),
       field('LFO length', select(LFO_RATES.map((r) => [String(r), r + (r === 1 ? ' beat' : ' beats')]), String(p.mod.rate), (v) => { p.mod.rate = +v; })),

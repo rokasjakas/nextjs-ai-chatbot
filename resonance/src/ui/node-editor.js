@@ -17,6 +17,8 @@ export class NodeEditor {
     this.patch = null;
     this.builtVersion = -1;
     this.selected = null;
+    this.multi = new Set(); // multi-selection (Ctrl/Shift+click, Shift+drag a box)
+    this.groupEls = new Map(); // group id -> { box | frame }
     this.dragLink = null;
     this.visible = false;
     this.els = new Map(); // node id -> { el, ports: Map(port -> el), out, bars: [[param, el]], val }
@@ -73,7 +75,150 @@ export class NodeEditor {
     }
     this.layer.patchPreviews = previews;
     this.builtVersion = patch.version;
+    this.buildGroups();
     this.applyTransform();
+  }
+
+  // ------------------------------------------------------------ groups
+  groupOf(id) { return this.patch?.groups.find((g) => g.nodes.includes(id)) || null; }
+  hiddenGroupOf(id) { const g = this.groupOf(id); return g && g.collapsed ? g : null; }
+
+  buildGroups() {
+    for (const r of this.groupEls.values()) r.el.remove();
+    this.groupEls.clear();
+    for (const g of this.patch.groups) {
+      const members = g.nodes.map((id) => this.patch.nodes.get(id)).filter(Boolean);
+      for (const n of members) { const r = this.els.get(n.id); if (r) r.el.style.display = g.collapsed ? 'none' : ''; }
+      if (g.x === undefined) { g.x = Math.min(...members.map((n) => n.x)); g.y = Math.min(...members.map((n) => n.y)); }
+      const title = h('span', { class: 'ne-gtitle', title: 'Double-click to rename' }, g.name || 'Group');
+      title.ondblclick = (e) => { e.stopPropagation(); const nm = prompt('Group name', g.name || 'Group'); if (nm) { g.name = nm; this.buildGroups(); } };
+      if (g.collapsed) {
+        const list = h('div', { class: 'ne-glist' }, ...members.map((n) => h('div', { class: 'ne-gitem ' + n.def.kind }, n.label)));
+        const head = h('div', { class: 'ne-ghead' }, h('span', { class: 'ne-gtw' }, '▸'), title, h('span', { class: 'dim' }, String(members.length)));
+        const el = h('div', { class: 'ne-group', title: 'Click to open the group · drag the header to move · right-click = ungroup' }, head, list);
+        el.style.left = g.x + 'px'; el.style.top = g.y + 'px';
+        this.dragGroup(el, head, g, members, () => { g.collapsed = false; this.build(); });
+        el.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); this.groupMenu(e, g); });
+        this.canvas.append(el);
+        this.groupEls.set(g.id, { el, g });
+      } else {
+        const head = h('div', { class: 'ne-fhead', title: 'Click to fold the group · drag to move all its nodes · right-click = ungroup' }, h('span', { class: 'ne-gtw' }, '▾'), title);
+        const el = h('div', { class: 'ne-frame' }, head);
+        this.dragGroup(el, head, g, members, () => { g.collapsed = true; this.build(); });
+        head.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); this.groupMenu(e, g); });
+        this.canvas.prepend(el);
+        this.groupEls.set(g.id, { el, g, frame: true });
+      }
+    }
+    this.layoutFrames();
+  }
+
+  // drag a group header: every member node moves with it; a click without moving toggles open / folded
+  dragGroup(el, head, g, members, onClick) {
+    head.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.stopPropagation();
+      head.setPointerCapture(e.pointerId);
+      const sx = e.clientX, sy = e.clientY, gx = g.x, gy = g.y, start = members.map((n) => [n, n.x, n.y]);
+      let moved = false;
+      const move = (ev) => {
+        const dx = (ev.clientX - sx) / this.zoom, dy = (ev.clientY - sy) / this.zoom;
+        if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
+        if (!moved) return;
+        g.x = gx + dx; g.y = gy + dy;
+        if (g.collapsed) { el.style.left = g.x + 'px'; el.style.top = g.y + 'px'; }
+        for (const [n, x, y] of start) { n.x = x + dx; n.y = y + dy; const r = this.els.get(n.id); if (r) { r.el.style.left = n.x + 'px'; r.el.style.top = n.y + 'px'; } }
+      };
+      const up = () => { head.removeEventListener('pointermove', move); head.removeEventListener('pointerup', up); if (!moved) onClick(); };
+      head.addEventListener('pointermove', move);
+      head.addEventListener('pointerup', up);
+    });
+    if (g.collapsed) el.addEventListener('pointerdown', (e) => { if (e.button === 0 && !head.contains(e.target)) { e.stopPropagation(); onClick(); } });
+  }
+
+  // open groups get a frame around their nodes
+  layoutFrames() {
+    for (const { el, g, frame } of this.groupEls.values()) {
+      if (!frame) continue;
+      let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+      for (const id of g.nodes) {
+        const r = this.els.get(id), n = this.patch.nodes.get(id);
+        if (!r || !n) continue;
+        x0 = Math.min(x0, n.x); y0 = Math.min(y0, n.y);
+        x1 = Math.max(x1, n.x + r.el.offsetWidth); y1 = Math.max(y1, n.y + r.el.offsetHeight);
+      }
+      el.style.left = x0 - 14 + 'px'; el.style.top = y0 - 34 + 'px';
+      el.style.width = x1 - x0 + 28 + 'px'; el.style.height = y1 - y0 + 48 + 'px';
+      g.x = x0; g.y = y0;
+    }
+  }
+
+  groupSelected() {
+    const ids = [...this.multi].filter((id) => this.patch.nodes.has(id));
+    if (!ids.length) return;
+    // a node belongs to one group: take the chosen nodes out of their old groups first
+    for (const g of this.patch.groups) g.nodes = g.nodes.filter((id) => !ids.includes(id));
+    this.patch.groups = this.patch.groups.filter((g) => g.nodes.length);
+    const name = prompt('Group name', 'Group ' + (this.patch.groups.length + 1));
+    if (name === null) return;
+    this.patch.groups.push({ id: 'g' + Date.now().toString(36), name: name || 'Group', nodes: ids, collapsed: true });
+    this.multi.clear();
+    this.build();
+  }
+  ungroup(g) { this.patch.groups = this.patch.groups.filter((x) => x !== g); this.build(); }
+
+  contextAnchor(e) {
+    const anchor = h('div', { style: `position:fixed;left:${e.clientX}px;top:${e.clientY}px;width:1px;height:1px` });
+    document.body.append(anchor);
+    setTimeout(() => anchor.remove(), 0);
+    return anchor;
+  }
+  groupMenu(e, g) {
+    openPopover(this.contextAnchor(e), (pop) => {
+      pop.append(h('div', { style: 'font-weight:700' }, g.name || 'Group'),
+        h('button', { onclick: () => { closePopover(); g.collapsed = !g.collapsed; this.build(); } }, g.collapsed ? 'Open group' : 'Fold group'),
+        h('button', { onclick: () => { closePopover(); const nm = prompt('Group name', g.name); if (nm) { g.name = nm; this.buildGroups(); } } }, 'Rename'),
+        h('button', { onclick: () => { closePopover(); this.ungroup(g); } }, 'Ungroup (keep the nodes)'));
+    });
+  }
+  nodeMenu(e, n) {
+    if (!this.multi.has(n.id)) this.setMulti([n.id]);
+    const ids = [...this.multi];
+    const g = this.groupOf(n.id);
+    openPopover(this.contextAnchor(e), (pop) => {
+      pop.append(h('div', { style: 'font-weight:700' }, ids.length > 1 ? ids.length + ' nodes selected' : n.label));
+      if (n.type !== 'output') {
+        // assign the selected node(s) to one of the patch's 8 faders (+ bump)
+        const fr = h('div', { class: 'ne-fgrid' });
+        this.patch.faders.forEach((F, i) => fr.append(h('button', { class: 'small' + (n.fader === i ? ' on toggle' : ''), title: F.name, onclick: () => { closePopover(); this.assignFader(ids, i); } }, String(i + 1))));
+        fr.append(h('button', { class: 'small', title: 'No fader', onclick: () => { closePopover(); this.assignFader(ids, null); } }, '—'));
+        pop.append(h('div', { class: 'lbl' }, 'FADER / BUMP'), fr);
+      }
+      pop.append(h('button', { onclick: () => { closePopover(); this.groupSelected(); } }, ids.length > 1 ? `Group ${ids.length} nodes` : 'Make a group'));
+      if (g) pop.append(h('button', { onclick: () => { closePopover(); g.nodes = g.nodes.filter((x) => !ids.includes(x)); this.patch.groups = this.patch.groups.filter((x) => x.nodes.length); this.build(); } }, `Remove from "${g.name}"`),
+        h('button', { onclick: () => { closePopover(); this.ungroup(g); } }, `Ungroup "${g.name}"`));
+      if (n.type !== 'output') pop.append(h('button', { onclick: () => { closePopover(); this.duplicate(n); } }, 'Duplicate'),
+        h('button', { class: 'danger', onclick: () => { closePopover(); this.deleteSelected(); } }, ids.length > 1 ? `Delete ${ids.length} nodes` : 'Delete'));
+      pop.append(h('div', { class: 'hint' }, 'Select several: Ctrl/Shift+click nodes, or Shift+drag a box around them.'));
+    });
+  }
+  assignFader(ids, i) {
+    for (const id of ids) { const n = this.patch.nodes.get(id); if (n && n.type !== 'output') n.fader = i; }
+    this.build();
+    this.app.mixMode = 'patch';
+    this.app.renderMixer();
+    this.app.renderInspector();
+    if (i !== null) this.app.toast(`${ids.length > 1 ? ids.length + ' nodes' : 'Node'} → fader ${i + 1} "${this.patch.faders[i].name}" (bottom mixer: Patch faders)`);
+  }
+  setMulti(ids) {
+    this.multi = new Set(ids);
+    for (const [nid, r] of this.els) r.el.classList.toggle('multi', this.multi.has(nid) && this.multi.size > 1);
+  }
+  deleteSelected() {
+    const ids = this.multi.size ? [...this.multi] : this.selected ? [this.selected] : [];
+    for (const id of ids) this.patch.removeNode(id);
+    this.multi.clear(); this.selected = null;
+    this.build(); this.app.renderInspector();
   }
 
   createPatchClip(name) {
@@ -98,7 +243,8 @@ export class NodeEditor {
     const ports = new Map();
     const bars = [];
     const outPort = def.type === 'output' ? null : h('span', { class: 'ne-port out ' + def.kind, title: def.kind === 'image' ? 'Image output: drag to an image input' : 'Value output: drag to any parameter' });
-    const head = h('div', { class: 'ne-head' }, h('span', { class: 'ne-title' }, def.label), outPort);
+    const fb = n.fader !== null && this.patch.faders[n.fader] ? h('span', { class: 'ne-fbadge', title: 'Scaled by fader ' + (n.fader + 1) }, 'F' + (n.fader + 1) + ' ' + this.patch.faders[n.fader].name) : null;
+    const head = h('div', { class: 'ne-head' }, h('span', { class: 'ne-title' }, def.label), fb, outPort);
     const el = h('div', { class: `ne-node kind-${def.kind}${def.type === 'output' ? ' is-output' : ''}${this.selected === n.id ? ' sel' : ''}`, 'data-id': n.id });
     el.append(head);
     if (n.inputNames.length) {
@@ -147,15 +293,30 @@ export class NodeEditor {
     el.addEventListener('pointerdown', (e) => {
       if (e.target.classList.contains('ne-port')) return;
       e.stopPropagation();
+      if (e.button === 2) return;
+      if (e.ctrlKey || e.metaKey || e.shiftKey) {
+        const ids = new Set(this.multi.size ? this.multi : this.selected ? [this.selected] : []);
+        if (ids.has(n.id)) ids.delete(n.id); else ids.add(n.id);
+        this.setMulti([...ids]);
+        this.select(n.id);
+        return;
+      }
+      if (!this.multi.has(n.id)) this.setMulti([n.id]);
       this.select(n.id);
       if (!head.contains(e.target)) return;
       head.setPointerCapture(e.pointerId);
-      const sx = e.clientX, sy = e.clientY, ox = n.x, oy = n.y;
-      const move = (ev) => { n.x = ox + (ev.clientX - sx) / this.zoom; n.y = oy + (ev.clientY - sy) / this.zoom; el.style.left = n.x + 'px'; el.style.top = n.y + 'px'; };
+      // dragging one of several selected nodes moves them all
+      const sx = e.clientX, sy = e.clientY;
+      const start = [...this.multi].map((id) => this.patch.nodes.get(id)).filter(Boolean).map((m) => [m, m.x, m.y]);
+      const move = (ev) => {
+        const dx = (ev.clientX - sx) / this.zoom, dy = (ev.clientY - sy) / this.zoom;
+        for (const [m, x, y] of start) { m.x = x + dx; m.y = y + dy; const r = this.els.get(m.id); if (r) { r.el.style.left = m.x + 'px'; r.el.style.top = m.y + 'px'; } }
+      };
       const up = () => { head.removeEventListener('pointermove', move); head.removeEventListener('pointerup', up); };
       head.addEventListener('pointermove', move);
       head.addEventListener('pointerup', up);
     });
+    el.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); this.nodeMenu(e, n); });
     if (outPort) outPort.addEventListener('pointerdown', (e) => { e.stopPropagation(); this.startLink(n.id, def.kind, e); });
     for (const [port, pel] of ports) {
       pel.addEventListener('pointerdown', (e) => {
@@ -214,6 +375,7 @@ export class NodeEditor {
     const P = this.patch;
     let k = `${this.pan.x},${this.pan.y},${this.zoom},${this.view.clientWidth},${this.view.clientHeight},${P ? P.version + ':' + P.links.length : ''}`;
     if (P) for (const n of P.nodes.values()) k += `|${n.x},${n.y}`;
+    if (P) for (const g of P.groups) k += `|g${g.collapsed ? 1 : 0},${g.x},${g.y},${g.nodes.length}`;
     if (this.dragLink) k += `|d${this.dragLink.x},${this.dragLink.y}`;
     return k;
   }
@@ -233,12 +395,17 @@ export class NodeEditor {
       return `M${a[0]},${a[1]} C${a[0] + dx},${a[1]} ${b[0] - dx},${b[1]} ${b[0]},${b[1]}`;
     };
     if (patch) {
+      this.layoutFrames();
+      // wires into / out of a folded group start or end at the group box
+      const boxPos = (g, right) => { const r = this.groupEls.get(g.id).el.getBoundingClientRect(); return [right ? r.right - v.left : r.left - v.left, r.top + 14 - v.top]; };
       patch.links.forEach((l, i) => {
         const A = this.els.get(l.from), B = this.els.get(l.to);
         if (!A || !A.out || !B) return;
+        const gA = this.hiddenGroupOf(l.from), gB = this.hiddenGroupOf(l.to);
+        if (gA && gA === gB) return;
         const pin = B.ports.get(l.port);
         if (!pin) return;
-        const d = curve(this.portPos(A.out), this.portPos(pin));
+        const d = curve(gA ? boxPos(gA, true) : this.portPos(A.out), gB ? boxPos(gB, false) : this.portPos(pin));
         const kind = l.port.startsWith('p:') ? 'value' : 'image';
         html += `<path class="hit" data-i="${i}" d="${d}"/><path class="wire ${kind}" d="${d}"/>`;
       });
@@ -302,9 +469,33 @@ export class NodeEditor {
         return;
       }
       if (e.button === 2) return;
-      this.select(null);
       closePopover();
       view.setPointerCapture(e.pointerId);
+      if (e.shiftKey || e.ctrlKey) {
+        // box select
+        const vr = view.getBoundingClientRect();
+        const box = h('div', { class: 'ne-marquee' });
+        view.append(box);
+        const sx = e.clientX, sy = e.clientY;
+        const add = e.ctrlKey ? new Set(this.multi) : new Set();
+        const move = (ev) => {
+          const x0 = Math.min(sx, ev.clientX), y0 = Math.min(sy, ev.clientY), x1 = Math.max(sx, ev.clientX), y1 = Math.max(sy, ev.clientY);
+          Object.assign(box.style, { left: x0 - vr.left + 'px', top: y0 - vr.top + 'px', width: x1 - x0 + 'px', height: y1 - y0 + 'px' });
+          const ids = new Set(add);
+          for (const [id, r] of this.els) {
+            if (r.el.style.display === 'none') continue;
+            const b = r.el.getBoundingClientRect();
+            if (b.right > x0 && b.left < x1 && b.bottom > y0 && b.top < y1) ids.add(id);
+          }
+          this.setMulti([...ids]);
+        };
+        const up = () => { box.remove(); view.removeEventListener('pointermove', move); view.removeEventListener('pointerup', up); if (this.multi.size > 1) this.app.toast(this.multi.size + ' nodes selected · right-click one of them → Group'); };
+        view.addEventListener('pointermove', move);
+        view.addEventListener('pointerup', up);
+        return;
+      }
+      this.setMulti([]);
+      this.select(null);
       const sx = e.clientX, sy = e.clientY, ox = this.pan.x, oy = this.pan.y;
       const move = (ev) => { this.pan.x = ox + ev.clientX - sx; this.pan.y = oy + ev.clientY - sy; this.applyTransform(); };
       const up = () => { view.removeEventListener('pointermove', move); view.removeEventListener('pointerup', up); };
@@ -322,7 +513,7 @@ export class NodeEditor {
       this.applyTransform();
     }, { passive: false });
     const menuAt = (e) => {
-      if (e.target.closest('.ne-node') || !this.patch) return;
+      if (e.target.closest('.ne-node') || e.target.closest('.ne-group') || e.target.closest('.ne-fhead') || !this.patch) return;
       e.preventDefault();
       const anchor = h('div', { style: `position:fixed;left:${e.clientX}px;top:${e.clientY}px;width:1px;height:1px` });
       document.body.append(anchor);
@@ -340,27 +531,41 @@ export class NodeEditor {
       pop.classList.add('wide');
       const search = h('input', { type: 'text', placeholder: 'Search nodes…' });
       const list = h('div', { class: 'ne-menu' });
+      // empty search: categories first; click one to see its nodes. Typing searches everything.
+      let cat = null;
+      const CAT_NAMES = { Generate: 'Generate (shapes, noise…)', Generators: 'Generators (scenes, particles…)', Transform: 'Transform', Color: 'Color', Combine: 'Combine / mix', Filter: 'Effects / filters', Animate: 'Animate (LFO, audio, random…)' };
+      const item = (d, showCat) => h('button', { class: 'ne-item ' + d.kind, title: d.help || '', onclick: () => {
+        closePopover();
+        const n = this.patch.addNode(d.type, at[0], at[1]);
+        this.build();
+        this.setMulti([n.id]);
+        this.select(n.id);
+      } }, d.label, showCat ? h('span', { class: 'ne-icat' }, d.cat) : null);
       const render = () => {
         list.innerHTML = '';
         const q = search.value.trim().toLowerCase();
-        for (const cat of NODE_CATEGORIES) {
-          const defs = Object.values(NODE_DEFS).filter((d) => d.cat === cat && (!q || d.label.toLowerCase().includes(q) || cat.toLowerCase().includes(q)));
-          if (!defs.length) continue;
-          list.append(h('div', { class: 'ne-cat' }, cat === 'Animate' ? 'Animate (automation)' : cat));
-          for (const d of defs) {
-            list.append(h('button', { class: 'ne-item ' + d.kind, title: d.help || '', onclick: () => {
-              closePopover();
-              const n = this.patch.addNode(d.type, at[0], at[1]);
-              this.build();
-              this.select(n.id);
-            } }, d.label));
-          }
+        if (q) {
+          const defs = Object.values(NODE_DEFS).filter((d) => d.cat && (d.label.toLowerCase().includes(q) || d.type.toLowerCase().includes(q) || d.cat.toLowerCase().includes(q)));
+          defs.sort((a, b) => (a.label.toLowerCase().startsWith(q) ? 0 : 1) - (b.label.toLowerCase().startsWith(q) ? 0 : 1) || a.label.localeCompare(b.label));
+          for (const d of defs) list.append(item(d, true));
+          if (!defs.length) list.append(h('div', { class: 'hint' }, 'Nothing matches "' + q + '"'));
+          return;
         }
+        if (!cat) {
+          for (const c of NODE_CATEGORIES) {
+            const count = Object.values(NODE_DEFS).filter((d) => d.cat === c).length;
+            list.append(h('button', { class: 'ne-catbtn', onclick: () => { cat = c; render(); search.focus(); } }, h('span', {}, CAT_NAMES[c] || c), h('span', { class: 'dim' }, count + ' ›')));
+          }
+          return;
+        }
+        list.append(h('button', { class: 'ne-back', onclick: () => { cat = null; render(); search.focus(); } }, '‹ ' + (CAT_NAMES[cat] || cat)));
+        for (const d of Object.values(NODE_DEFS).filter((x) => x.cat === cat).sort((a, b) => a.label.localeCompare(b.label))) list.append(item(d, false));
       };
       search.addEventListener('input', render);
       search.addEventListener('keydown', (e) => {
         e.stopPropagation();
         if (e.key === 'Enter') list.querySelector('.ne-item')?.click();
+        if (e.key === 'Backspace' && !search.value && cat) { cat = null; render(); }
         if (e.key === 'Escape') closePopover();
       });
       render();
@@ -373,12 +578,12 @@ export class NodeEditor {
     if (!this.visible || !this.patch) return;
     if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) return;
     const n = this.selected && this.patch.nodes.get(this.selected);
-    if ((e.key === 'Delete' || e.key === 'Backspace') && n && n.type !== 'output') {
+    if ((e.key === 'Delete' || e.key === 'Backspace') && (this.multi.size > 1 || (n && n.type !== 'output'))) {
       e.preventDefault();
-      this.patch.removeNode(n.id);
-      this.selected = null;
-      this.build();
-      this.app.renderInspector();
+      this.deleteSelected();
+    } else if ((e.ctrlKey || e.metaKey) && (e.key === 'g' || e.key === 'G') && this.multi.size) {
+      e.preventDefault();
+      this.groupSelected();
     } else if ((e.ctrlKey || e.metaKey) && (e.key === 'd' || e.key === 'D') && n && n.type !== 'output') {
       e.preventDefault();
       this.duplicate(n);
@@ -413,6 +618,7 @@ export class NodeEditor {
           '• Blue wires carry values: LFO, Wander, Random, Audio, Envelope drive any parameter (its little bar turns blue).',
           '• Automation speed: wire a value into an LFO\'s Speed, or change Speed here.',
           '• Right-click / double-click empty space to add nodes. Click a wire to remove it. Del deletes, Ctrl+D duplicates.',
+          '• Groups: Shift+drag a box (or Ctrl+click) to select several nodes, right-click → Group (Ctrl+G). Click a group to open / fold it.',
         ].join('\n')),
       ));
       box.lastChild.querySelector('.hint').style.whiteSpace = 'pre-line';
@@ -426,6 +632,10 @@ export class NodeEditor {
         h('button', { class: 'small', disabled: n.inputCount <= def.multi.min, onclick: () => this.setInputs(n, n.inputCount - 1) }, '−'),
         h('span', {}, String(n.inputCount)),
         h('button', { class: 'small', disabled: n.inputCount >= def.multi.max, onclick: () => this.setInputs(n, n.inputCount + 1) }, '+'))));
+    }
+    if (def.type !== 'output') {
+      body.push(field('Fader / bump', h('select', { onchange: (e) => this.assignFader([n.id], e.target.value === '' ? null : +e.target.value) },
+        h('option', { value: '' }, '— none —'), ...patch.faders.map((F, i) => h('option', { value: String(i), selected: n.fader === i }, `${i + 1} · ${F.name}`)))));
     }
     for (const [k, label] of def.colors) {
       body.push(field(label, h('input', { type: 'color', value: n.colors[k], oninput: (e) => { n.colors[k] = e.target.value; } })));

@@ -13,6 +13,9 @@ export class AudioEngine {
     this.gain = 1;
     this.smoothing = 0.6;
     this.sensitivity = { bass: 1, mid: 1, high: 1 };
+    // frequency ranges of the three bands (Hz), adjustable on the spectrum / in Settings
+    this.ranges = { bass: [20, 150], mid: [150, 2000], high: [2000, 12000] };
+    this._custom = new Map(); // custom bands requested by parameters: 'lo-hi' -> {lo, hi, v, peak, used}
     this.agc = true;
     this.beatThreshold = 1.6; // power ratio over running average
     this.inputLabel = 'None';
@@ -55,6 +58,10 @@ export class AudioEngine {
       this.analyser = this.ctx.createAnalyser();
       this.analyser.fftSize = 2048;
       this.analyser.smoothingTimeConstant = 0.5;
+      // wide dB window: the default (-100..-30 dB) clipped every loud sound to the maximum, so the visuals
+      // only knew "nothing" or "full". -90..-6 dB keeps the dynamics of loud music.
+      this.analyser.minDecibels = -90;
+      this.analyser.maxDecibels = -6;
       this.inputGain = this.ctx.createGain();
       this.inputGain.connect(this.analyser);
       this.monitorGain = this.ctx.createGain();
@@ -223,18 +230,24 @@ export class AudioEngine {
       for (let i = a; i <= b; i++) s += this.freq[i];
       return s / ((b - a + 1) * 255);
     };
-    let rb = band(20, 150), rm = band(150, 2000), rh = band(2000, 12000);
+    const R = this.ranges;
+    let rb = band(R.bass[0], R.bass[1]), rm = band(R.mid[0], R.mid[1]), rh = band(R.high[0], R.high[1]);
     let sumSq = 0;
     for (let i = 0; i < this.time.length; i += 2) { const v = (this.time[i] - 128) / 128; sumSq += v * v; }
     let rl = Math.sqrt(sumSq / (this.time.length / 2)) * 2.5;
 
     // auto gain control: normalise each band to its recent peak
-    const norm = (key, v) => {
-      if (!this.agc) return v;
-      const p = this._peaks;
-      p[key] = Math.max(v, p[key] * Math.pow(0.5, dt / 4), 0.04);
-      return v / p[key];
+    // auto range: each band is stretched between its recent floor (quiet parts) and its recent peak,
+    // so a band moves through the whole 0..1 range with the music instead of sitting near the top
+    const fl = (this._floors ||= {});
+    const autoRange = (key, v, peaks) => {
+      peaks[key] = Math.max(v, peaks[key] * Math.pow(0.5, dt / 4), 0.04);
+      const f = fl[key] === undefined ? v : fl[key];
+      fl[key] = v < f ? v : f + (v - f) * (1 - Math.exp(-dt / 3)); // falls instantly, creeps up slowly
+      const lo = Math.min(fl[key], peaks[key] * 0.85);
+      return Math.max(0, (v - lo) / Math.max(1e-4, peaks[key] - lo));
     };
+    const norm = (key, v) => (this.agc ? autoRange(key, v, this._peaks) : v);
     const bass = Math.min(1, norm('bass', rb) * this.sensitivity.bass);
     const mid = Math.min(1, norm('mid', rm) * this.sensitivity.mid);
     const high = Math.min(1, norm('high', rh) * this.sensitivity.high);
@@ -246,6 +259,12 @@ export class AudioEngine {
     this.mid = attack(this.mid, mid);
     this.high = attack(this.high, high);
     this.level = attack(this.level, level);
+    // custom bands (a parameter modulated by e.g. only 40-70 Hz)
+    for (const [key, c] of this._custom) {
+      if (t - c.used > 3) { this._custom.delete(key); delete this._peaks['c' + key]; continue; }
+      const raw = band(c.lo, c.hi);
+      c.v = attack(c.v, Math.min(1, this.agc ? autoRange('c' + key, raw, this._peaks) : raw));
+    }
     // slow envelopes: energy (growth of big shapes), tone (color by brightness of the sound)
     this.energy += (this.level - this.energy) * (1 - Math.exp(-dt / 1.5));
     const share = rh / (rb + rm + rh + 1e-4);
@@ -260,7 +279,8 @@ export class AudioEngine {
     this.beatAnalyser.getFloatFrequencyData(this.beatFreq);
     const bHz = nyq / this.beatFreq.length;
     let e = 0;
-    for (let i = Math.max(1, Math.floor(40 / bHz)); i <= Math.ceil(140 / bHz); i++) e += Math.pow(10, this.beatFreq[i] / 10);
+    const kLo = Math.max(30, R.bass[0]), kHi = Math.max(kLo + 20, Math.min(250, R.bass[1]));
+    for (let i = Math.max(1, Math.floor(kLo / bHz)); i <= Math.ceil(kHi / bHz); i++) e += Math.pow(10, this.beatFreq[i] / 10);
     e *= this.gain * this.gain;
     const h = this._bassHist;
     h.push(e);
@@ -282,6 +302,16 @@ export class AudioEngine {
     }
     const step = this.time.length / SPECTRUM_BINS;
     for (let i = 0; i < SPECTRUM_BINS; i++) this.wave[i] = this.time[Math.floor(i * step)];
+  }
+
+  // level 0..1 of any frequency range (auto-gained and smoothed like the bands); registers it on first use
+  bandLevel(lo, hi) {
+    lo = Math.round(Math.max(10, Math.min(lo, hi - 5))); hi = Math.round(Math.max(hi, lo + 5));
+    const key = lo + '-' + hi;
+    let c = this._custom.get(key);
+    if (!c) { c = { lo, hi, v: 0, used: 0 }; this._custom.set(key, c); this._peaks['c' + key] = 0.2; }
+    c.used = performance.now() / 1000;
+    return this.source ? c.v : 0;
   }
 
   get values() {

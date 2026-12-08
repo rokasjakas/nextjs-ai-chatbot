@@ -55,6 +55,11 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Presetai ir mėgstamiausi saugomi kompiuteryje ir kartu **įrašomi į projekto failą** (Save). Atidarius projektą kitame kompiuteryje jie pridedami automatiškai
 - **Tolygesnis valdymas:** slankiklis nebešoka į paspaudimo vietą, o tempiamas santykinai (visas diapazonas ≈ 3 slankiklio pločiai, Shift = 10× tiksliau). Pelės ratukas keičia 1 % žingsniais (Shift = 0.1 %), o du kartus spustelėjus skaičių galima įvesti tikslią reikšmę. Visi pokyčiai (ir per MIDI) įsibėgėja per ~60 ms, todėl vaizdas nebešokinėja
 - **Tolygesnė garso moduliacija:** signalas išlyginamas (greitai pakyla, lėtai nusileidžia per *Smooth* laiką). *Amount* kreivė netiesinė: mažos reikšmės duoda švelnų judesį, 100 % = visas diapazonas
+- **Patch feideriai ir bump'ai (Nodes puslapis):** dešinys pelės klavišas ant mazgo → **FADER / BUMP 1–8** (arba laukelis inspektoriuje). Keli mazgai gali būti ant to paties feiderio. Apačioje skirtukas **Patch faders** rodo 8 feiderius ir 8 bump'us, kuriuos galima pervadinti (dvigubas paspaudimas) ir susieti su MIDI / klavišais. Nuleistas feideris išjungia mazgą (ir jo nebeskaičiuoja). Skirtukas **Layer** rodo sluoksnio node'ų mikserį
+- **Nodes meniu su kategorijomis:** dešinys paspaudimas rodo kategorijas (Generate, Generators, Transform, Color, Combine, Effects, Animate). Spusteli kategoriją ir renkiesi, arba tiesiog rašai paieškoje
+- **Grupės Nodes puslapyje:** Shift + tempimas apibrėžia mazgus (arba Ctrl + spustelėjimas), tada dešinys → **Group** (Ctrl+G). Grupė susitraukia į vieną langelį su mazgų sąrašu, spustelėjus išsiskleidžia (su rėmeliu), paspaudus antraštę vėl susitraukia. Grupę galima tempti, pervadinti, išgrupuoti
+- **Garso juostų ribos:** Bass / Mid / High ribas galima tempti tiesiai ant spektro apačioje (dvigubas spustelėjimas = atstatyti) arba įvesti Settings lange. Moduliacijos šaltinis **Custom band (Hz)** leidžia parametrui reaguoti tik į pasirinktą ruožą (greiti mygtukai: Kick, Sub, Bass, Snare, Vocal, Hats)
+- **Platesnė garso dinamika:** analizatorius nebekerpa garsios muzikos iki maksimumo, o kiekviena juosta automatiškai ištempiama tarp tyliausio ir garsiausio lygio, todėl reakcija tolygi per visą 0–100 %
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**
