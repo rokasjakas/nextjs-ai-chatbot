@@ -47,6 +47,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - **MIDI MAP / KEY MAP** (viršutinėje juostoje): įjunk režimą, spustelėk bet kurį slankiklį, feiderį, bump'ą, sceną, sluoksnį ar node'ą ir pajudink MIDI rankenėlę / paspausk padą arba klavišą. `Delete` ištrina priskyrimą, `Esc` baigia. Priskyrimai matomi kaip mažos etiketės ir išsaugomi projekte. CC valdo slankiklius tolygiai; nata / klavišas laikomas bump'ui (paspaudus įsijungia, atleidus išsijungia), slankikliui perjungia min ↔ max
 - **Naujas intro:** baltas logotipas juodame fone susibuildina skaitmeniniu HUD stiliumi
 - **Container (foam / clouds / smoke)** ir **Particle swarm** dabar yra ir Nodes redaktoriuje (paieška „container“ / „swarm“), juos galima jungti su kitais mazgais
+- **Audio failas:** play / pause (taip pat `Tarpas`), nutildymas (garsas negirdimas, bet vizualai toliau reaguoja) ir prasukimo juosta su laiku
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

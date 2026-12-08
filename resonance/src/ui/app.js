@@ -247,9 +247,17 @@ class App {
     $('audio-file').onchange = async (e) => {
       const f = e.target.files[0];
       if (!f) return;
-      try { await this.audio.useFile(f); sel.value = ''; $('audio-label').textContent = '▶ ' + f.name; } catch (err) { this.toast('Cannot play file: ' + err.message); }
+      try { await this.audio.useFile(f); sel.value = ''; $('audio-label').textContent = f.name; } catch (err) { this.toast('Cannot play file: ' + err.message); }
       e.target.value = '';
     };
+    // file transport: play / pause, mute (visuals keep reacting), scrub
+    $('file-play').onclick = () => this.audio.toggleFilePlay();
+    $('file-mute').onclick = () => { this.audio.setFileMuted(!this.audio.fileMuted); };
+    const seek = $('file-seek');
+    seek.addEventListener('input', () => { const el = this.audio.mediaEl; if (el && el.duration) { el.currentTime = (seek.value / 1000) * el.duration; } });
+    seek.addEventListener('pointerdown', () => { this._seeking = true; });
+    seek.addEventListener('pointerup', () => { this._seeking = false; });
+    seek.addEventListener('keydown', (e) => e.stopPropagation());
     // restore previous device (needs a user gesture in browsers; Electron allows it)
     const prev = localStorage.getItem('resonance.audioInput');
     if (prev && native && prev !== '__system') {
@@ -281,6 +289,16 @@ class App {
 
   drawAudio() {
     const a = this.audio;
+    const el = a.mediaEl;
+    $('file-ctl').classList.toggle('hidden', !el);
+    if (el) {
+      const fmtT = (x) => (isFinite(x) ? Math.floor(x / 60) + ':' + String(Math.floor(x % 60)).padStart(2, '0') : '0:00');
+      $('file-play').textContent = el.paused ? '▶' : '❚❚';
+      $('file-mute').textContent = a.fileMuted ? '🔇' : '🔊';
+      $('file-mute').classList.toggle('on', !!a.fileMuted);
+      if (!this._seeking && el.duration) $('file-seek').value = Math.round((el.currentTime / el.duration) * 1000);
+      $('file-time').textContent = fmtT(el.currentTime) + ' / ' + fmtT(el.duration);
+    }
     for (const k in this.bandEls) this.bandEls[k].style.height = (a[k] * 100).toFixed(1) + '%';
     for (const [k, i] of this.topMeters) i.style.height = (a[k] * 100).toFixed(1) + '%';
     const c = $('spectrum');
@@ -475,6 +493,7 @@ class App {
       if ((e.ctrlKey || e.metaKey) && e.key === 'o') { e.preventDefault(); this.openProject(); return; }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === 't' || e.key === 'T') this.audio.tap();
+      if (e.code === 'Space' && this.audio.mediaEl) { e.preventDefault(); this.audio.toggleFilePlay(); }
       const n = parseInt(e.code.replace('Digit', ''), 10);
       if (n >= 1 && n <= SCENE_SLOTS) { if (e.shiftKey) this.storeScene(n - 1); else this.recallScene(n - 1); }
       if (e.key === 'Escape') { closePopover(); this.closeModal(); }

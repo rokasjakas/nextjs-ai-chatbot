@@ -129,12 +129,16 @@ export class AudioEngine {
     this.mediaEl = el;
     this.source = this.ctx.createMediaElementSource(el);
     this.source.connect(this.inputGain);
-    this.monitorGain.gain.value = 1; // you want to hear a file
+    this.monitorGain.gain.value = this.fileMuted ? 0 : 1; // you want to hear a file (mute keeps the analysis running)
     await el.play();
     this.inputLabel = file.name;
   }
 
   stop() { this._disconnect(); this.inputLabel = 'None'; }
+
+  // audio file transport: mute only silences the speakers, the visuals keep reacting
+  setFileMuted(m) { this.fileMuted = m; if (this.mediaEl && this.monitorGain) this.monitorGain.gain.value = m ? 0 : 1; }
+  toggleFilePlay() { const el = this.mediaEl; if (!el) return; if (el.paused) el.play().catch(() => {}); else el.pause(); }
 
   tap() {
     const t = performance.now() / 1000;

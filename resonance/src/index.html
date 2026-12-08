@@ -110,6 +110,12 @@
       <button id="btn-audio-file" title="Play an audio file">File…</button>
       <input type="file" id="audio-file" accept="audio/*" hidden />
       <span id="audio-label" class="dim"></span>
+      <div class="group file-ctl hidden" id="file-ctl">
+        <button id="file-play" class="icon" title="Play / pause">❚❚</button>
+        <button id="file-mute" class="icon toggle" title="Mute the speakers (the visuals keep reacting)">🔊</button>
+        <input type="range" id="file-seek" min="0" max="1000" step="1" value="0" title="Scroll through the track" />
+        <span id="file-time" class="dim">0:00 / 0:00</span>
+      </div>
     </div>
     <div class="group" id="audio-controls"></div>
     <canvas id="spectrum" width="600" height="60"></canvas>
