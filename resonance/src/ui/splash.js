@@ -41,8 +41,8 @@ export function playSplash(logoUrl = 'assets/resonance-logo.svg', opts = {}) {
     el.append(logoEl);
     const g = cv.getContext('2d');
     let W = 0, H = 0, dpr = 1, lw = 0, lh = 0, lx = 0, ly = 0, cs = 4, cells = [];
-    // the "O" of the logo (centre in logo units, 1527 x 162) gets the targeting reticle
-    const OX = 600 / 1527, OY = 81 / 162;
+    // the "O" of the logo (centre in logo units, 1529 x 160) gets the targeting reticle
+    const OX = 602.6 / 1529, OY = 82.6 / 160;
 
     const resize = () => {
       dpr = Math.min(window.devicePixelRatio || 1, 1600 / Math.max(1, window.innerWidth));
