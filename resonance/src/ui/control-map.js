@@ -50,6 +50,16 @@ export class ControlMap {
       down: () => { ch.bumpHeld = true; }, up: () => { ch.bumpHeld = false; },
     }));
   }
+  // effect knob i: the physical control stays, the parameter it moves follows the selected group / page
+  knob(i) {
+    const app = this.app;
+    const holder = app.project.knobs.ctl[i];
+    return this.t(holder, 'knob', () => ({
+      label: 'Knob ' + (i + 1), mk: 'midi', kk: 'kbd',
+      cc: (v) => { const t = app.project.knobTarget(app.project.knobSlot(i)); if (t) t.p.setNormalized(v); },
+      down: () => { const t = app.project.knobTarget(app.project.knobSlot(i)); if (t) t.p.setNormalized(t.p.normalized > 0.5 ? 0 : 1); },
+    }));
+  }
   node(D, ch) {
     return this.t(ch, 'sel', () => ({ get label() { return 'Select node ' + ch.name; }, mk: 'selMidi', kk: 'selKey', down: () => this.app.selectNode(D, ch) }));
   }
@@ -73,6 +83,8 @@ export class ControlMap {
       }
     }
     for (let i = 0; i < SCENE_SLOTS; i++) yield this.action('scene' + i, 'Scene ' + (i + 1), () => app.recallScene(i));
+    for (let i = 0; i < 16; i++) yield this.knob(i);
+    for (let i = 0; i < 4; i++) { yield this.action('knobGroup' + i, 'Knobs: ' + ['Layer Effects 1', 'Layer Effects 2', 'Global Effects 1', 'Global Effects 2'][i], () => { app.project.knobs.group = i; app.renderKnobs(); }); yield this.action('knobPage' + i, 'Knobs: page ' + (i + 1), () => { const k = app.project.knobs; k.pages[k.group] = i; app.renderKnobs(); }); }
     yield this.action('tap', 'Tap tempo', () => app.audio.tap());
     yield this.action('resync', 'Resync', () => app.audio.resync());
   }

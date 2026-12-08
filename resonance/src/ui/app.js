@@ -9,6 +9,7 @@ import { makeSlice, resampleSlice } from '../engine/mapping.js';
 import { Midi } from '../engine/midi.js';
 import { h, select, field, paramControl, vFader, liveEl, updateLive, openPopover, closePopover, getPalettes, setPalettes, askFields, askText } from './widgets.js';
 import { setupCollapse } from './collapse.js';
+import { renderKnobs } from './knobs.js';
 import { ControlMap } from './control-map.js';
 import { MappingEditor } from './mapping-editor.js';
 import { NodeEditor } from './node-editor.js';
@@ -682,6 +683,8 @@ class App {
         // mappings stay on the original
         delete j.selKey; delete j.selMidi;
         j.channels.forEach((c) => { delete c.bumpKey; delete c.bumpMidi; delete c.selKey; delete c.selMidi; });
+        const noIds = (o) => { o.effects?.forEach((e) => delete e.id); o.channels?.forEach(noIds); };
+        noIds(j); // the copy's effects are new effects (knobs stay on the original)
         const c = new Deck(j);
         c.name = D.name + ' copy';
         layers.splice(idx, 0, c);
@@ -720,7 +723,9 @@ class App {
 
   // ----------------------------------------------------------- mixer
   // bottom: one vertical fader + blend mode per node, and the bump buttons (piano keys) next to them
+  renderKnobs() { renderKnobs(this); }
   renderMixer() {
+    this.renderKnobs();
     const fb = $('faders'), bb = $('bumps');
     fb.innerHTML = ''; bb.innerHTML = '';
     const D = this.deck;
@@ -831,7 +836,8 @@ class App {
           if (v === '') return;
           closePopover();
           if (D.channels.length >= MAX_NODES) return;
-          const ch = new Layer(JSON.parse(JSON.stringify(np[+v].data)));
+          const nd = JSON.parse(JSON.stringify(np[+v].data)); nd.effects?.forEach((e) => delete e.id);
+          const ch = new Layer(nd);
           D.channels.push(ch); D.selected = D.channels.length - 1;
           this.selectedUid = D.uid;
           this.renderLayers(); this.renderMixer(); this.renderInspector();
@@ -1011,7 +1017,7 @@ class App {
             closePopover();
             const k = D.channels.indexOf(ch);
             if (k < 0) return;
-            const data = JSON.parse(JSON.stringify(pr.data));
+            const data = JSON.parse(JSON.stringify(pr.data)); data.effects?.forEach((e) => delete e.id);
             Object.assign(data, { bumpKey: ch.bumpKey, bumpMidi: ch.bumpMidi, selKey: ch.selKey, selMidi: ch.selMidi });
             const nc = new Layer(data);
             D.channels[k] = nc;

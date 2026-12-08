@@ -84,12 +84,14 @@ let fxSeq = 1;
 export class Effect {
   constructor(fxId, saved = {}) {
     this.uid = 'fx' + fxSeq++;
+    // persistent id (saved): the effect knobs remember which effect they control by it
+    this.id = saved.id || 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
     this.fxId = fxId;
     this.def = EFFECT_MAP[fxId];
     this.enabled = saved.enabled ?? true;
     this.params = makeParams(this.def.params, saved.params || {});
   }
-  toJSON() { return { fxId: this.fxId, enabled: this.enabled, params: paramsToJSON(this.params) }; }
+  toJSON() { return { id: this.id, fxId: this.fxId, enabled: this.enabled, params: paramsToJSON(this.params) }; }
   dispose() { disposeParams(this.params); }
 }
 

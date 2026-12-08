@@ -259,14 +259,45 @@ body.mode-nodes #pane-output { position: absolute; right: 22px; bottom: 22px; wi
 body.mode-map #global-fx, body.mode-map .gfx-head { display: none; }
 
 /* ---------------- mixer: node faders + bump buttons */
-#mixer { display: flex; gap: 0; height: 214px; flex: 0 0 auto; border-top: 1px solid var(--line); background: var(--panel); }
+#mixer { display: flex; gap: 0; height: 236px; flex: 0 0 auto; border-top: 1px solid var(--line); background: var(--panel); }
 body.mode-map #mixer { display: none; }
 .mx-col { display: flex; flex-direction: column; min-width: 0; padding: 6px 8px; }
-.mx-col:first-child { flex: 1; }
+.mx-col:first-child { flex: 0 1 auto; max-width: 50%; }
+/* effect knobs (between the node faders and the bumps) */
+.knobs-col { flex: 1 1 0; min-width: 330px; border-left: 1px solid var(--line); }
+.kn-head { justify-content: space-between; gap: 6px; margin-bottom: 3px; }
+.kn-groups, .kn-pages { display: flex; gap: 3px; align-items: center; }
+.kn-groups button, .kn-pages button { padding: 1px 6px; font-size: 10px; letter-spacing: .04em; }
+.kn-groups button.on, .kn-pages button.on { background: #fff; color: #000; border-color: #fff; }
+.kn-groups button.glob:not(.on) { color: var(--mod); }
+.kn-pages .lbl { margin-right: 2px; }
+.kn-fold { padding: 0 5px; font-size: 10px; }
+.knobs-col.folded { min-width: 0; flex: 0 0 26px; padding: 6px 2px; align-items: center; gap: 8px; }
+.kn-vert { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 10px; letter-spacing: .12em; color: var(--dim); }
+.kn-title { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kn-title.glob { color: var(--mod); }
+.kn-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); grid-template-rows: repeat(2, 1fr); gap: 4px 4px; flex: 1; min-height: 0; }
+.kn { display: flex; flex-direction: column; align-items: center; min-width: 0; padding: 2px 1px; border-radius: 5px; border: 1px solid transparent; cursor: ns-resize; touch-action: none; user-select: none; position: relative; }
+.kn:hover { border-color: var(--line); background: #1a1a1a; }
+.kn.empty { cursor: pointer; opacity: .55; }
+.kn.off { opacity: .5; }
+.kn-svg { width: 38px; height: 38px; flex: 0 0 auto; }
+.kn-track { fill: #0c0c0c; stroke: #333; stroke-width: 4; stroke-linecap: round; }
+.kn-arc { fill: none; stroke: #ededed; stroke-width: 4; stroke-linecap: round; }
+.kn-live { fill: none; stroke: var(--ok); stroke-width: 1.5; stroke-linecap: round; }
+.kn-dot { stroke: #fff; stroke-width: 2; stroke-linecap: round; }
+.kn-val { font-size: 10px; color: var(--dim); font-variant-numeric: tabular-nums; margin-top: -3px; height: 12px; }
+.kn-name { font-size: 10px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
+.kn-where { font-size: 9px; color: var(--dim); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
+.kn-pop .kn-list { max-height: 360px; overflow-y: auto; margin-top: 6px; }
+.kn-sec { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); margin: 8px 0 2px; border-bottom: 1px solid var(--line); padding-bottom: 2px; }
+.kn-fx { display: flex; justify-content: space-between; align-items: center; font-weight: 700; margin: 4px 0 1px; }
+.kn-fx button { padding: 0 6px; font-size: 10px; }
+.kn-par { padding-left: 14px; }
 .bumps-col { border-left: 1px solid var(--line); flex: 0 0 auto; }
 .mx-title { display: flex; gap: 8px; align-items: baseline; margin-bottom: 5px; white-space: nowrap; }
 #faders { display: flex; gap: 5px; flex: 1; min-height: 0; overflow-x: auto; }
-.strip { flex: 1 1 0; min-width: 64px; max-width: 96px; overflow: hidden; display: flex; flex-direction: column; align-items: stretch; gap: 3px; padding: 4px; border: 1px solid var(--line); border-radius: 5px; background: #151515; position: relative; }
+.strip { flex: 1 1 0; min-width: 54px; max-width: 96px; overflow: hidden; display: flex; flex-direction: column; align-items: stretch; gap: 3px; padding: 4px; border: 1px solid var(--line); border-radius: 5px; background: #151515; position: relative; }
 .strip.sel { border-color: var(--accent); box-shadow: inset 0 0 0 1px #ffffff55; }
 .strip.muted .vfader { opacity: .35; }
 .strip.add { align-items: center; justify-content: center; font-size: 22px; color: var(--dim); border-style: dashed; background: transparent; flex-basis: 56px; }

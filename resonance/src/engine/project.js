@@ -15,6 +15,33 @@ const MASTER_PARAMS = [
 
 export const SCENE_SLOTS = 8;
 
+// ------------------------------------------------------------------ effect knobs
+// 16 knobs between the node faders and the bump buttons. 4 groups (2 for layer effects, 2 for global effects),
+// each with 4 pages of 16 slots. A slot points at one parameter of one effect: { fx: effect id, k: param key }.
+export const KNOB_COUNT = 16, KNOB_PAGES = 4;
+export const KNOB_GROUPS = [
+  { name: 'Layer Effects 1', kind: 'layer' }, { name: 'Layer Effects 2', kind: 'layer' },
+  { name: 'Global Effects 1', kind: 'global' }, { name: 'Global Effects 2', kind: 'global' },
+];
+export function newKnobs() {
+  return {
+    group: 0, pages: [0, 0, 0, 0],
+    slots: KNOB_GROUPS.map(() => Array.from({ length: KNOB_PAGES }, () => new Array(KNOB_COUNT).fill(null))),
+    ctl: Array.from({ length: KNOB_COUNT }, () => ({})), // MIDI / key mapping of the physical knob (follows the page)
+  };
+}
+export function loadKnobs(j) {
+  const k = newKnobs();
+  if (!j) return k;
+  k.group = Math.min(KNOB_GROUPS.length - 1, Math.max(0, j.group | 0));
+  if (Array.isArray(j.pages)) j.pages.forEach((v, i) => { if (i < KNOB_GROUPS.length) k.pages[i] = Math.min(KNOB_PAGES - 1, Math.max(0, v | 0)); });
+  if (Array.isArray(j.slots)) j.slots.forEach((g, gi) => g?.forEach?.((pg, pi) => pg?.forEach?.((s, si) => {
+    if (gi < KNOB_GROUPS.length && pi < KNOB_PAGES && si < KNOB_COUNT && s && s.fx && s.k) k.slots[gi][pi][si] = { fx: s.fx, k: s.k };
+  })));
+  if (Array.isArray(j.ctl)) j.ctl.forEach((c, i) => { if (i < KNOB_COUNT && c) k.ctl[i] = { midi: c.midi || null, kbd: c.kbd || null }; });
+  return k;
+}
+
 export class Project {
   constructor() {
     this.layers = []; // Decks (top-level layers), [0] = top
@@ -28,6 +55,7 @@ export class Project {
     this.audio = { gain: 1, smoothing: 0.6, agc: true, sens: { bass: 1, mid: 1, high: 1 }, ranges: { bass: [20, 150], mid: [150, 2000], high: [2000, 12000] } };
     this.controls = {}; // MIDI / keyboard mappings of buttons (scenes, tap...): id -> {midi, kbd}
     this.transition = null;
+    this.knobs = newKnobs();
   }
 
   static demo() {
@@ -71,6 +99,7 @@ export class Project {
       scenes: this.scenes,
       sceneFade: this.sceneFade,
       controls: this.controls,
+      knobs: this.knobs,
     };
   }
 
@@ -88,10 +117,29 @@ export class Project {
     p.scenes = (j.scenes || []).concat(new Array(SCENE_SLOTS).fill(null)).slice(0, SCENE_SLOTS);
     p.sceneFade = j.sceneFade ?? 1.5;
     p.controls = j.controls || {};
+    p.knobs = loadKnobs(j.knobs);
     return p;
   }
 
   dispose() { this.layers.forEach((l) => l.dispose()); this.masterEffects.forEach((e) => e.dispose()); }
+
+  // every effect the knobs can reach: layer effects + node effects (kind 'layer') or global effects ('global')
+  *knobEffects(kind) {
+    if (kind === 'global') { for (const fx of this.masterEffects) yield { fx, where: 'Global' }; return; }
+    for (const D of this.layers) {
+      for (const fx of D.effects) yield { fx, where: D.name };
+      for (const ch of D.channels) for (const fx of ch.effects) yield { fx, where: D.name + ' › ' + ch.name };
+    }
+  }
+  // the parameter a knob slot points at (null when its effect was removed)
+  knobTarget(slot) {
+    if (!slot) return null;
+    for (const kind of ['layer', 'global']) for (const e of this.knobEffects(kind)) {
+      if (e.fx.id === slot.fx) { const [k, sub] = slot.k.split('>'); let p = e.fx.params[k]; if (p && sub) p = p[sub]; return p ? { p, fx: e.fx, where: e.where } : null; }  // 'rotate>spd' = its speed slider
+    }
+    return null;
+  }
+  knobSlot(i) { const K = this.knobs; return K.slots[K.group][K.pages[K.group]][i]; }
 
   // every node of every layer (for clip auto-advance, MIDI, keys...)
   *allChannels() { for (const d of this.layers) yield* d.channels; }

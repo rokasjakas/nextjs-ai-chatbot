@@ -82,6 +82,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Naujas generatorius **Scratch Lines**: nespalvotos iškraipytos linijos (taškinės, „kopėčių“, plyšusios, su dalelių purslais), brūkšniai, rėmai, žvaigždutės, glitch poslinkiai, inversija ant dropo
 - Spalvų rinkiklis (PICK) veikia per visą plotą: galima pasirinkti baltą, pilką ir tamsias spalvas net tiems generatoriams, kurie turi tik Hue parametrą (jiems atsiranda Saturation ir Brightness)
 - Ant kiekvieno bump: **♪ ON / OFF** audio react mygtukas. Bump spaudžia muzika: Beat (kiekvienas beat'as), Bass, Mid, High arba Level; release laikas veikia ir čia
+- **Efektų knob'ai** tarp feiderių ir bumpų: 16 knob'ų, 4 grupės (LYR 1, LYR 2 = Layer Effects, GLB 1, GLB 2 = Global Effects) ir po 4 puslapius. Virš knob'ų rodoma, pvz., „Layer Effects 1 / Page 1“. Spausk tuščią knob'ą ir pasirink bet kurio layer ar node efekto parametrą (arba „fill →“ – visus efekto parametrus iš eilės). Dešinys klikas: keisti, išvalyti, MIDI / klavišo learn. Knob'o MIDI lieka tas pats, o parametras keičiasi pagal grupę ir puslapį. Grupių ir puslapių mygtukus irgi galima mapinti. ◂ suskleidžia bloką
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**
