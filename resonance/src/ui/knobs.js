@@ -1,7 +1,7 @@
 // Effect knobs: 16 knobs between the node faders and the bump buttons.
 // 4 groups (Layer Effects 1 / 2, Global Effects 1 / 2) × 4 pages. Click an empty knob (or right-click) to assign
 // any parameter of any effect: layer effects / node effects of every layer, or the global effects.
-import { h, liveEl, openPopover, closePopover } from './widgets.js';
+import { h, liveEl, openPopover, closePopover, openModPopover } from './widgets.js';
 import { KNOB_GROUPS, KNOB_PAGES, KNOB_COUNT } from '../engine/project.js';
 
 const ARC = 0.75; // the knob turns through 270°
@@ -59,15 +59,28 @@ function knob(app, i, rerender) {
   track.setAttribute('stroke-dasharray', `${C * ARC} ${C}`);
   const dot = document.createElementNS(ns, 'line'); dot.setAttribute('class', 'kn-dot'); svg.append(dot);
   const name = h('div', { class: 'kn-name' }), where = h('div', { class: 'kn-where' }), val = h('div', { class: 'kn-val' });
-  const el = h('div', { class: 'kn' }, svg, val, name, where);
+  const aud = h('button', { class: 'small kn-aud', title: 'Audio react: the music moves this parameter (ON / OFF) · right-click = source / amount' }, '♪');
+  const el = h('div', { class: 'kn' }, aud, svg, val, name, where);
+  aud.addEventListener('pointerdown', (e) => e.stopPropagation());
+  aud.onclick = (e) => {
+    e.stopPropagation();
+    const t = target(); if (!t) return;
+    const p = t.p;
+    if (p.mod.src !== 'none') { p._knobSrc = p.mod.src; p.mod.src = 'none'; }
+    else { p.mod.src = p._knobSrc || 'beat'; if (!p.mod.amount) p.mod.amount = 0.5; }
+  };
+  aud.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); const t = target(); if (t) openModPopover(aud, t.p); });
   const target = () => P.knobTarget(P.knobSlot(i));
   let last = '';
   liveEl(el, () => {
     const t = target();
-    const key = t ? t.fx.id + t.p.key + t.p.value.toFixed(4) + t.p.current.toFixed(4) + t.fx.enabled + t.where : 'none';
+    const key = t ? t.fx.id + t.p.key + t.p.value.toFixed(4) + t.p.current.toFixed(4) + t.fx.enabled + t.where + t.p.mod.src : 'none';
     if (key === last) return;
     last = key;
     el.classList.toggle('empty', !t);
+    aud.style.visibility = t ? '' : 'hidden';
+    const on = !!t && t.p.mod.src !== 'none';
+    aud.classList.toggle('on', on); aud.title = (on ? 'Audio react ON (' + t.p.mod.src + ')' : 'Audio react OFF') + ' · click = on / off · right-click = source / amount';
     if (!t) {
       arc.setAttribute('stroke-dasharray', `0 ${C}`); live.setAttribute('stroke-dasharray', `0 ${C}`);
       dot.setAttribute('x1', 20); dot.setAttribute('y1', 20); dot.setAttribute('x2', 20); dot.setAttribute('y2', 20);

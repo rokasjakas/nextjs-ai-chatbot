@@ -90,8 +90,14 @@ export class Effect {
     this.def = EFFECT_MAP[fxId];
     this.enabled = saved.enabled ?? true;
     this.params = makeParams(this.def.params, saved.params || {});
+    // audio react: the music sets how strong the effect is (null = always full)
+    // source 'beat' | 'bass' | 'mid' | 'high' | 'level'; depth 0..1 (how far it drops between hits); release in s
+    this.audio = saved.audio || null;
+    this.audioDepth = saved.audioDepth ?? 1;
+    this.audioRel = saved.audioRel ?? 0.3;
+    this.audioLevel = 0;
   }
-  toJSON() { return { id: this.id, fxId: this.fxId, enabled: this.enabled, params: paramsToJSON(this.params) }; }
+  toJSON() { return { id: this.id, fxId: this.fxId, enabled: this.enabled, params: paramsToJSON(this.params), audio: this.audio || undefined, audioDepth: this.audio ? this.audioDepth : undefined, audioRel: this.audio ? this.audioRel : undefined }; }
   dispose() { disposeParams(this.params); }
 }
 

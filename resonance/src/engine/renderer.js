@@ -67,6 +67,14 @@ void main(){
 // bump button: held = 100 %, released = fade out over bumpRelease seconds.
 // With audio react on (B.bumpAudio = 'beat' | 'bass' | 'mid' | 'high' | 'level') the music presses it too:
 // 'beat' fires a full hit on every detected beat, the bands push it up as loud as they are.
+function fxAudioLevel(fx, m, dt) {
+  const src = fx.audio;
+  let lvl = Math.max(0, fx.audioLevel - dt / Math.max(0.03, fx.audioRel));
+  if (src === 'beat') { if (m.kick) lvl = 1; }
+  else lvl = Math.max(lvl, Math.min(1, Math.max(0, (m[src] || 0) * 1.25)));
+  fx.audioLevel = lvl;
+  return lvl;
+}
 function stepBump(B, m, dt) {
   const rel = B.bumpRelease;
   const decay = (v, r) => (r > 0.001 ? Math.max(0, v - dt / r) : 0);
@@ -498,6 +506,15 @@ export class Renderer {
       } else p.tex('uPrev', 1, this.blackTex);
       this.quad.draw();
       if (hist) this.drawCopyAlpha(dst.tex, hist);
+      // audio react: blend the untouched picture back in, so the effect is only as strong as the music
+      if (fx.audio) {
+        const w = 1 - fx.audioDepth * (1 - fxAudioLevel(fx, m, this._dt || 1 / 60));
+        if (w < 0.999) {
+          gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, 1 - w); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
+          this.drawCopyAlpha(src.tex, dst);  // with the constant-alpha blend: dst = effect·w + original·(1 − w)
+          gl.disable(gl.BLEND);
+        }
+      } else fx.audioLevel = 1;
       [src, dst] = [dst, src];
     }
     // drop history buffers of removed effects

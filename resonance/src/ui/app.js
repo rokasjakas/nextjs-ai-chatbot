@@ -908,8 +908,26 @@ class App {
       const up = h('button', { class: 'icon', disabled: i === 0, onclick: () => { [list[i - 1], list[i]] = [list[i], list[i - 1]]; rerender(); } }, '▲');
       const dn = h('button', { class: 'icon', disabled: i === list.length - 1, onclick: () => { [list[i + 1], list[i]] = [list[i], list[i + 1]]; rerender(); } }, '▼');
       const rm = h('button', { class: 'icon danger', onclick: () => { fx.dispose(); list.splice(i, 1); rerender(); } }, '✕');
+      // audio react: ♪ ON / OFF in the header; when on, a row with source, depth and release
+      const aud = h('button', { class: 'small fx-aud' + (fx.audio ? ' on' : ''), title: 'Audio react: the music sets how strong this effect is' }, fx.audio ? '♪ ON' : '♪ OFF');
+      const audRow = h('div', { class: 'fx-audrow' });
+      const buildAud = () => {
+        audRow.innerHTML = '';
+        audRow.style.display = fx.audio ? '' : 'none';
+        if (!fx.audio) return;
+        const meter = h('i');
+        liveEl(meter, () => { meter.style.width = Math.round((fx.audioLevel || 0) * 100) + '%'; });
+        audRow.append(
+          select(BUMP_SRC, fx.audio, (v) => { fx.audio = v; }),
+          h('label', { title: 'Depth: how much the effect drops between hits' }, 'depth', h('input', { type: 'range', min: 0, max: 1, step: 0.01, value: fx.audioDepth, oninput: (e) => { fx.audioDepth = +e.target.value; } })),
+          h('label', { title: 'Release: seconds to fade after a hit' }, 'rel', h('input', { type: 'number', min: 0, max: 5, step: 0.05, value: fx.audioRel, onchange: (e) => { fx.audioRel = Math.max(0, Math.min(5, +e.target.value || 0)); } }), 's'),
+          h('span', { class: 'fx-audmeter' }, meter));
+      };
+      aud.onclick = () => { fx.audio = fx.audio ? null : (fx._lastAudio || 'beat'); if (fx.audio) fx._lastAudio = fx.audio; aud.textContent = fx.audio ? '♪ ON' : '♪ OFF'; aud.classList.toggle('on', !!fx.audio); buildAud(); };
+      buildAud();
       card = h('div', { class: 'fx' + (fx.enabled ? '' : ' off') },
-        h('div', { class: 'fx-head' }, en, h('span', { class: 't' }, fx.def.name), this.fxPresetButton(fx, rerender), up, dn, rm),
+        h('div', { class: 'fx-head' }, en, h('span', { class: 't' }, fx.def.name), aud, this.fxPresetButton(fx, rerender), up, dn, rm),
+        audRow,
         h('div', { class: 'fx-body' }, ...Object.values(fx.params).map((p) => paramControl(p, this))));
       out.push(card);
     });
