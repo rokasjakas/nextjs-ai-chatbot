@@ -1,7 +1,7 @@
 import { AudioEngine } from '../engine/audio.js';
 import { Renderer } from '../engine/renderer.js';
 import { Project, SCENE_SLOTS } from '../engine/project.js';
-import { Deck, MAX_NODES, Effect, BLEND_MODES, SOURCE_TYPES, DEFAULT_SHADER, clipLabel, AUTO_ADVANCE } from '../engine/layers.js';
+import { Deck, Layer, MAX_NODES, Effect, BLEND_MODES, SOURCE_TYPES, DEFAULT_SHADER, clipLabel, AUTO_ADVANCE } from '../engine/layers.js';
 import { GENERATORS } from '../engine/generators.js';
 import { EFFECTS } from '../engine/effects.js';
 import { makeParams } from '../engine/params.js';
@@ -422,7 +422,10 @@ class App {
     }
   }
   async saveProject() {
-    const json = JSON.stringify(this.project.toJSON(), null, 1);
+    // the effect / node presets and favourites travel with the project file
+    const j = this.project.toJSON();
+    j.presets = { fx: fxPresets(), favs: fxFavs(), nodes: nodePresets() };
+    const json = JSON.stringify(j, null, 1);
     if (native) {
       const p = await native.saveJSON('resonance-project.json', json);
       if (p) this.toast('Saved ' + p);
@@ -436,7 +439,12 @@ class App {
     else $('project-file').click();
   }
   loadProjectText(t) {
-    try { this.setProject(Project.fromJSON(JSON.parse(t))); this.toast('Project loaded'); } catch (e) { this.toast('Cannot open: ' + e.message); }
+    try {
+      const j = JSON.parse(t);
+      this.setProject(Project.fromJSON(j));
+      const n = mergePresets(j.presets);
+      this.toast('Project loaded' + (n ? ` · ${n} preset(s) added` : ''));
+    } catch (e) { this.toast('Cannot open: ' + e.message); }
   }
   setProject(p) {
     this.cmap.releaseAll();
@@ -701,6 +709,18 @@ class App {
         h('button', { onclick: () => { closePopover(); this.pickMedia('image', (d) => done(d)); } }, 'Image…'),
         h('button', { onclick: () => done({ type: 'camera', name: 'Camera' }) }, 'Camera / capture card'),
         h('button', { onclick: () => done({ type: 'ndi' }) }, 'NDI input'));
+      const np = nodePresets();
+      if (np.length) {
+        pop.append(select([['', '★ Node preset…'], ...np.map((pr, i) => [String(i), pr.name])], '', (v) => {
+          if (v === '') return;
+          closePopover();
+          if (D.channels.length >= MAX_NODES) return;
+          const ch = new Layer(JSON.parse(JSON.stringify(np[+v].data)));
+          D.channels.push(ch); D.selected = D.channels.length - 1;
+          this.selectedUid = D.uid;
+          this.renderLayers(); this.renderMixer(); this.renderInspector();
+        }));
+      }
     });
   }
 
@@ -752,11 +772,14 @@ class App {
   // effect chain editor (node, layer and global effects all use it)
   effectsEditor(list, rerender, hint) {
     const out = [];
-    out.push(select([['', '+ Add effect…'], ...EFFECTS.map((e) => [e.id, e.name])], '', (v) => {
-      if (!v) return;
-      list.push(new Effect(v));
+    const addBtn = h('button', { class: 'fx-add', title: 'Add effect: search, favourites (★) and presets' }, '+ Add effect…');
+    addBtn.onclick = () => this.effectPicker(addBtn, (id, preset) => {
+      const fx = new Effect(id);
+      if (preset) applyFxPreset(fx, preset);
+      list.push(fx);
       rerender();
-    }));
+    });
+    out.push(addBtn);
     list.forEach((fx, i) => {
       let card;
       const en = h('input', { type: 'checkbox', checked: fx.enabled, title: 'Enable', onchange: (e) => { fx.enabled = e.target.checked; card.classList.toggle('off', !fx.enabled); } });
@@ -764,12 +787,142 @@ class App {
       const dn = h('button', { class: 'icon', disabled: i === list.length - 1, onclick: () => { [list[i + 1], list[i]] = [list[i], list[i + 1]]; rerender(); } }, '▼');
       const rm = h('button', { class: 'icon danger', onclick: () => { fx.dispose(); list.splice(i, 1); rerender(); } }, '✕');
       card = h('div', { class: 'fx' + (fx.enabled ? '' : ' off') },
-        h('div', { class: 'fx-head' }, en, h('span', { class: 't' }, fx.def.name), up, dn, rm),
+        h('div', { class: 'fx-head' }, en, h('span', { class: 't' }, fx.def.name), this.fxPresetButton(fx, rerender), up, dn, rm),
         h('div', { class: 'fx-body' }, ...Object.values(fx.params).map((p) => paramControl(p, this))));
       out.push(card);
     });
     if (!list.length && hint) out.push(h('div', { class: 'hint' }, hint));
     return out;
+  }
+
+  // effect picker: search box, favourites on top (click ★ to pin), saved presets listed under each effect
+  effectPicker(anchor, pick) {
+    openPopover(anchor, (pop) => {
+      pop.classList.add('wide');
+      const search = h('input', { type: 'text', placeholder: 'Search effects…' });
+      const list = h('div', { class: 'fx-menu' });
+      let first = null;
+      const render = () => {
+        list.innerHTML = '';
+        first = null;
+        const q = search.value.trim().toLowerCase();
+        const favs = fxFavs();
+        const presets = fxPresets();
+        const match = (e) => !q || e.name.toLowerCase().includes(q) || e.id.includes(q) || (presets[e.id] || []).some((pr) => pr.name.toLowerCase().includes(q));
+        const fav = EFFECTS.filter((e) => favs.includes(e.id) && match(e));
+        const rest = EFFECTS.filter((e) => !favs.includes(e.id) && match(e)).sort((a, b) => a.name.localeCompare(b.name));
+        const row = (e) => {
+          const on = favs.includes(e.id);
+          const star = h('span', { class: 'star' + (on ? ' on' : ''), title: on ? 'Remove from favourites' : 'Add to favourites' }, on ? '★' : '☆');
+          star.onclick = (ev) => { ev.stopPropagation(); saveFavs(on ? favs.filter((x) => x !== e.id) : [...favs, e.id]); render(); };
+          const item = h('div', { class: 'fx-item' }, star, h('span', { class: 'n' }, e.name));
+          item.onclick = () => { closePopover(); pick(e.id); };
+          first ||= () => { closePopover(); pick(e.id); };
+          list.append(item);
+          for (const pr of presets[e.id] || []) {
+            const pi = h('div', { class: 'fx-item preset', title: 'Add ' + e.name + ' with this preset' }, h('span', { class: 'n' }, '↳ ' + pr.name));
+            pi.onclick = () => { closePopover(); pick(e.id, pr); };
+            list.append(pi);
+          }
+        };
+        if (fav.length) { list.append(h('div', { class: 'ne-cat' }, '★ Favourites')); fav.forEach(row); }
+        if (rest.length) { list.append(h('div', { class: 'ne-cat' }, fav.length ? 'All effects' : 'Effects')); rest.forEach(row); }
+        if (!fav.length && !rest.length) list.append(h('div', { class: 'hint' }, 'No effect matches "' + q + '"'));
+      };
+      search.addEventListener('input', render);
+      search.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' && first) first(); if (e.key === 'Escape') closePopover(); });
+      render();
+      pop.append(search, list);
+      setTimeout(() => search.focus(), 0);
+    });
+  }
+
+  // ☰ on an effect card: apply / save / delete presets of this effect type
+  fxPresetButton(fx, rerender) {
+    const b = h('button', { class: 'icon small', title: 'Presets of ' + fx.def.name }, '☰');
+    b.onclick = () => openPopover(b, (pop) => {
+      const all = fxPresets();
+      const mine = all[fx.fxId] || [];
+      pop.append(h('div', { style: 'font-weight:700' }, fx.def.name + ' presets'));
+      if (!mine.length) pop.append(h('div', { class: 'hint' }, 'No presets yet.'));
+      mine.forEach((pr, i) => {
+        const del = h('button', { class: 'icon small danger', title: 'Delete preset' }, '✕');
+        del.onclick = (e) => { e.stopPropagation(); if (!confirm(`Delete preset "${pr.name}"?`)) return; mine.splice(i, 1); all[fx.fxId] = mine; saveFxPresets(all); closePopover(); };
+        const it = h('div', { class: 'fx-item' }, h('span', { class: 'n' }, pr.name), del);
+        it.onclick = () => { applyFxPreset(fx, pr); closePopover(); rerender(); };
+        pop.append(it);
+      });
+      const name = h('input', { type: 'text', placeholder: 'Preset name' });
+      const save = () => {
+        const n = name.value.trim();
+        if (!n) { name.focus(); return; }
+        const params = {};
+        for (const k in fx.params) { const p = fx.params[k]; params[k] = { value: p.value, ...(p.mod.src !== 'none' ? { mod: { ...p.mod } } : {}) }; }
+        const k = mine.findIndex((x) => x.name === n);
+        if (k >= 0) { if (!confirm(`Overwrite "${n}"?`)) return; mine[k] = { name: n, params }; } else mine.push({ name: n, params });
+        all[fx.fxId] = mine; saveFxPresets(all);
+        closePopover(); this.toast(`Preset "${n}" saved for ${fx.def.name}`);
+      };
+      name.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') save(); });
+      pop.append(h('div', { class: 'group' }, name, h('button', { onclick: save }, 'Save')),
+        h('div', { class: 'hint' }, 'Saves the current settings (with modulation) of this effect. Presets are on this computer and appear in "+ Add effect…".'));
+      setTimeout(() => name.focus(), 0);
+    });
+    return b;
+  }
+
+  // ☰ on the node section: save the whole node (source, clips, effects, mix) as a preset, load or delete presets
+  nodePresetButton(D, ch) {
+    const b = h('button', { class: 'icon small', title: 'Node presets' }, '☰ Presets');
+    b.onclick = () => openPopover(b, (pop) => {
+      pop.classList.add('wide');
+      const all = nodePresets();
+      pop.append(h('div', { style: 'font-weight:700' }, 'Node presets'));
+      const search = h('input', { type: 'text', placeholder: 'Search presets…' });
+      const list = h('div', { class: 'fx-menu' });
+      const render = () => {
+        list.innerHTML = '';
+        const q = search.value.trim().toLowerCase();
+        all.forEach((pr, i) => {
+          if (q && !pr.name.toLowerCase().includes(q)) return;
+          const del = h('button', { class: 'icon small danger', title: 'Delete preset' }, '✕');
+          del.onclick = (e) => { e.stopPropagation(); if (!confirm(`Delete node preset "${pr.name}"?`)) return; all.splice(i, 1); saveNodePresets(all); render(); };
+          const it = h('div', { class: 'fx-item', title: 'Replace this node with the preset (its bump / MIDI / key mappings stay)' }, h('span', { class: 'n' }, pr.name), del);
+          it.onclick = () => {
+            closePopover();
+            const k = D.channels.indexOf(ch);
+            if (k < 0) return;
+            const data = JSON.parse(JSON.stringify(pr.data));
+            Object.assign(data, { bumpKey: ch.bumpKey, bumpMidi: ch.bumpMidi, selKey: ch.selKey, selMidi: ch.selMidi });
+            const nc = new Layer(data);
+            D.channels[k] = nc;
+            this.renderer.releaseLayer(ch.uid); ch.dispose();
+            this.afterClipChange();
+          };
+          list.append(it);
+        });
+        if (!list.children.length) list.append(h('div', { class: 'hint' }, all.length ? 'No match.' : 'No node presets yet.'));
+      };
+      search.addEventListener('input', render);
+      search.addEventListener('keydown', (e) => e.stopPropagation());
+      render();
+      const name = h('input', { type: 'text', placeholder: 'Preset name', value: ch.name });
+      const save = () => {
+        const n = name.value.trim();
+        if (!n) { name.focus(); return; }
+        const data = JSON.parse(JSON.stringify(ch.toJSON()));
+        delete data.bumpKey; delete data.bumpMidi; delete data.selKey; delete data.selMidi;
+        data.name = n;
+        const k = all.findIndex((x) => x.name === n);
+        if (k >= 0) { if (!confirm(`Overwrite "${n}"?`)) return; all[k] = { name: n, data }; } else all.push({ name: n, data });
+        saveNodePresets(all);
+        closePopover(); this.toast(`Node preset "${n}" saved`);
+      };
+      name.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') save(); });
+      pop.append(search, list, h('div', { class: 'group' }, name, h('button', { onclick: save }, 'Save current')),
+        h('div', { class: 'hint' }, 'A node preset keeps the source, all clips, effects, blend and fader. Use it here or in "+ Node" of the mixer. Presets are also stored in the project file when you Save.'));
+    });
+    return b;
   }
 
   renderGlobalFx() {
@@ -872,7 +1025,7 @@ class App {
     for (const k in l.sourceParams) srcBody.push(paramControl(l.sourceParams[k], this));
     const err = h('div', { class: 'err-line' }, l.error ? '⚠ ' + l.error.split('\n')[0] : '');
     srcBody.push(err);
-    box.append(sec([`NODE ${D.selected + 1}`, h('span', { class: 'dim' }, '· ' + l.name + ' · ' + clipLabel(c))], ...srcBody));
+    box.append(sec([`NODE ${D.selected + 1}`, h('span', { class: 'dim', style: 'flex:1' }, '· ' + l.name + ' · ' + clipLabel(c)), this.nodePresetButton(D, l)], ...srcBody));
     box.append(sec('NODE MIX',
       field('Blend', select(BLEND_MODES.map((b, i) => [String(i), b]), String(l.blend), (v) => { l.blend = +v; this.renderMixer(); })),
       paramControl(l.params.opacity, this),
@@ -1007,6 +1160,37 @@ class App {
         h('button', { onclick: () => { const fresh = makeSlice({ cols: s.cols, rows: s.rows }); s.points = fresh.points; changed(true); } }, 'Reset warp to full'),
         h('button', { onclick: () => { const fresh = makeSlice({ cols: s.cols, rows: s.rows, out: { x0: s.input.x, y0: s.input.y, x1: s.input.x + s.input.w, y1: s.input.y + s.input.h } }); s.points = fresh.points; changed(true); } }, 'Match input')),
     ));
+  }
+}
+
+// effect presets and favourites live on this computer (shared by all projects)
+const FX_PRESETS_KEY = 'resonance.fxPresets', FX_FAVS_KEY = 'resonance.fxFavs';
+function fxPresets() { try { return JSON.parse(localStorage.getItem(FX_PRESETS_KEY)) || {}; } catch (_) { return {}; } }
+function saveFxPresets(o) { localStorage.setItem(FX_PRESETS_KEY, JSON.stringify(o)); }
+function fxFavs() { try { return JSON.parse(localStorage.getItem(FX_FAVS_KEY)) || []; } catch (_) { return []; } }
+function saveFavs(a) { localStorage.setItem(FX_FAVS_KEY, JSON.stringify(a)); }
+const NODE_PRESETS_KEY = 'resonance.nodePresets';
+function nodePresets() { try { return JSON.parse(localStorage.getItem(NODE_PRESETS_KEY)) || []; } catch (_) { return []; } }
+function saveNodePresets(a) { localStorage.setItem(NODE_PRESETS_KEY, JSON.stringify(a)); }
+// presets from an opened project file are added to this computer's presets (existing names are kept)
+function mergePresets(pr) {
+  if (!pr) return 0;
+  let n = 0;
+  const fx = fxPresets();
+  for (const id in pr.fx || {}) for (const p of pr.fx[id]) { const l = (fx[id] ||= []); if (!l.some((x) => x.name === p.name)) { l.push(p); n++; } }
+  saveFxPresets(fx);
+  saveFavs([...new Set([...fxFavs(), ...(pr.favs || [])])]);
+  const np = nodePresets();
+  for (const p of pr.nodes || []) if (!np.some((x) => x.name === p.name)) { np.push(p); n++; }
+  saveNodePresets(np);
+  return n;
+}
+function applyFxPreset(fx, pr) {
+  for (const k in pr.params) {
+    const p = fx.params[k];
+    if (!p) continue;
+    p.set(pr.params[k].value);
+    p.mod = pr.params[k].mod ? { ...p.mod, ...pr.params[k].mod } : { src: 'none', amount: 0.5, rate: 1 };
   }
 }
 

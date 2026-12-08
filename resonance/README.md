@@ -48,6 +48,11 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - **Naujas intro:** baltas logotipas juodame fone susibuildina skaitmeniniu HUD stiliumi
 - **Container (foam / clouds / smoke)** ir **Particle swarm** dabar yra ir Nodes redaktoriuje (paieška „container“ / „swarm“), juos galima jungti su kitais mazgais
 - **Audio failas:** play / pause (taip pat `Tarpas`), nutildymas (garsas negirdimas, bet vizualai toliau reaguoja) ir prasukimo juosta su laiku
+- **Efektų paieška:** „+ Add effect…“ atidaro sąrašą su paieška (Enter prideda pirmą rastą)
+- **Mėgstamiausi:** spustelėk ☆ prie efekto ir jis atsiras viršuje skiltyje „★ Favourites“ (galima pažymėti kiek nori)
+- **Efektų presetai:** ☰ ant efekto kortelės → išsaugoti dabartinius nustatymus (su moduliacija), pritaikyti ar ištrinti. Presetai rodomi ir „+ Add effect…“ sąraše po efekto pavadinimu
+- **Node presetai:** „☰ Presets“ NODE skiltyje išsaugo visą node'ą (šaltinį, klipus, efektus, blend, feiderį). Galima pakeisti esamą node'ą presetu (bump / MIDI / klavišų priskyrimai lieka) arba pridėti naują per „+ Node“ → „★ Node preset…“
+- Presetai ir mėgstamiausi saugomi kompiuteryje ir kartu **įrašomi į projekto failą** (Save). Atidarius projektą kitame kompiuteryje jie pridedami automatiškai
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**
