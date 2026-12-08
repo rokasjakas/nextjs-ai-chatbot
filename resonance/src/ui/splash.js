@@ -31,6 +31,10 @@ export function playSplash(logoUrl = 'assets/resonance-logo.svg') {
   img.src = logoUrl;
 
   function start() {
+    const logoEl = img;
+    logoEl.className = 'splash-logo';
+    logoEl.style.opacity = '0';
+    el.append(logoEl);
     const g = cv.getContext('2d');
     const lines = document.createElement('canvas');
     const lg = lines.getContext('2d');
@@ -39,7 +43,9 @@ export function playSplash(logoUrl = 'assets/resonance-logo.svg') {
     let W = 0, H = 0, dpr = 1, lw = 0, lh = 0, lx = 0, ly = 0;
 
     const resize = () => {
-      dpr = window.devicePixelRatio || 1;
+      // the waves are soft anyway: draw them at a capped resolution (big hi-DPI screens were 3000+ px wide),
+      // the sharp logo is a separate <img> on top
+      dpr = Math.min(window.devicePixelRatio || 1, 1280 / Math.max(1, window.innerWidth));
       W = Math.round(window.innerWidth * dpr);
       H = Math.round(window.innerHeight * dpr);
       for (const c of [cv, lines, masked]) { c.width = W; c.height = H; }
@@ -104,16 +110,9 @@ export function playSplash(logoUrl = 'assets/resonance-logo.svg') {
       g.globalAlpha = intro * Math.min(1, k * 1.4) * fadeWaves;
       g.drawImage(masked, 0, 0);
 
-      // solid logo: blurred -> sharp, with a soft colored glow
-      if (q > 0) {
-        g.save();
-        g.globalAlpha = q;
-        g.filter = `blur(${((1 - q) * 22 * dpr).toFixed(1)}px)`;
-        g.shadowColor = 'rgba(139, 92, 246, 0.55)';
-        g.shadowBlur = 30 * dpr * (1.2 - q);
-        g.drawImage(img, lx, ly, lw, lh);
-        g.restore();
-      }
+      // solid logo: blurred -> sharp, with a soft colored glow (a DOM image: crisp and composited on the GPU)
+      logoEl.style.opacity = q.toFixed(3);
+      logoEl.style.filter = q < 1 ? `blur(${((1 - q) * 18).toFixed(1)}px) drop-shadow(0 0 ${(24 * (1.2 - q)).toFixed(0)}px rgba(139,92,246,.55))` : 'drop-shadow(0 0 5px rgba(139,92,246,.45))';
       g.globalAlpha = 1;
       tag.style.opacity = smooth(2.7, 3.3, t).toFixed(3);
 
