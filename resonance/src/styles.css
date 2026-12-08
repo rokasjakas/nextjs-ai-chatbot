@@ -461,3 +461,27 @@ body.map-key .mappable::before { background: #3ddc9714; }
 .ne-catbtn { border-left: 3px solid var(--cc, #9a9a9a); }
 .ne-catbtn:hover { background: color-mix(in srgb, var(--cc, #555) 22%, var(--panel2)); }
 .ne-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--cc); margin-right: 7px; vertical-align: 0; }
+
+/* ---------------- composition view: node squares + their parameters */
+body:not(.mode-comp) .comp-only { display: none !important; }
+#comp-nodes { width: 290px; flex: none; display: flex; flex-direction: column; gap: 6px; min-height: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
+.cn-head { display: flex; align-items: baseline; gap: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; }
+.cn-params { flex: 1; min-height: 60px; overflow-y: auto; padding-right: 2px; }
+.cn-params .param, .cn-params .field { margin-bottom: 4px; }
+.cn-ptitle { display: flex; align-items: center; gap: 6px; font-weight: 600; margin-bottom: 6px; font-size: 12px; }
+.cn-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.cn-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.cn-slot { position: relative; aspect-ratio: 16 / 11; background: #000; border: 1px solid #2a2a2a; border-top: 2px solid var(--cc, #444); border-radius: 3px; overflow: hidden; cursor: pointer; }
+.cn-slot.empty { background: #0b0b0b; border-top-color: #222; cursor: default; }
+.cn-slot.sel { outline: 2px solid #fff; outline-offset: -1px; }
+.cn-slot:not(.empty):hover { border-color: #555; }
+.cn-slot canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.cn-name { position: absolute; left: 0; right: 0; bottom: 0; font-size: 9px; padding: 1px 3px; background: #000a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cn-val { position: absolute; left: 6px; right: 6px; top: 40%; height: 6px; background: #1c1c1c; border-radius: 3px; overflow: hidden; }
+.cn-bar { height: 100%; width: 0; background: var(--cc, #7ed957); }
+.cn-pages { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.cn-cats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; }
+.cn-cat { font-size: 10px; padding: 3px 2px; border-left: 3px solid var(--cc); display: flex; justify-content: center; gap: 3px; }
+.cn-cat.on { background: #fff; color: #000; }
+.cn-cat.none { opacity: 0.45; }
+.cn-cnt { font-size: 9px; opacity: 0.7; }

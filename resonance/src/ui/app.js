@@ -13,6 +13,7 @@ import { renderKnobs } from './knobs.js';
 import { ControlMap } from './control-map.js';
 import { MappingEditor } from './mapping-editor.js';
 import { NodeEditor } from './node-editor.js';
+import { CompNodes } from './comp-nodes.js';
 import { playSplash, showUpdateOverlay } from './splash.js';
 import { PATCH_PRESETS } from '../engine/nodes.js';
 
@@ -67,6 +68,7 @@ class App {
     this.onMappingSelect = () => { if (this.tab === 'map') this.renderInspector(); };
     this.compCtx = $('comp-preview').getContext('2d');
     this.nodeEditor = new NodeEditor(this);
+    this.compNodes = new CompNodes(this);
     this.lastBeatCount = 0;
 
     this.setupAudioParams();
@@ -177,6 +179,7 @@ class App {
     this.drawAudio();
     if (this.tab === 'map') this.mapEditor.draw();
     if (this.tab === 'nodes') this.nodeEditor.update();
+    if (this.tab === 'comp') this.compNodes.sync();
   }
 
   // clips launch themselves on the beat grid (per layer setting)
@@ -568,6 +571,8 @@ class App {
         document.body.classList.toggle('mode-map', this.tab === 'map');
         document.body.classList.toggle('mode-nodes', this.tab === 'nodes');
         if (this.tab === 'nodes') this.nodeEditor.show(); else this.nodeEditor.hide();
+        document.body.classList.toggle('mode-comp', this.tab === 'comp');
+        if (this.tab === 'comp') this.compNodes.sync(true); else this.compNodes.hide();
         this.layoutStage();
         this.renderInspector();
       };

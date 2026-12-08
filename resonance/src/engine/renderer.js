@@ -6,6 +6,7 @@ import { SPECTRUM_BINS } from './audio.js';
 import { parseShaderParams } from './layers.js';
 import { buildSliceMesh } from './mapping.js';
 import { Swarm } from './particles.js';
+import { FaceShatter } from './face.js';
 import { FoamBox, FOAM_GENERATOR } from './foam.js';
 
 const COPY_FS = `#version 300 es
@@ -208,9 +209,10 @@ export class Renderer {
     if (st) {
       st.a.dispose(); st.b.dispose();
       for (const f of st.hist.values()) f.dispose();
-      if (st.nodes) for (const ns of st.nodes.values()) { ns.fbo.dispose(); ns.hist?.dispose(); ns.foam?.dispose(); ns.swarm?.dispose(); this.stopCamera(ns); }
+      if (st.nodes) for (const ns of st.nodes.values()) { ns.fbo.dispose(); ns.hist?.dispose(); ns.foam?.dispose(); ns.swarm?.dispose(); ns.face?.dispose(); this.stopCamera(ns); }
       if (st.tex) this.gl.deleteTexture(st.tex);
       if (st.swarm) st.swarm.dispose();
+      if (st.face) st.face.dispose();
       if (st.foam) st.foam.dispose();
       this.layerState.delete(uid);
     }
@@ -564,6 +566,11 @@ export class Renderer {
 
   // one step of a GPU particle generator; holder keeps its simulation (layer state or patch node state)
   particleStep(genId, holder, prm, speedMul, target, a, dt, time) {
+    if (genId === 'face') {
+      if (!holder.face) { try { holder.face = new FaceShatter(this.gl, FULLSCREEN_VS); } catch (e) { return e.message; } }
+      holder.face.step(prm, a, dt, time, this.quad, target, hsvToRgb);
+      return null;
+    }
     if (genId === 'foambox') {
       if (!holder.foam) { try { holder.foam = new FoamBox(this.gl); } catch (e) { return e.message; } }
       prm.speed = (prm.speed ?? 1) * speedMul;
@@ -616,6 +623,8 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
     const out = P.output;
     // while the node editor shows this patch, render every node (for previews); otherwise only what reaches Output
     const need = layer.patchPreviews ? null : P.upstream(out.id);
+    // the composition view's node squares: render the nodes they show too
+    if (need && layer.compPreviews) for (const id of layer.compPreviews.keys()) if (!need.has(id) && P.nodes.has(id)) for (const u of P.upstream(id)) need.add(u);
     const uP = this._nodeP || (this._nodeP = new Float32Array(16));
     const uC = this._nodeC || (this._nodeC = new Float32Array(12));
     layer.nodeErrors = null;
@@ -710,8 +719,9 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
       }
       this.quad.draw();
     }
-    for (const [id, ns] of st.nodes) if (!P.nodes.has(id)) { ns.fbo.dispose(); ns.hist?.dispose(); ns.foam?.dispose(); ns.swarm?.dispose(); this.stopCamera(ns); st.nodes.delete(id); }
-    if (layer.patchPreviews) this.drawPatchPreviews(layer, st);
+    for (const [id, ns] of st.nodes) if (!P.nodes.has(id)) { ns.fbo.dispose(); ns.hist?.dispose(); ns.foam?.dispose(); ns.swarm?.dispose(); ns.face?.dispose(); this.stopCamera(ns); st.nodes.delete(id); }
+    if (layer.patchPreviews) this.drawPatchPreviews(layer, st, layer.patchPreviews);
+    else if (layer.compPreviews) this.drawPatchPreviews(layer, st, layer.compPreviews);
   }
 
   // camera node: open the n-th video input once, then upload its newest frame every render
@@ -755,12 +765,12 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
 
   // node editor thumbnails: every tile is drawn into one strip of the default framebuffer, then the
   // GL canvas is read back ONCE into a 2D atlas and the tiles are copied out of it (~20 fps)
-  drawPatchPreviews(layer, st) {
+  drawPatchPreviews(layer, st, map) {
     const now = performance.now();
     if (now - (this._pvT || 0) < 90) return; // ~11 fps is plenty for thumbnails
     this._pvT = now;
     const gl = this.gl;
-    const list = [...layer.patchPreviews].filter(([, cv]) => cv.isConnected);
+    const list = [...map].filter(([, cv]) => cv.isConnected);
     if (!list.length) return;
     const pw = 160, ph = Math.max(1, Math.round((pw * this.h) / this.w));
     const cols = Math.max(1, Math.floor(this.w / pw)), rows = Math.max(1, Math.floor(this.h / ph));
