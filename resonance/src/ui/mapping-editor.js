@@ -144,7 +144,7 @@ export class MappingEditor {
     for (const s of this.mapping.slices) {
       const sel = s.id === this.selectedId;
       g.lineWidth = (sel ? 1.5 : 1) * dpr;
-      g.strokeStyle = sel ? '#ff6a3d' : s.enabled ? '#8b5cf6aa' : '#555a';
+      g.strokeStyle = sel ? '#ffffff' : s.enabled ? '#9a9a9aaa' : '#555a';
       // interior grid
       g.beginPath();
       const n = 24;
@@ -164,14 +164,14 @@ export class MappingEditor {
       g.closePath(); g.stroke();
       // label
       const c0 = s.points[0];
-      g.fillStyle = sel ? '#ff6a3d' : '#b9a6ff';
-      g.font = `${11 * dpr}px Segoe UI, sans-serif`;
+      g.fillStyle = sel ? '#ffffff' : '#d0d0d0';
+      g.font = `${11 * dpr}px 'Share Tech', Segoe UI, sans-serif`;
       g.fillText(s.name, c0[0] * W + 6 * dpr, c0[1] * H + 14 * dpr);
       // points
       s.points.forEach((p, i) => {
         g.beginPath();
         g.arc(p[0] * W, p[1] * H, (sel ? 5 : 3.5) * dpr, 0, Math.PI * 2);
-        g.fillStyle = sel && i === this.selPoint ? '#fff' : sel ? '#ff6a3d' : '#8b5cf6';
+        g.fillStyle = sel && i === this.selPoint ? '#fff' : sel ? '#ffffff' : '#9a9a9a';
         g.fill();
       });
     }
@@ -187,15 +187,15 @@ export class MappingEditor {
       const sel = s.id === this.selectedId;
       const R = s.input;
       g.lineWidth = (sel ? 1.5 : 1) * dpr;
-      g.strokeStyle = sel ? '#ff6a3d' : '#8b5cf6aa';
-      g.fillStyle = sel ? '#ff6a3d18' : '#8b5cf610';
+      g.strokeStyle = sel ? '#ffffff' : '#9a9a9aaa';
+      g.fillStyle = sel ? '#ffffff18' : '#9a9a9a10';
       g.fillRect(R.x * W, R.y * H, R.w * W, R.h * H);
       g.strokeRect(R.x * W, R.y * H, R.w * W, R.h * H);
-      g.fillStyle = sel ? '#ff6a3d' : '#b9a6ff';
-      g.font = `${11 * dpr}px Segoe UI, sans-serif`;
+      g.fillStyle = sel ? '#ffffff' : '#d0d0d0';
+      g.font = `${11 * dpr}px 'Share Tech', Segoe UI, sans-serif`;
       g.fillText(s.name, R.x * W + 6 * dpr, R.y * H + 14 * dpr);
       if (sel) for (const [x, y] of [[R.x, R.y], [R.x + R.w, R.y], [R.x + R.w, R.y + R.h], [R.x, R.y + R.h]]) {
-        g.fillStyle = '#ff6a3d'; g.fillRect(x * W - 4 * dpr, y * H - 4 * dpr, 8 * dpr, 8 * dpr);
+        g.fillStyle = '#ffffff'; g.fillRect(x * W - 4 * dpr, y * H - 4 * dpr, 8 * dpr, 8 * dpr);
       }
     }
   }

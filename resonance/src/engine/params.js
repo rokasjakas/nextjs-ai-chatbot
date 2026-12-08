@@ -138,7 +138,24 @@ export function modSignal(src, m, rate = 1, mod = null) {
 export function makeParams(defs, saved = {}) {
   const out = {};
   for (const d of defs) out[d.key] = new Param(d, saved[d.key]);
+  linkColors(out);
   return out;
+}
+// A hue parameter becomes a colour control in the UI (swatch, picker, HSB / RGB, palette). Its saturation and
+// brightness partners (same prefix: hue -> sat / bright, midHue -> midSat ...) are shown inside it.
+export function isHueParam(p) {
+  return !p.options && p.min === 0 && p.max === 1 && /hue/i.test(p.key + ' ' + p.label) && !/shift|drift|by |chance|speed/i.test(p.label);
+}
+export function linkColors(params) {
+  for (const k in params) {
+    const p = params[k];
+    if (!isHueParam(p)) continue;
+    const part = (w) => { const key = /hue/.test(k) ? k.replace('hue', w) : k.replace('Hue', w[0].toUpperCase() + w.slice(1)); const q = key !== k && params[key]; return q && !q.options && q.min === 0 && q.max <= 1.5 && !q.colorOf ? q : null; };
+    const sat = part('sat'), bright = part('bright');
+    p.color = { sat, bright };
+    if (sat) sat.colorOf = p;
+    if (bright) bright.colorOf = p;
+  }
 }
 export function paramsToJSON(params) {
   const o = {};

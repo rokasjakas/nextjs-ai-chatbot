@@ -3,7 +3,7 @@
 // crisp logo locks in. Click or press any key to skip.
 // Returns a promise that resolves once the logo is solid (or the intro is skipped): the heavy app
 // start-up runs then, while the screen only shows a still logo, so the animation itself never stutters.
-export function playSplash(logoUrl = 'assets/resonance-logo.svg') {
+export function playSplash(logoUrl = 'assets/resonance-logo.svg', opts = {}) {
   let ready;
   const readyP = new Promise((r) => { ready = r; });
   const el = document.createElement('div');
@@ -11,8 +11,9 @@ export function playSplash(logoUrl = 'assets/resonance-logo.svg') {
   const cv = document.createElement('canvas');
   const tag = document.createElement('div');
   tag.className = 'splash-tag';
-  tag.textContent = 'audio reactive live visuals';
+  tag.textContent = opts.tag || 'audio reactive live visuals';
   el.append(cv, tag);
+  if (opts.persist) { el.classList.add('persist'); const bar = document.createElement('div'); bar.className = 'splash-bar'; bar.append(document.createElement('i')); el.append(bar); }
   document.body.append(el);
 
   let done = false;
@@ -23,8 +24,10 @@ export function playSplash(logoUrl = 'assets/resonance-logo.svg') {
     el.classList.add('out');
     setTimeout(() => el.remove(), 650);
   };
-  el.addEventListener('pointerdown', finish);
-  window.addEventListener('keydown', finish, { once: true });
+  if (!opts.persist) { // the update screen stays until the app restarts
+    el.addEventListener('pointerdown', finish);
+    window.addEventListener('keydown', finish, { once: true });
+  }
 
   const img = new Image();
   img.onload = () => start();
@@ -174,7 +177,7 @@ export function playSplash(logoUrl = 'assets/resonance-logo.svg') {
         g.fillRect(sx - 60 * dpr, by0, 60 * dpr, by1 - by0);
         g.fillStyle = W_(0.95);
         g.fillRect(Math.round(sx), by0 - 18 * dpr, Math.max(1, dpr * 1.5), by1 - by0 + 36 * dpr);
-        g.font = `${10 * dpr}px Consolas, 'Cascadia Mono', monospace`;
+        g.font = `${10 * dpr}px 'Share Tech', Consolas, monospace`;
         g.fillText('X ' + hex(scan * 65535), sx + 6 * dpr, by0 + 14 * dpr);
       }
       // lock-in flash
@@ -183,7 +186,7 @@ export function playSplash(logoUrl = 'assets/resonance-logo.svg') {
 
       // ---- readouts
       const fs = 11 * dpr;
-      g.font = `${fs}px Consolas, 'Cascadia Mono', monospace`;
+      g.font = `${fs}px 'Share Tech', Consolas, monospace`;
       g.fillStyle = W_(0.8 * hud * (1 - outro * 0.5));
       const pct = Math.round(Math.min(1, scan * 1.02) * 100);
       const bar = '█'.repeat(Math.round(pct / 10)) + '░'.repeat(10 - Math.round(pct / 10));
@@ -202,7 +205,7 @@ export function playSplash(logoUrl = 'assets/resonance-logo.svg') {
       tag.style.opacity = smooth(2.5, 3.1, t).toFixed(3);
 
       if (t > 2.9) ready();
-      if (t > 4.1) finish();
+      if (t > 4.1 && !opts.persist) finish();
       if (!done || el.isConnected) requestAnimationFrame(frame);
     };
     requestAnimationFrame(frame);
@@ -210,12 +213,7 @@ export function playSplash(logoUrl = 'assets/resonance-logo.svg') {
   return readyP;
 }
 
-// Full-screen dark overlay shown while an update installs (the installer itself runs silently).
+// Installing an update: the same HUD logo build as the start-up intro, with the version and a progress line.
 export function showUpdateOverlay(version, logoUrl = 'assets/resonance-logo.svg') {
-  const el = document.createElement('div');
-  el.id = 'update-overlay';
-  el.innerHTML = `<img src="assets/icon.png" class="uo-icon" alt=""><img src="${logoUrl}" class="uo-logo" alt="RESONANCE">
-    <div class="uo-text">Installing update${version ? ' v' + version : ''}…</div><div class="uo-bar"><i></i></div>
-    <div class="uo-sub">Resonance will restart by itself</div>`;
-  document.body.append(el);
+  playSplash(logoUrl, { persist: true, tag: `installing update${version ? ' v' + version : ''} · restarting` });
 }

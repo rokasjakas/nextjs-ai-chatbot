@@ -204,7 +204,7 @@ ipcMain.handle('update:check', () => (updater ? updater.checkForUpdates().then((
 ipcMain.handle('update:install', () => {
   // silent install: the renderer shows its own dark branded overlay, NSIS runs without its wizard,
   // replaces the old version in place and relaunches the new one.
-  if (updater) setTimeout(() => updater.quitAndInstall(true, true), 900);
+  if (updater) setTimeout(() => updater.quitAndInstall(true, true), 3300); // let the update screen build the logo first
 });
 
 // Remove installers left behind by previous updates (%LOCALAPPDATA%/resonance-updater) so old versions don't pile up.

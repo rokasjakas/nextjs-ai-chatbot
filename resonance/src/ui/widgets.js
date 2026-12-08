@@ -69,6 +69,8 @@ export function openPopover(anchor, build) {
 
 // Param slider with modulation + MIDI learn
 export function paramControl(p, app, opts = {}) {
+  if (p.colorOf && !opts.inColor) return h('span', { style: 'display:none' }); // shown inside its colour control
+  if (p.color && !opts.inColor) return colorControl(p, app, opts);
   if (p.spd && !opts.noSpd) return h('div', { class: 'param-pair' }, paramControl(p, app, { ...opts, noSpd: true }), paramControl(p.spd, app, opts));
   if (p.options) {
     const el = h('div', { class: 'param' }, h('span', { class: 'pl' }, p.label), h('span'),
@@ -80,14 +82,17 @@ export function paramControl(p, app, opts = {}) {
   const track = h('div', { class: 'track', title: 'Drag left/right (Shift = fine) · wheel = small steps · double-click = reset · right-click = learn MIDI / key (Shift = clear)' }, fill, cur);
   const val = h('span');
   const modBtn = h('button', { class: 'modbtn', title: 'Audio / LFO modulation' }, '~');
-  const el = h('div', { class: 'param' }, h('span', { class: 'pl', title: p.label }, p.label), h('span', { class: 'pv' }, val, opts.noMod ? null : modBtn), track);
+  const el = h('div', { class: 'param' }, h('span', { class: 'pl', title: p.label }, opts.label || p.label), h('span', { class: 'pv' }, val, opts.noMod ? null : modBtn), track);
+  if (opts.bg) track.classList.add('grad');
+  let lastBg = '';
 
   let lastV = null, lastC = null, lastMod = null;
   const w = {
     el,
     update() {
       const v = p.value, c = p.current;
-      if (v !== lastV) { fill.style.width = (p.normalized * 100).toFixed(2) + '%'; val.textContent = fmt(p, v); lastV = v; }
+      if (v !== lastV) { fill.style.width = (p.normalized * 100).toFixed(2) + '%'; val.textContent = opts.fmt ? opts.fmt(v) : fmt(p, v); lastV = v; }
+      if (opts.bg) { const g = opts.bg(); if (g !== lastBg) { track.style.background = g; lastBg = g; } }
       const modded = p.mod.src !== 'none';
       if (modded !== lastMod) { track.classList.toggle('modded', modded); modBtn.classList.toggle('on', modded); lastMod = modded; }
       if (modded && c !== lastC) { cur.style.left = (((c - p.min) / (p.max - p.min || 1)) * 100).toFixed(2) + '%'; val.textContent = fmt(p, c); lastC = c; }
@@ -224,3 +229,163 @@ export function vFader(p, app, live) {
 
 // small live-updating element (e.g. level bars)
 export function liveEl(el, update) { live_.add({ el, update }); update(); return el; }
+
+// ------------------------------------------------------------------ colour control (hue params)
+// swatch + eyedropper, PICK (2D picker) / HSB / RGB views and a palette with presets ("P.")
+export function hsv2rgb(hh, ss, vv) {
+  const f = (n) => { const k = (n + hh * 6) % 6; return vv - vv * ss * Math.max(0, Math.min(k, 4 - k, 1)); };
+  return [f(5), f(3), f(1)];
+}
+export function rgb2hsv(r, g, b) {
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  let hh = 0;
+  if (d > 1e-6) hh = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  hh = (hh / 6 + 1) % 1;
+  return [hh, mx > 0 ? d / mx : 0, mx];
+}
+const css = (rgb) => `rgb(${rgb.map((x) => Math.round(Math.min(1, Math.max(0, x)) * 255)).join(',')})`;
+const RAINBOW = 'linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)';
+const PALETTE_KEY = 'resonance.palette', PALETTES_KEY = 'resonance.palettes';
+const DEFAULT_PALETTE = [[0, 0, 0], [0, 1, 1], [0.333, 1, 1], [0.1667, 1, 1], [0, 0, 0.5], [0.6667, 1, 1], [0.8333, 1, 1], [0.5, 1, 1], [0, 0, 1]];
+export function getPalette() { try { return JSON.parse(localStorage.getItem(PALETTE_KEY)) || DEFAULT_PALETTE.slice(); } catch (_) { return DEFAULT_PALETTE.slice(); } }
+function setPalette(a) { localStorage.setItem(PALETTE_KEY, JSON.stringify(a)); document.dispatchEvent(new Event('palette-changed')); }
+export function getPalettes() { try { return JSON.parse(localStorage.getItem(PALETTES_KEY)) || {}; } catch (_) { return {}; } }
+export function setPalettes(o) { localStorage.setItem(PALETTES_KEY, JSON.stringify(o)); }
+
+function colorControl(p, app, opts) {
+  const { sat, bright } = p.color;
+  const getHSV = (cur) => [cur ? p.current : p.value, sat ? (cur ? (sat.current - sat.min) / (sat.max - sat.min || 1) : sat.normalized) : 1, bright ? Math.min(1, cur ? (bright.current - bright.min) / (bright.max - bright.min || 1) : bright.normalized) : 1];
+  const setHSV = (hh, ss, vv) => {
+    if ((ss ?? 1) > 0.001 && (vv ?? 1) > 0.001) p.set(((hh % 1) + 1) % 1); // grey / black keep the hue
+    if (sat && ss !== null) sat.setNormalized(Math.min(1, Math.max(0, ss)));
+    if (bright && vv !== null) bright.setNormalized(Math.min(1, Math.max(0, vv)));
+    opts.onchange?.();
+  };
+  p._cmode ||= 'hsb';
+  if (p._cpal === undefined) p._cpal = true;
+  const swatch = h('div', { class: 'cc-swatch', title: 'Current colour' });
+  const tabs = h('div', { class: 'cc-tabs' });
+  const body = h('div', { class: 'cc-body' });
+  const palRow = h('div', { class: 'cc-pal' });
+  const palBtn = h('button', { class: 'small cc-palbtn' + (p._cpal ? ' on' : ''), title: 'Show / hide the palette' }, 'Palette');
+  const drop = h('button', { class: 'icon small', title: 'Pick a colour from the screen' }, '⌖');
+  drop.disabled = !window.EyeDropper;
+  drop.onclick = async () => {
+    try {
+      const r = await new window.EyeDropper().open();
+      const n = parseInt(r.sRGBHex.slice(1), 16);
+      const [a, b2, c] = rgb2hsv((n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255);
+      setHSV(a, b2, c);
+    } catch (_) { /* cancelled */ }
+  };
+  const el = h('div', { class: 'cc' },
+    h('div', { class: 'cc-head' }, h('span', { class: 'pl' }, p.label), swatch, drop, tabs, palBtn),
+    palRow, body);
+  liveEl(swatch, () => { const c = css(hsv2rgb(...getHSV(true))); if (swatch.style.background !== c) swatch.style.background = c; });
+
+  const renderPal = () => {
+    palRow.innerHTML = '';
+    palRow.style.display = p._cpal ? '' : 'none';
+    const pal = getPalette();
+    pal.forEach((c, i) => {
+      const sw = h('button', { class: 'cc-chip', title: 'Click = use · right-click = remove from palette', style: `background:${css(hsv2rgb(...c))}` });
+      sw.onclick = () => setHSV(c[0], c[1], c[2]);
+      sw.oncontextmenu = (e) => { e.preventDefault(); pal.splice(i, 1); setPalette(pal); };
+      palRow.append(sw);
+    });
+    const add = h('button', { class: 'cc-chip add', title: 'Add the current colour to the palette' }, '+');
+    add.onclick = () => { pal.push(getHSV(false).map((x) => +x.toFixed(4))); setPalette(pal); };
+    const pb = h('button', { class: 'small cc-p', title: 'Palette presets: save / load whole palettes' }, 'P.');
+    pb.onclick = () => openPopover(pb, (pop) => {
+      const all = getPalettes();
+      pop.append(h('div', { style: 'font-weight:700' }, 'Palette presets'));
+      const names = Object.keys(all);
+      if (!names.length) pop.append(h('div', { class: 'hint' }, 'No palette presets yet.'));
+      for (const n of names) {
+        const del = h('button', { class: 'icon small danger', title: 'Delete' }, '✕');
+        del.onclick = (e) => { e.stopPropagation(); delete all[n]; setPalettes(all); closePopover(); };
+        const chips = h('span', { class: 'cc-mini' }, ...all[n].slice(0, 12).map((c) => h('i', { style: `background:${css(hsv2rgb(...c))}` })));
+        const it = h('div', { class: 'fx-item' }, h('span', { class: 'n' }, n), chips, del);
+        it.onclick = () => { setPalette(all[n].slice()); closePopover(); };
+        pop.append(it);
+      }
+      const name = h('input', { type: 'text', placeholder: 'Palette name' });
+      const save = () => { const n = name.value.trim(); if (!n) return name.focus(); all[n] = getPalette(); setPalettes(all); closePopover(); app.toast?.(`Palette "${n}" saved`); };
+      name.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') save(); });
+      pop.append(h('div', { class: 'group' }, name, h('button', { onclick: save }, 'Save')),
+        h('button', { class: 'small', onclick: () => { setPalette(DEFAULT_PALETTE.slice()); closePopover(); } }, 'Reset to default colours'));
+      setTimeout(() => name.focus(), 0);
+    });
+    palRow.append(add, pb);
+  };
+  const onPal = () => { if (!el.isConnected) { document.removeEventListener('palette-changed', onPal); return; } renderPal(); };
+  document.addEventListener('palette-changed', onPal);
+  palBtn.onclick = () => { p._cpal = !p._cpal; palBtn.classList.toggle('on', p._cpal); renderPal(); };
+
+  // slider with a colour gradient, absolute (click = jump), wheel = fine steps
+  const gradSlider = (label, get, set, bg, fmtv) => {
+    const knob = h('i');
+    const tr = h('div', { class: 'track grad cc-track' }, knob);
+    const val = h('span');
+    const minus = h('button', { class: 'icon small' }, '−'), plus = h('button', { class: 'icon small' }, '+');
+    const row = h('div', { class: 'param' }, h('span', { class: 'pl' }, label), h('span', { class: 'pv' }, val, minus, plus), tr);
+    let lb = '', lv = null;
+    liveEl(row, () => { const v = get(); if (v !== lv) { knob.style.left = (v * 100).toFixed(2) + '%'; val.textContent = fmtv(v); lv = v; } const g = bg(); if (g !== lb) { tr.style.background = g; lb = g; } });
+    let drag = false;
+    const at = (e) => { const r = tr.getBoundingClientRect(); set(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width))); };
+    tr.addEventListener('pointerdown', (e) => { if (e.button) return; tr.setPointerCapture(e.pointerId); drag = true; at(e); });
+    tr.addEventListener('pointermove', (e) => { if (drag) at(e); });
+    tr.addEventListener('pointerup', () => { drag = false; });
+    tr.addEventListener('wheel', (e) => { e.preventDefault(); set(Math.min(1, Math.max(0, get() + (e.deltaY < 0 ? 1 : -1) * (e.shiftKey ? 0.002 : 0.01)))); }, { passive: false });
+    minus.onclick = () => set(Math.max(0, get() - 1 / 255));
+    plus.onclick = () => set(Math.min(1, get() + 1 / 255));
+    return row;
+  };
+
+  const renderBody = () => {
+    body.innerHTML = '';
+    tabs.innerHTML = '';
+    for (const [m, l] of [['pick', 'PICK'], ['hsb', 'HSB'], ['rgb', 'RGB']]) {
+      const t = h('button', { class: 'small' + (p._cmode === m ? ' on' : '') }, l);
+      t.onclick = () => { p._cmode = m; renderBody(); };
+      tabs.append(t);
+    }
+    const o = { ...opts, inColor: true };
+    if (p._cmode === 'hsb') {
+      body.append(paramControl(p, app, { ...o, label: 'Hue', bg: () => RAINBOW, fmt: (v) => Math.round(v * 360) + '°' }));
+      if (sat) body.append(paramControl(sat, app, { ...o, label: 'Saturation', bg: () => `linear-gradient(90deg,#fff,${css(hsv2rgb(p.current, 1, 1))})`, fmt: (v) => Math.round(sat.normalized * 100) + ' %' }));
+      if (bright) body.append(paramControl(bright, app, { ...o, label: 'Brightness', bg: () => `linear-gradient(90deg,#000,${css(hsv2rgb(p.current, sat ? sat.normalized : 1, 1))})`, fmt: () => Math.round(bright.normalized * 100) + ' %' }));
+    } else if (p._cmode === 'rgb') {
+      const rgb = () => hsv2rgb(...getHSV(false));
+      const setC = (i) => (x) => { const c = rgb(); c[i] = x; const [a, b2, v] = rgb2hsv(...c); setHSV(a, sat ? b2 : null, bright ? v : null); };
+      const names = ['Red', 'Green', 'Blue'];
+      names.forEach((n, i) => body.append(gradSlider(n, () => rgb()[i], setC(i), () => { const c0 = rgb(), c1 = rgb(); c0[i] = 0; c1[i] = 1; return `linear-gradient(90deg,${css(c0)},${css(c1)})`; }, (v) => String(Math.round(v * 255)))));
+      if (!sat || !bright) body.append(h('div', { class: 'hint' }, 'This parameter only has ' + ['hue', sat && 'saturation', bright && 'brightness'].filter(Boolean).join(' + ') + ': the colour is matched as closely as possible.'));
+    } else {
+      const cv = h('canvas', { class: 'cc-pick', width: 256, height: 96 });
+      const g = cv.getContext('2d');
+      const gr = g.createLinearGradient(0, 0, 256, 0);
+      ['#f00', '#ff0', '#0f0', '#0ff', '#00f', '#f0f', '#f00'].forEach((c, i) => gr.addColorStop(i / 6, c));
+      g.fillStyle = gr; g.fillRect(0, 0, 256, 96);
+      const v1 = g.createLinearGradient(0, 0, 0, 96);
+      v1.addColorStop(0, 'rgba(255,255,255,1)'); v1.addColorStop(0.5, 'rgba(255,255,255,0)'); v1.addColorStop(0.5, 'rgba(0,0,0,0)'); v1.addColorStop(1, 'rgba(0,0,0,1)');
+      g.fillStyle = v1; g.fillRect(0, 0, 256, 96);
+      const mark = h('i', { class: 'cc-mark' });
+      const wrap = h('div', { class: 'cc-pickwrap' }, cv, mark);
+      liveEl(mark, () => { const [a, b2, v] = getHSV(false); const y = b2 < 0.999 ? (b2 * 0.5) : 0.5 + (1 - v) * 0.5; mark.style.left = (a * 100) + '%'; mark.style.top = (y * 100) + '%'; });
+      let drag = false;
+      const at = (e) => {
+        const r = cv.getBoundingClientRect();
+        const x = Math.min(0.9999, Math.max(0, (e.clientX - r.left) / r.width)), y = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
+        setHSV(x, y < 0.5 ? y * 2 : 1, y < 0.5 ? 1 : 1 - (y - 0.5) * 2);
+      };
+      cv.addEventListener('pointerdown', (e) => { cv.setPointerCapture(e.pointerId); drag = true; at(e); });
+      cv.addEventListener('pointermove', (e) => { if (drag) at(e); });
+      cv.addEventListener('pointerup', () => { drag = false; });
+      body.append(h('div', { class: 'param' }, h('span', { class: 'pl' }, 'Picker'), h('span'), wrap));
+    }
+  };
+  renderPal();
+  renderBody();
+  return el;
+}

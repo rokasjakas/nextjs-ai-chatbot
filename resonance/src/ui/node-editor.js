@@ -656,6 +656,7 @@ export class NodeEditor {
         h('button', { onclick: () => this.duplicate(n) }, 'Duplicate'),
         h('button', { class: 'danger', onclick: () => { patch.removeNode(n.id); this.selected = null; this.build(); this.app.renderInspector(); } }, 'Delete')));
     }
-    box.append(sec(['NODE', h('span', { class: 'dim' }, '· ' + def.label)], ...body));
+    const pb = def.params.length ? this.app.paramPresetButton('node:' + n.type, def.label, n.params, () => this.app.renderInspector()) : null;
+    box.append(sec(['NODE', h('span', { class: 'dim', style: 'flex:1' }, '· ' + def.label), pb], ...body));
   }
 }

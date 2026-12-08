@@ -69,6 +69,11 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Naujas efektas **Detail Noise**: triukšmas tik ant sugeneruotų detalių (grain, aštrūs kraštai, banguojančios detalės, išsisklaidymas į dulkes, statika) – juoda lieka švari
 - Naujas efektas **Film Grain** (kaip Lightroom): Amount, Size, Roughness, Roundness, Colour grain, Apply to (visur / tik detalės / šešėliai / šviesios vietos), Animation fps, Softness
 - Patch faderiai (NODES puslapio 8 faderiai) turi savo **blend režimą** (Normal, Add, Screen, Multiply, Overlay, Difference, …): jų node'ai taip įsimaišo į Output; bump mygtukas naudoja to paties faderio blend
+- **Spalvos kaip Resolume:** kiekvienas Hue parametras yra spalvos valdiklis – spalvos langelis, pipetė (paimti spalvą nuo ekrano), PICK (spalvų laukas) / HSB / RGB, paletė (+ prideda spalvą, dešinys klikas – pašalina) ir paletės presetai „P.“
+- **„P.“ (presetai) visur:** efektuose, generatoriuose, node'uose, NODES node parametruose, LAYER SETTINGS, NODE MIX, paletėse; presetai įrašomi ir į projekto failą
+- Visos sekcijos, efektai ir spalvų valdikliai **išsiskleidžia / susiskleidžia** (▾ / ▸ – paspausk antraštę), būsena įsimenama
+- Nauja tema: tamsiai tamsiai pilka ir balta, šriftas **Share Tech** (SIL Open Font License, įdėtas į programą)
+- Nauja programos ikona (O raidė: pusė dar „renkasi“ pikseliais, pusė užbaigta), atnaujinimo ekranas – tokia pati HUD logotipo animacija kaip paleidžiant
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

@@ -7,7 +7,8 @@ import { EFFECTS } from '../engine/effects.js';
 import { makeParams } from '../engine/params.js';
 import { makeSlice, resampleSlice } from '../engine/mapping.js';
 import { Midi } from '../engine/midi.js';
-import { h, select, field, paramControl, vFader, liveEl, updateLive, openPopover, closePopover } from './widgets.js';
+import { h, select, field, paramControl, vFader, liveEl, updateLive, openPopover, closePopover, getPalettes, setPalettes } from './widgets.js';
+import { setupCollapse } from './collapse.js';
 import { ControlMap } from './control-map.js';
 import { MappingEditor } from './mapping-editor.js';
 import { NodeEditor } from './node-editor.js';
@@ -292,7 +293,7 @@ class App {
     const bands = $('bands');
     bands.innerHTML = '';
     this.bandEls = {};
-    for (const [k, color] of [['bass', '#ff6a3d'], ['mid', '#ffcc4d'], ['high', '#38bdf8'], ['level', '#3ddc97']]) {
+    for (const [k, color] of [['bass', '#ffffff'], ['mid', '#cfcfcf'], ['high', '#a8a8a8'], ['level', '#8a8a8a']]) {
       const i = h('i', { style: `background:${color}` });
       const b = h('div', { class: 'b', title: k + (this.audioParams[k] ? ' — right-click to set sensitivity' : '') }, h('div', { class: 'bar' }, i), k.toUpperCase().slice(0, 4));
       if (this.audioParams[k]) b.addEventListener('contextmenu', (e) => { e.preventDefault(); openPopover(b, (pop) => pop.append(paramControl(this.audioParams[k], this, { noMod: true }))); });
@@ -371,12 +372,12 @@ class App {
     const n = a.spectrum.length, bw = W / n;
     for (let i = 0; i < n; i++) {
       const v = a.spectrum[i] / 255;
-      g.fillStyle = `hsl(${20 + (i / n) * 200}, 90%, ${35 + v * 30}%)`;
+      g.fillStyle = `hsl(0, 0%, ${30 + v * 60}%)`;
       g.fillRect(i * bw, H - v * H, Math.ceil(bw), v * H);
     }
     // band ranges
-    const cols = { bass: '255,106,61', mid: '255,204,77', high: '56,189,248' };
-    g.font = `${9 * dpr}px sans-serif`;
+    const cols = { bass: '255,255,255', mid: '200,200,200', high: '150,150,150' };
+    g.font = `${10 * dpr}px 'Share Tech', sans-serif`;
     for (const k of ['bass', 'mid', 'high']) {
       const R = a.ranges[k], x0 = this.specX(R[0], W), x1 = this.specX(R[1], W);
       g.fillStyle = `rgba(${cols[k]},0.10)`; g.fillRect(x0, 0, x1 - x0, H);
@@ -495,7 +496,7 @@ class App {
   async saveProject() {
     // the effect / node presets and favourites travel with the project file
     const j = this.project.toJSON();
-    j.presets = { fx: fxPresets(), favs: fxFavs(), nodes: nodePresets() };
+    j.presets = { fx: fxPresets(), favs: fxFavs(), nodes: nodePresets(), palettes: getPalettes() };
     const json = JSON.stringify(j, null, 1);
     if (native) {
       const p = await native.saveJSON('resonance-project.json', json);
@@ -939,35 +940,38 @@ class App {
     });
   }
 
-  // ☰ on an effect card: apply / save / delete presets of this effect type
-  fxPresetButton(fx, rerender) {
-    const b = h('button', { class: 'icon small', title: 'Presets of ' + fx.def.name }, '☰');
+  // P. on an effect card: apply / save / delete presets of this effect type
+  fxPresetButton(fx, rerender) { return this.paramPresetButton(fx.fxId, fx.def.name, fx.params, rerender); }
+
+  // P. button: presets of any parameter set (effect, generator, patch node …). storeKey groups them by type.
+  paramPresetButton(storeKey, title, params, rerender) {
+    const b = h('button', { class: 'small p-btn', title: 'Presets: ' + title }, 'P.');
     b.onclick = () => openPopover(b, (pop) => {
       const all = fxPresets();
-      const mine = all[fx.fxId] || [];
-      pop.append(h('div', { style: 'font-weight:700' }, fx.def.name + ' presets'));
+      const mine = all[storeKey] || [];
+      pop.append(h('div', { style: 'font-weight:700' }, title + ' presets'));
       if (!mine.length) pop.append(h('div', { class: 'hint' }, 'No presets yet.'));
       mine.forEach((pr, i) => {
         const del = h('button', { class: 'icon small danger', title: 'Delete preset' }, '✕');
-        del.onclick = (e) => { e.stopPropagation(); if (!confirm(`Delete preset "${pr.name}"?`)) return; mine.splice(i, 1); all[fx.fxId] = mine; saveFxPresets(all); closePopover(); };
+        del.onclick = (e) => { e.stopPropagation(); if (!confirm(`Delete preset "${pr.name}"?`)) return; mine.splice(i, 1); all[storeKey] = mine; saveFxPresets(all); closePopover(); };
         const it = h('div', { class: 'fx-item' }, h('span', { class: 'n' }, pr.name), del);
-        it.onclick = () => { applyFxPreset(fx, pr); closePopover(); rerender(); };
+        it.onclick = () => { applyFxPreset({ params }, pr); closePopover(); rerender?.(); };
         pop.append(it);
       });
       const name = h('input', { type: 'text', placeholder: 'Preset name' });
       const save = () => {
         const n = name.value.trim();
         if (!n) { name.focus(); return; }
-        const params = {};
-        for (const k in fx.params) { const p = fx.params[k]; params[k] = { value: p.value, ...(p.mod.src !== 'none' ? { mod: { ...p.mod } } : {}) }; }
+        const ps = {};
+        for (const k in params) { const p = params[k]; ps[k] = { value: p.value, ...(p.mod.src !== 'none' ? { mod: { ...p.mod } } : {}), ...(p.spd && p.spd.value ? { spd: p.spd.value } : {}) }; }
         const k = mine.findIndex((x) => x.name === n);
-        if (k >= 0) { if (!confirm(`Overwrite "${n}"?`)) return; mine[k] = { name: n, params }; } else mine.push({ name: n, params });
-        all[fx.fxId] = mine; saveFxPresets(all);
-        closePopover(); this.toast(`Preset "${n}" saved for ${fx.def.name}`);
+        if (k >= 0) { if (!confirm(`Overwrite "${n}"?`)) return; mine[k] = { name: n, params: ps }; } else mine.push({ name: n, params: ps });
+        all[storeKey] = mine; saveFxPresets(all);
+        closePopover(); this.toast(`Preset "${n}" saved (${title})`);
       };
       name.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') save(); });
       pop.append(h('div', { class: 'group' }, name, h('button', { onclick: save }, 'Save')),
-        h('div', { class: 'hint' }, 'Saves the current settings (with modulation) of this effect. Presets are on this computer and appear in "+ Add effect…".'));
+        h('div', { class: 'hint' }, 'Saves the current settings (with modulation and speeds). Presets are kept on this computer and inside saved project files.'));
       setTimeout(() => name.focus(), 0);
     });
     return b;
@@ -975,7 +979,7 @@ class App {
 
   // ☰ on the node section: save the whole node (source, clips, effects, mix) as a preset, load or delete presets
   nodePresetButton(D, ch) {
-    const b = h('button', { class: 'icon small', title: 'Node presets' }, '☰ Presets');
+    const b = h('button', { class: 'small p-btn', title: 'Node presets: the whole node (source, clips, effects, mix)' }, 'P.');
     b.onclick = () => openPopover(b, (pop) => {
       pop.classList.add('wide');
       const all = nodePresets();
@@ -1050,7 +1054,7 @@ class App {
     // ---- layer settings
     const resSel = this.resSelect(D, `Composition (${this.project.resolution.w}×${this.project.resolution.h})`, 'Layer pixel size',
       'Pixel size the nodes of this layer render at. They adapt to it; the layer is fitted into the composition.', () => { this.renderLayers(); re(); });
-    box.append(sec(['LAYER SETTINGS', h('span', { class: 'dim' }, '· ' + D.name)],
+    box.append(sec(['LAYER SETTINGS', h('span', { class: 'dim', style: 'flex:1' }, '· ' + D.name), this.paramPresetButton('layer', 'Layer transform', D.params, re)],
       field('Name', h('input', { type: 'text', value: D.name, onchange: (e) => { D.name = e.target.value || D.name; this.renderLayers(); this.renderMixer(); } })),
       field('Blend', select(BLEND_MODES.map((b, i) => [String(i), b]), String(D.blend), (v) => { D.blend = +v; this.renderLayers(); })),
       field('Pixel size', resSel),
@@ -1078,7 +1082,10 @@ class App {
       this.afterClipChange();
     })));
     if (c.type === 'generator') {
-      srcBody.push(field('Generator', select(GENERATORS.map((g) => [g.id, g.name]), c.genId, (v) => { l.setSource({ type: 'generator', genId: v }); this.afterClipChange(); })));
+      const gsel = select(GENERATORS.map((g) => [g.id, g.name]), c.genId, (v) => { l.setSource({ type: 'generator', genId: v }); this.afterClipChange(); });
+      gsel.style.flex = '1'; gsel.style.minWidth = '0';
+      srcBody.push(field('Generator', h('div', { style: 'display:flex;gap:4px;min-width:0' }, gsel,
+        this.paramPresetButton('gen:' + c.genId, clipLabel(c), l.sourceParams, () => this.renderInspector()))));
     } else if (c.type === 'patch') {
       srcBody.push(h('button', { onclick: () => document.querySelector('.tab[data-tab=nodes]').click() }, 'Open node editor'));
     } else if (c.type === 'shader') {
@@ -1118,7 +1125,7 @@ class App {
     const err = h('div', { class: 'err-line' }, l.error ? '⚠ ' + l.error.split('\n')[0] : '');
     srcBody.push(err);
     box.append(sec([`NODE ${D.selected + 1}`, h('span', { class: 'dim', style: 'flex:1' }, '· ' + l.name + ' · ' + clipLabel(c)), this.nodePresetButton(D, l)], ...srcBody));
-    box.append(sec('NODE MIX',
+    box.append(sec(['NODE MIX', h('span', { style: 'flex:1' }), this.paramPresetButton('mix', 'Node mix / transform', l.params, re)],
       field('Blend', select(BLEND_MODES.map((b, i) => [String(i), b]), String(l.blend), (v) => { l.blend = +v; this.renderMixer(); })),
       paramControl(l.params.opacity, this),
       field('Pixel size', this.resSelect(l, 'Same as the layer', 'Node pixel size', 'Pixel size this node (generator) renders at, e.g. 1920 × 1080 or a custom 400 × 900. It is fitted into the layer; Scale / Position move it.', re)),
@@ -1281,6 +1288,9 @@ function mergePresets(pr) {
   const np = nodePresets();
   for (const p of pr.nodes || []) if (!np.some((x) => x.name === p.name)) { np.push(p); n++; }
   saveNodePresets(np);
+  const pl = getPalettes();
+  for (const k in pr.palettes || {}) if (!pl[k]) { pl[k] = pr.palettes[k]; n++; }
+  setPalettes(pl);
   return n;
 }
 function applyFxPreset(fx, pr) {
@@ -1288,7 +1298,8 @@ function applyFxPreset(fx, pr) {
     const p = fx.params[k];
     if (!p) continue;
     p.set(pr.params[k].value);
-    p.mod = pr.params[k].mod ? { ...p.mod, ...pr.params[k].mod } : { src: 'none', amount: 0.5, rate: 1 };
+    p.mod = pr.params[k].mod ? { ...p.mod, ...pr.params[k].mod } : { ...p.mod, src: 'none' };
+    if (p.spd) p.spd.set(pr.params[k].spd || 0);
   }
 }
 
@@ -1305,6 +1316,7 @@ function clipStyle(c) {
 playSplash().then(() => {
   try {
     window.app = new App();
+    setupCollapse();
   } catch (e) {
     document.body.innerHTML = `<pre style="padding:20px;color:#f88">Resonance failed to start:\n${e.stack || e}</pre>`;
   }
