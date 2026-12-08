@@ -14,6 +14,8 @@ import { ControlMap } from './control-map.js';
 import { MappingEditor } from './mapping-editor.js';
 import { NodeEditor } from './node-editor.js';
 import { CompNodes } from './comp-nodes.js';
+import { TimecodePage } from './timecode-page.js';
+import { TimecodePlayer } from '../engine/timecode.js';
 import { playSplash, showUpdateOverlay } from './splash.js';
 import { PATCH_PRESETS } from '../engine/nodes.js';
 
@@ -69,6 +71,11 @@ class App {
     this.compCtx = $('comp-preview').getContext('2d');
     this.nodeEditor = new NodeEditor(this);
     this.compNodes = new CompNodes(this);
+    this.tc = new TimecodePlayer(this);
+    this.tcPage = new TimecodePage(this);
+    this.midi.onTimecode = (kind, d) => { if (this.project.timecode.source !== 'mtc') return; if (kind === 'qf') this.tc.mtc.quarter(d); else this.tc.mtc.sysex(d); };
+    this.onAudioSourceChanged = (name) => { $('audio-label').textContent = name; const sel = $('audio-input'); if (sel) sel.value = ''; };
+    if (this.project.timecode.source !== 'internal') setTimeout(() => this.tc.setSource(this.project.timecode.source), 1500);
     this.lastBeatCount = 0;
 
     this.setupAudioParams();
@@ -156,6 +163,7 @@ class App {
       this.renderer.compPreview = this._cpFrame % 2 ? null : { w, h: hh, draw: (src, sy, sw, sh) => this.compCtx.drawImage(src, 0, sy, sw, sh, 0, 0, w, hh) };
     } else this.renderer.compPreview = null;
 
+    try { this.tc.update(dt); } catch (e) { console.error(e); }
     try {
       this.renderer.render(this.project, a.values, m, dt, now);
     } catch (e) {
@@ -180,6 +188,7 @@ class App {
     if (this.tab === 'map') this.mapEditor.draw();
     if (this.tab === 'nodes') this.nodeEditor.update();
     if (this.tab === 'comp') this.compNodes.sync();
+    if (this.tab === 'tc') this.tcPage.update();
   }
 
   // clips launch themselves on the beat grid (per layer setting)
@@ -551,6 +560,8 @@ class App {
     this.renderer.masterHist?.clear();
     this.project.dispose();
     this.project = p;
+    this.tc.pause(); this.tc.active = null; this.tc.state.clear(); this.tc.setSource(p.timecode.source);
+    if (this.tab === 'tc') this.tcPage.build();
     this.renderer.setSize(p.resolution.w, p.resolution.h);
     this.selectedUid = p.layers[0]?.uid || null;
     this.mapEditor.selectedId = p.mapping.slices[0]?.id;
@@ -572,6 +583,8 @@ class App {
         document.body.classList.toggle('mode-nodes', this.tab === 'nodes');
         if (this.tab === 'nodes') this.nodeEditor.show(); else this.nodeEditor.hide();
         document.body.classList.toggle('mode-comp', this.tab === 'comp');
+        document.body.classList.toggle('mode-tc', this.tab === 'tc');
+        if (this.tab === 'tc') this.tcPage.show(); else this.tcPage.hide();
         if (this.tab === 'comp') this.compNodes.sync(true); else this.compNodes.hide();
         this.layoutStage();
         this.renderInspector();
@@ -697,7 +710,7 @@ class App {
         // mappings stay on the original
         delete j.selKey; delete j.selMidi;
         j.channels.forEach((c) => { delete c.bumpKey; delete c.bumpMidi; delete c.selKey; delete c.selMidi; });
-        const noIds = (o) => { o.effects?.forEach((e) => delete e.id); o.channels?.forEach(noIds); };
+        const noIds = (o) => { delete o.tid; o.effects?.forEach((e) => delete e.id); o.channels?.forEach(noIds); };
         noIds(j); // the copy's effects are new effects (knobs stay on the original)
         const c = new Deck(j);
         c.name = D.name + ' copy';
@@ -1095,6 +1108,7 @@ class App {
     closePopover();
     if (this.tab === 'map') { this.renderMappingInspector(box); return; }
     if (this.tab === 'nodes') { this.nodeEditor.sync(); this.nodeEditor.renderInspector(box); return; }
+    if (this.tab === 'tc') { this.tcPage.inspector(box); return; }
     const D = this.deck;
     if (!D) { box.append(h('div', { class: 'hint', style: 'padding:12px' }, 'Select a layer.')); return; }
     const l = D.channel;

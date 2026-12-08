@@ -141,6 +141,22 @@ export class AudioEngine {
     this.inputLabel = file.name;
   }
 
+  // a song from the timecode page: not looped, not started (the timecode player drives it)
+  async useUrl(url, label) {
+    await this.ensureCtx();
+    this._disconnect();
+    const el = new Audio();
+    el.crossOrigin = 'anonymous';
+    el.preload = 'auto';
+    el.src = url;
+    this.mediaEl = el;
+    this.source = this.ctx.createMediaElementSource(el);
+    this.source.connect(this.inputGain);
+    this.monitorGain.gain.value = this.fileMuted ? 0 : 1;
+    this.inputLabel = label || 'Song';
+    return el;
+  }
+
   stop() { this._disconnect(); this.inputLabel = 'None'; }
 
   // audio file transport: mute only silences the speakers, the visuals keep reacting

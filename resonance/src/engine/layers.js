@@ -103,6 +103,7 @@ export class Effect {
 
 // ------------------------------------------------------------------ Layer
 let layerSeq = 1;
+const newTid = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const LAYER_PARAMS = [
   { key: 'opacity', label: 'Opacity', min: 0, max: 1, value: 1 },
   { key: 'x', label: 'Position X', min: -1, max: 1, value: 0, motion: true },
@@ -114,6 +115,7 @@ const LAYER_PARAMS = [
 export class Layer {
   constructor(saved = {}) {
     this.uid = 'L' + layerSeq++;
+    this.tid = saved.tid || newTid('n'); // persistent id (timecode tracks find their node by it)
     this.name = saved.name || 'Layer ' + (layerSeq - 1);
     this.visible = saved.visible ?? true;
     this.solo = false;
@@ -198,6 +200,7 @@ export class Layer {
   toJSON() {
     this.syncClip();
     return {
+      tid: this.tid,
       name: this.name,
       visible: this.visible,
       blend: this.blend,
@@ -231,6 +234,7 @@ let deckSeq = 1;
 export class Deck {
   constructor(saved = {}) {
     this.uid = 'D' + deckSeq++;
+    this.tid = saved.tid || newTid('d');
     this.name = saved.name || 'Layer ' + deckSeq;
     this.visible = saved.visible ?? true;
     this.solo = false;
@@ -271,6 +275,7 @@ export class Deck {
 
   toJSON() {
     return {
+      tid: this.tid,
       name: this.name,
       visible: this.visible,
       blend: this.blend,

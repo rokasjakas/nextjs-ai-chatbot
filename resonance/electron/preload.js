@@ -11,6 +11,9 @@ ipcRenderer.on('ndi:in-frame', (_e, f) => {
   ipcRenderer.send('ndi:in-ack', f.id);
 });
 
+const artnetHandlers = new Set();
+ipcRenderer.on('tc:artnet', (_e, f) => { for (const h of artnetHandlers) h(f); });
+
 const updateHandlers = new Set();
 ipcRenderer.on('update:status', (_e, s) => { for (const h of updateHandlers) h(s); });
 
@@ -37,6 +40,11 @@ contextBridge.exposeInMainWorld('resonanceNative', {
   saveJSON: (name, json) => ipcRenderer.invoke('file:save-json', { name, json }),
   openJSON: () => ipcRenderer.invoke('file:open-json'),
   version: () => ipcRenderer.invoke('app:version'),
+  timecode: {
+    artnetStart: (port) => ipcRenderer.invoke('tc:artnet-start', port),
+    artnetStop: () => ipcRenderer.invoke('tc:artnet-stop'),
+    onArtnet: (fn) => { artnetHandlers.add(fn); return () => artnetHandlers.delete(fn); },
+  },
   update: {
     check: () => ipcRenderer.invoke('update:check'),
     install: () => ipcRenderer.invoke('update:install'),

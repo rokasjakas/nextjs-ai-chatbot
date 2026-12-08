@@ -6,12 +6,14 @@ export class Midi {
     this.onActivity = null;
     this.onMessage = null; // (kind 'cc'|'note'|'noteoff', ch, num, value 0..1) - the app routes it (MIDI MAP)
     this.status = 'off';
+    this.onTimecode = null; // MTC: (kind 'qf'|'sysex', data)
   }
 
   async init() {
     if (!navigator.requestMIDIAccess) { this.status = 'unsupported'; return; }
     try {
-      this.access = await navigator.requestMIDIAccess({ sysex: false });
+      // sysex for MTC full-frame messages (locate); falls back to plain MIDI
+      try { this.access = await navigator.requestMIDIAccess({ sysex: true }); } catch (_) { this.access = await navigator.requestMIDIAccess({ sysex: false }); }
       const bind = () => { for (const input of this.access.inputs.values()) input.onmidimessage = (e) => this.handle(e.data); };
       bind();
       this.access.onstatechange = bind;
@@ -23,6 +25,8 @@ export class Midi {
 
   handle(data) {
     const [st, num, val] = data;
+    if (st === 0xf1) { this.onTimecode?.('qf', num); return; }
+    if (st === 0xf0) { this.onTimecode?.('sysex', data); return; }
     const type = st & 0xf0, ch = st & 0x0f;
     let kind, value;
     if (type === 0xb0) { kind = 'cc'; value = val / 127; }

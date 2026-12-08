@@ -225,6 +225,25 @@ function cleanupOldUpdates() {
 }
 ipcMain.handle('app:version', () => app.getVersion());
 
+// ---------------------------------------------------------------- Art-Net timecode (UDP)
+// OpTimeCode (0x9700) packets from a lighting console / show controller -> the timecode page
+let artnetSock = null;
+function artnetStop() { if (artnetSock) { try { artnetSock.close(); } catch (_) {} artnetSock = null; } }
+ipcMain.handle('tc:artnet-start', (_e, port) => new Promise((resolve) => {
+  artnetStop();
+  const dgram = require('dgram');
+  const sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+  let done = false;
+  sock.on('error', (err) => { if (!done) { done = true; resolve({ ok: false, error: err.message }); } artnetStop(); });
+  sock.on('message', (b) => {
+    if (b.length < 19 || b.toString('latin1', 0, 8) !== 'Art-Net\0' || b.readUInt16LE(8) !== 0x9700) return;
+    const fps = [24, 25, 29.97, 30][b[18] & 3];
+    if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('tc:artnet', { f: b[14], s: b[15], m: b[16], h: b[17], fps });
+  });
+  sock.bind(port || 6454, () => { done = true; artnetSock = sock; resolve({ ok: true }); });
+}));
+ipcMain.handle('tc:artnet-stop', () => artnetStop());
+
 // ---------------------------------------------------------- windows -----
 function createMain() {
   mainWin = new BrowserWindow({

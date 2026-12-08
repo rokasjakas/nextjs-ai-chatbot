@@ -485,3 +485,49 @@ body:not(.mode-comp) .comp-only { display: none !important; }
 .cn-cat.on { background: #fff; color: #000; }
 .cn-cat.none { opacity: 0.45; }
 .cn-cnt { font-size: 9px; opacity: 0.7; }
+
+/* ---------------- timecode page */
+body:not(.mode-tc) .tc-only { display: none !important; }
+body.mode-tc #mixer, body.mode-tc #bottom-strip { display: none; }
+body.mode-tc #pane-output { position: absolute; left: 20px; bottom: 20px; width: 232px; height: 140px; flex: none; z-index: 5; background: #000c; border: 1px solid #3a3a3a; border-radius: 6px; padding: 3px; }
+#tc-editor { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: #0c0c0c; }
+.tc-bar { display: flex; align-items: center; gap: 8px; padding: 6px 8px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.tc-time { font: 600 22px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: 1px; padding: 3px 10px; background: #000; border: 1px solid #333; border-radius: 4px; color: #bbb; min-width: 160px; text-align: center; }
+.tc-time.run { color: #fff; border-color: #ff3b3b; }
+.tc-play { min-width: 40px; }
+.tc-status { font-size: 11px; }
+.tc-lvl { width: 60px; height: 6px; background: #222; border-radius: 3px; overflow: hidden; }
+.tc-lvl > div { height: 100%; width: 0; background: #7ed957; }
+.tc-body { flex: 1; display: flex; min-height: 0; }
+.tc-songs { width: 252px; flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--panel2); padding-bottom: 156px; min-height: 0; }
+.tc-shead { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.tc-slist { flex: 1; overflow-y: auto; min-height: 0; }
+.tc-song { position: relative; padding: 6px 8px; border-bottom: 1px solid #1f1f1f; cursor: pointer; }
+.tc-song:hover { background: #1b1b1b; }
+.tc-song.sel { background: #262626; box-shadow: inset 3px 0 0 #fff; }
+.tc-sname { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 64px; font-size: 12px; }
+.tc-snum { display: inline-block; min-width: 18px; color: #888; }
+.tc-smeta { font-size: 10px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tc-sbtns { position: absolute; right: 4px; top: 5px; display: none; gap: 2px; }
+.tc-song:hover .tc-sbtns, .tc-song.sel .tc-sbtns { display: flex; }
+.tc-main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.tc-songbar { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.tc-name { width: 170px; font-weight: 600; }
+.tc-top { display: flex; border-bottom: 1px solid var(--line); }
+.tc-tophead { flex: none; padding: 6px; border-right: 1px solid var(--line); background: var(--panel2); }
+.tc-topcv { flex: 1; min-width: 0; height: 120px; display: block; cursor: text; }
+.tc-tracks { flex: 1; overflow-y: auto; min-height: 0; position: relative; }
+.tc-tin { position: relative; }
+.tc-heads { position: absolute; left: 0; top: 0; border-right: 1px solid var(--line); background: var(--panel2); }
+.tc-lanes { position: absolute; left: 230px; right: 0; top: 0; width: calc(100% - 230px); display: block; }
+.tc-thead { display: flex; align-items: center; gap: 4px; padding: 0 6px; border-bottom: 1px solid #1f1f1f; border-left: 3px solid var(--cc); box-sizing: border-box; cursor: pointer; }
+.tc-thead.sel { background: #222; }
+.tc-thead.off .tc-tlabel { opacity: 0.45; }
+.tc-tlabel { flex: 1; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tc-tbtns { display: flex; gap: 2px; }
+.tc-tbtns .icon { padding: 1px 5px; font-size: 11px; }
+.tc-tbtns .icon.on { color: #7ed957; }
+.tc-poplist { max-height: 380px; overflow-y: auto; display: flex; flex-direction: column; }
+.tc-popgrp { font-size: 10px; color: #888; padding: 6px 2px 2px; text-transform: uppercase; letter-spacing: 0.5px; }
+.tc-popitem { text-align: left; border: none; background: none; padding: 3px 6px; font-size: 12px; }
+.tc-popitem:hover { background: #2a2a2a; }

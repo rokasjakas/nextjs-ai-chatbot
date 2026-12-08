@@ -1,3 +1,4 @@
+import { newTimecode, timecodeJSON } from './timecode.js';
 // Project state: layers, master, mapping, scenes. Serialization + scene recall with crossfade.
 import { Deck, Effect } from './layers.js';
 import { EFFECT_MAP } from './effects.js';
@@ -56,6 +57,7 @@ export class Project {
     this.controls = {}; // MIDI / keyboard mappings of buttons (scenes, tap...): id -> {midi, kbd}
     this.transition = null;
     this.knobs = newKnobs();
+    this.timecode = newTimecode();
   }
 
   static demo() {
@@ -100,6 +102,7 @@ export class Project {
       sceneFade: this.sceneFade,
       controls: this.controls,
       knobs: this.knobs,
+      timecode: timecodeJSON(this.timecode),
     };
   }
 
@@ -118,6 +121,7 @@ export class Project {
     p.sceneFade = j.sceneFade ?? 1.5;
     p.controls = j.controls || {};
     p.knobs = loadKnobs(j.knobs);
+    p.timecode = newTimecode(j.timecode || {});
     return p;
   }
 
