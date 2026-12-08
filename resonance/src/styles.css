@@ -537,3 +537,28 @@ body.mode-tc #pane-output { position: absolute; left: 20px; bottom: 20px; width:
 .psec-head:hover { background: #2a2a2a; }
 .psec-body.hidden { display: none; }
 #pane-output:fullscreen { background: #000; display: flex; align-items: center; justify-content: center; padding: 0; }
+
+/* ---- parameter animation (every parameter, collapsed by default) */
+.param .animbtn { font-size: 9px; padding: 0 3px; line-height: 14px; color: var(--dim); min-width: 14px; }
+.param .animbtn.open { color: var(--text, #ddd); }
+.param .animbtn.on { color: #111; background: var(--accent); border-color: var(--accent); }
+.param:has(> select) > .pv { justify-content: flex-end; }
+.anim-panel { grid-column: 1 / -1; background: #151515; border: 1px solid #2a2a2a; border-radius: 3px; padding: 5px 6px; margin: 2px 0 4px; display: flex; flex-direction: column; gap: 5px; font-size: 11px; }
+.an-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.an-tr { flex-wrap: wrap; }
+.an-l { color: var(--dim); width: 48px; flex: none; }
+.an-sp { flex: 1; }
+.an-bar { position: relative; flex: 1; height: 18px; cursor: ew-resize; touch-action: none; }
+.an-bar::before { content: ''; position: absolute; left: 0; right: 0; top: 7px; height: 4px; background: #0b0b0b; border-radius: 2px; }
+.an-range { position: absolute; top: 7px; height: 4px; background: #3a3a3a; }
+.an-in, .an-out { position: absolute; bottom: 0; width: 0; height: 0; border-bottom: 7px solid var(--accent); }
+.an-in { border-left: 7px solid transparent; transform: translateX(-7px); }
+.an-out { border-right: 7px solid transparent; }
+.an-head { position: absolute; top: 0; width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-top: 7px solid var(--accent); transform: translateX(-6px); }
+.an-t { font-size: 10px; padding: 1px 5px; line-height: 14px; }
+.an-t.on { color: #111; background: var(--accent); border-color: var(--accent); }
+.an-s { font-size: 10px; padding: 0 4px; line-height: 14px; }
+.an-sel { font-size: 10px; padding: 0 2px; max-width: 92px; }
+.anim-panel .an-sel { grid-column: auto; }
+.an-num { font-variant-numeric: tabular-nums; min-width: 34px; text-align: right; cursor: text; }
+.an-range-in { flex: 1; min-width: 40px; }

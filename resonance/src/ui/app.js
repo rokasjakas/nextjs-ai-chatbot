@@ -4,7 +4,7 @@ import { Project, SCENE_SLOTS } from '../engine/project.js';
 import { Deck, Layer, MAX_NODES, Effect, BLEND_MODES, SOURCE_TYPES, DEFAULT_SHADER, clipLabel, AUTO_ADVANCE } from '../engine/layers.js';
 import { GENERATORS } from '../engine/generators.js';
 import { EFFECTS } from '../engine/effects.js';
-import { makeParams } from '../engine/params.js';
+import { makeParams, animateAll } from '../engine/params.js';
 import { makeSlice, resampleSlice } from '../engine/mapping.js';
 import { Midi } from '../engine/midi.js';
 import { h, select, field, paramControl, vFader, liveEl, updateLive, openPopover, closePopover, getPalettes, setPalettes, askFields, askText } from './widgets.js';
@@ -205,6 +205,7 @@ class App {
       this.renderer.compPreview = this._cpFrame % 2 ? null : { w, h: hh, draw: (src, sy, sw, sh) => this.compCtx.drawImage(src, 0, sy, sw, sh, 0, 0, w, hh) };
     } else this.renderer.compPreview = null;
 
+    animateAll(dt, m.beats);
     try { this.tc.update(dt); } catch (e) { console.error(e); }
     try {
       this.renderer.render(this.project, a.values, m, dt, now);
@@ -362,7 +363,7 @@ class App {
 
     const ctr = $('audio-controls');
     ctr.innerHTML = '';
-    ctr.append(paramControl(this.audioParams.gain, this, { noMod: true }), paramControl(this.audioParams.smoothing, this, { noMod: true }));
+    ctr.append(paramControl(this.audioParams.gain, this, { noMod: true, noAnim: true }), paramControl(this.audioParams.smoothing, this, { noMod: true, noAnim: true }));
     const agc = h('button', { class: 'toggle small' + (this.audio.agc ? ' on' : ''), title: 'Auto gain: normalise each band to its recent peak' }, 'AGC');
     agc.onclick = () => { this.audio.agc = !this.audio.agc; agc.classList.toggle('on', this.audio.agc); };
     ctr.append(agc);

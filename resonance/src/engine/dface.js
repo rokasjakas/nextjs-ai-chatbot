@@ -6,7 +6,7 @@
 // - Eyes can glow in their own colour; every reaction can follow the music (bass / mid / high with
 //   sensitivity, threshold, attack and release) or be switched off.
 import { Program } from './gl.js';
-import { buildHead, HEAD_C } from './dface-mesh.js';
+import { buildHead, HEAD_C, NECK_Y } from './dface-mesh.js';
 
 const TW = 1024; // data texture width
 
@@ -19,15 +19,15 @@ vec3 qrot(vec4 q, vec3 v){ return v + 2.0*cross(q.xyz, cross(q.xyz, v) + q.w*v);
 const HEAD_VS = `#version 300 es
 precision highp float; precision highp int;
 layout(location=0) in vec3 aPos; layout(location=1) in vec3 aBary; layout(location=2) in vec3 aE; layout(location=3) in vec3 aO;
-layout(location=4) in float aEye; layout(location=5) in float aTri; layout(location=6) in vec3 aN; layout(location=7) in vec3 aC;
+layout(location=4) in float aEye; layout(location=5) in float aTri; layout(location=6) in vec3 aN; layout(location=7) in vec3 aC; layout(location=12) in float aTone;
 uniform sampler2D uState;
 ${COMMON}
-out vec3 vW; out vec3 vB; flat out vec3 vE; flat out vec3 vO; out float vEye; flat out vec3 vN; out float vA; flat out float vFrag;
+out vec3 vW; out vec3 vB; flat out vec3 vE; flat out vec3 vO; out float vEye; flat out vec3 vN; out float vA; flat out float vFrag; flat out float vTone;
 void main(){
   int t = int(aTri + 0.5);
   float g = texelFetch(uState, ivec2(t % ${TW}, t / ${TW}), 0).x;
   vec3 p = aC + (aPos - aC)*g;
-  vW = p; vB = aBary; vE = aE; vO = aO; vEye = aEye; vN = aN; vA = 1.0; vFrag = 0.0;
+  vW = p; vB = aBary; vE = aE; vO = aO; vEye = aEye; vN = aN; vA = 1.0; vFrag = 0.0; vTone = aTone;
   gl_Position = g <= 0.0 ? vec4(2.0, 2.0, 2.0, 1.0) : uVP*vec4(p, 1.0);
 }`;
 // flying fragments: instanced copies of triangles (the triangle data comes from a texture)
@@ -36,7 +36,7 @@ precision highp float; precision highp int;
 layout(location=8) in float iTri; layout(location=9) in vec3 iOff; layout(location=10) in vec4 iQ; layout(location=11) in float iA;
 uniform sampler2D uTris;
 ${COMMON}
-out vec3 vW; out vec3 vB; flat out vec3 vE; flat out vec3 vO; out float vEye; flat out vec3 vN; out float vA; flat out float vFrag;
+out vec3 vW; out vec3 vB; flat out vec3 vE; flat out vec3 vO; out float vEye; flat out vec3 vN; out float vA; flat out float vFrag; flat out float vTone;
 vec4 tx(int i){ return texelFetch(uTris, ivec2(i % ${TW}, i / ${TW}), 0); }
 void main(){
   int t = int(iTri + 0.5), k = gl_VertexID;
@@ -45,19 +45,18 @@ void main(){
   vec4 pk = k == 0 ? p0 : k == 1 ? p1 : p2;
   float s = length(iQ); vec4 q = iQ/max(s, 1e-6);
   vec3 n = normalize(cross(p1.xyz - p0.xyz, p2.xyz - p0.xyz));
-  if(dot(n, c - vec3(${HEAD_C.join(', ')})) < 0.0) n = -n;
   vec3 p = c + iOff + qrot(q, (pk.xyz - c)*s);
   vW = p; vB = vec3(k == 0 ? 1.0 : 0.0, k == 1 ? 1.0 : 0.0, k == 2 ? 1.0 : 0.0);
-  vE = ed.xyz; float o = ed.w; vO = vec3(mod(o, 2.0), mod(floor(o/2.0), 2.0), floor(o/4.0));
+  vE = ed.xyz; float o = mod(ed.w, 8.0); vTone = floor(ed.w/8.0); vO = vec3(mod(o, 2.0), mod(floor(o/2.0), 2.0), floor(o/4.0));
   vEye = pk.w; vN = qrot(q, n); vA = iA; vFrag = 1.0;
   gl_Position = uVP*vec4(p, 1.0);
 }`;
 const FS = `#version 300 es
 precision highp float; precision highp int;
-in vec3 vW; in vec3 vB; flat in vec3 vE; flat in vec3 vO; in float vEye; flat in vec3 vN; in float vA; flat in float vFrag;
+in vec3 vW; in vec3 vB; flat in vec3 vE; flat in vec3 vO; in float vEye; flat in vec3 vN; in float vA; flat in float vFrag; flat in float vTone;
 uniform sampler2D uEdges;
 uniform vec3 uEye, uL1, uL2, uMat, uLineBase, uLineAct, uEyeCol;
-uniform float uAmb, uContrast, uSpec, uTime, uLineW, uLineBright, uGlow, uGlowR, uTrail, uAfter, uAudLine, uAudColor, uAudGlow, uEyeAmt, uNeck0, uNeck1, uInside;
+uniform float uAmb, uContrast, uSpec, uTime, uLineW, uLineBright, uGlow, uGlowR, uTrail, uAfter, uAudLine, uAudColor, uAudGlow, uEyeAmt, uNeck0, uNeck1, uInside, uFacet;
 uniform int uMode;
 out vec4 fragColor;
 void main(){
@@ -69,7 +68,9 @@ void main(){
   float d1 = max(dot(fn, uL1), 0.0), d2 = max(dot(fn, uL2), 0.0);
   float sh = uAmb + (1.0 - uAmb)*(0.82*d1 + 0.3*d2);
   float sp = pow(max(dot(reflect(-uL1, fn), V), 0.0), 28.0)*uSpec;
-  vec3 col = pow(uMat*sh, vec3(uContrast)) + sp;
+  // the model's six graphite shades give each facet its own tone
+  float tone = 1.0 + uFacet*((0.23 + vTone*0.048)/0.35 - 1.0);
+  vec3 col = pow(uMat*tone*sh, vec3(uContrast)) + sp;
   if(inside) col *= vFrag > 0.5 ? 0.45 : uInside;   // the hollow inside, seen through a hole
   // the nearest true polygon edge, in pixels
   vec3 fw = max(fwidth(vB), vec3(1e-6));
@@ -164,7 +165,7 @@ export class DigitalFace {
     this.M = M; this.detail = detail;
     const nt = M.nt, P = M.pos, T = M.tris;
     // per vertex (3 per triangle): pos 3, bary 3, edge ids 3, edge orientation 3, eye 1, tri 1, normal 3, centre 3 = 20
-    const S = 20, data = new Float32Array(nt * 3 * S);
+    const S = 21, data = new Float32Array(nt * 3 * S);
     const triTex = new Float32Array(Math.ceil((nt * 4) / TW) * TW * 4);
     this.cent = new Float32Array(nt * 3); this.nrm = new Float32Array(nt * 3); this.dirC = new Float32Array(nt * 3);
     for (let t = 0; t < nt; t++) {
@@ -172,17 +173,16 @@ export class DigitalFace {
       const p = v.map((i) => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]]);
       const c = [0, 1, 2].map((d) => (p[0][d] + p[1][d] + p[2][d]) / 3);
       let n = norm3(cross3([p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]], [p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2]]));
-      if (dot3(n, [c[0] - HEAD_C[0], c[1] - HEAD_C[1], c[2] - HEAD_C[2]]) < 0) n = [-n[0], -n[1], -n[2]];
       const e = [M.triE[t * 3], M.triE[t * 3 + 1], M.triE[t * 3 + 2]];
       // orientation: is corner (k+1)%3 the edge's first vertex?
       const o = [0, 1, 2].map((k) => (M.ea[e[k]] === v[(k + 1) % 3] ? 1 : 0));
       for (let k = 0; k < 3; k++) {
         const b = (t * 3 + k) * S;
         data.set(p[k], b); data[b + 3 + k] = 1; data.set(e, b + 6); data.set(o, b + 9);
-        data[b + 12] = M.eyeW[v[k]]; data[b + 13] = t; data.set(n, b + 14); data.set(c, b + 17);
+        data[b + 12] = M.eyeW[v[k]]; data[b + 13] = t; data.set(n, b + 14); data.set(c, b + 17); data[b + 20] = M.tone[t];
         triTex.set([...p[k], M.eyeW[v[k]]], (t * 4 + k) * 4);
       }
-      triTex.set([e[0], e[1], e[2], o[0] + o[1] * 2 + o[2] * 4], (t * 4 + 3) * 4);
+      triTex.set([e[0], e[1], e[2], o[0] + o[1] * 2 + o[2] * 4 + M.tone[t] * 8], (t * 4 + 3) * 4);
       this.cent.set(c, t * 3); this.nrm.set(n, t * 3);
       this.dirC.set(norm3([c[0] - HEAD_C[0], c[1] - HEAD_C[1], c[2] - HEAD_C[2]]), t * 3);
     }
@@ -192,7 +192,7 @@ export class DigitalFace {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
     const at = (loc, n, off) => { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, n, gl.FLOAT, false, S * 4, off * 4); };
-    at(0, 3, 0); at(1, 3, 3); at(2, 3, 6); at(3, 3, 9); at(4, 1, 12); at(5, 1, 13); at(6, 3, 14); at(7, 3, 17);
+    at(0, 3, 0); at(1, 3, 3); at(2, 3, 6); at(3, 3, 9); at(4, 1, 12); at(5, 1, 13); at(6, 3, 14); at(7, 3, 17); at(12, 1, 20);
     gl.bindVertexArray(null);
     const mkTex = (w, h, fmt, ifmt, type, src) => {
       const tx = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tx);
@@ -287,7 +287,7 @@ export class DigitalFace {
       const d = dot3([this.dirC[t * 3], this.dirC[t * 3 + 1], this.dirC[t * 3 + 2]], zd);
       let z = sstep(th - soft, th + soft, d);
       const y = this.cent[t * 3 + 1];
-      z = Math.max(z, prm.zNeck * sstep(-1.0, -1.9, y));      // the neck crumbles from the bottom
+      z = Math.max(z, prm.zNeck * sstep(NECK_Y + 0.75, NECK_Y + 0.05, y));      // the neck crumbles from the bottom
       this.zone[t] = z;
       if (z > 0.01) this.zoneList.push(t);
     }
@@ -430,7 +430,7 @@ export class DigitalFace {
   // ------------------------------------------------ every frame
   step(prm, a, dt, time, quad, target, hsv) {
     const gl = this.gl;
-    this._mesh(Math.max(0, Math.min(2, Math.round(prm.detail))));
+    this._mesh(0);
     this._zone(prm);
     const simDt = prm.freeze >= 0.5 ? 0 : Math.min(dt, 0.1);
     this.t += simDt;
@@ -496,7 +496,7 @@ export class DigitalFace {
         .f1('uTrail', Math.max(0.02, prm.lLen / Math.max(0.05, prm.lSpeed))).f1('uAfter', prm.lFade)
         .f1('uAudLine', prm.lMode === 1 || prm.lMode === 3 ? aLine : 0).f1('uAudColor', prm.lMode === 1 || prm.lMode === 3 ? aCol : aCol * 0.5).f1('uAudGlow', aGlow)
         .f1('uEyeAmt', prm.eyeOn >= 0.5 ? prm.eyeGlow * (1 + aEye * 3) : 0)
-        .f1('uNeck0', -2.15).f1('uNeck1', -2.15 + Math.max(0.05, prm.neckFade)).f1('uInside', 0.05)
+        .f1('uNeck0', NECK_Y - 0.02).f1('uNeck1', NECK_Y + Math.max(0.05, prm.neckFade)).f1('uInside', 0.05).f1('uFacet', prm.facet)
         .i1('uMode', Math.round(prm.lMode));
       p.tex('uEdges', 1, this.eTex);
     };
@@ -547,12 +547,12 @@ export const DFACE_GENERATOR = {
     O('autoRot', 'Auto rotate', ['Off', 'On'], 0),
     P('rotSpeed', 'Auto rotate speed', -0.3, 0.3, 0.04, { integrate: true }),
     // look
-    O('detail', 'Polygon detail', ['Big polygons', 'Medium', 'Fine'], 1, { sec: 'Face' }),
-    P('matHue', 'Surface colour', 0, 1, 0.6), P('matSat', 'Surface saturation', 0, 1, 0), P('matBright', 'Surface brightness', 0, 1.5, 0.86),
-    P('amb', 'Ambient light', 0, 1, 0.12),
+    P('facet', 'Facet tone variation', 0, 2, 0.6, { sec: 'Face' }),
+    P('matHue', 'Surface colour', 0, 1, 0.6), P('matSat', 'Surface saturation', 0, 1, 0), P('matBright', 'Surface brightness', 0, 1.5, 1),
+    P('amb', 'Ambient light', 0, 1, 0.2),
     P('light', 'Light side', -1, 1, 0.42),
     P('lightH', 'Light height', -1, 2, 0.85),
-    P('contrast', 'Shading contrast', 0.5, 2.5, 1.3),
+    P('contrast', 'Shading contrast', 0.5, 2.5, 1.15),
     P('spec', 'Shine', 0, 1, 0.12),
     P('neckFade', 'Neck fade into black', 0.05, 1.5, 0.55),
     // fragments
@@ -560,10 +560,10 @@ export const DFACE_GENERATOR = {
     O('freeze', 'Freeze motion', ['Off', 'Frozen'], 0),
     P('zYaw', 'Break zone direction', -1, 1, -0.62),
     P('zPitch', 'Break zone height', -1, 1, 0.05),
-    P('zSize', 'Break zone size', 0, 1, 0.42),
+    P('zSize', 'Break zone size', 0, 1, 0.3),
     P('zSoft', 'Break zone softness', 0, 1, 0.22),
     P('zNeck', 'Neck crumbles', 0, 1, 0.8),
-    P('fRate', 'Detach rate (per second)', 0, 400, 55),
+    P('fRate', 'Detach rate (per second)', 0, 400, 40),
     P('maxFrag', 'Max fragments at once', 10, 6000, 900),
     P('fSize', 'Fragment size', 0.2, 2, 0.85),
     P('fSizeRnd', 'Size randomness', 0, 1, 0.35),

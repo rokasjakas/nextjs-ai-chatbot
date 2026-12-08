@@ -34,6 +34,7 @@ export class Param {
     this.default = def.value ?? def.default ?? this.min;
     this.value = this.default;
     this.mod = { src: 'none', amount: 0.5, rate: 1, smooth: 0.15, lo: 40, hi: 90 };
+    this.anim = null; // parameter animation (Resolume-style): see animDefaults()
     this.midi = null; // {type:'cc'|'note', ch, num}
     this.kbd = null; // keyboard key code (KEYBOARD MAP)
     this.current = this.value; // value after modulation (for UI meters)
@@ -55,6 +56,7 @@ export class Param {
     if (s.mod) this.mod = { ...this.mod, ...s.mod };
     if (s.midi) this.midi = s.midi;
     if (s.kbd) this.kbd = s.kbd;
+    if (s.anim) this.anim = { ...animDefaults(), ...s.anim };
     if (s.spd && this.spd) this.spd.load(s.spd);
     // saturation / brightness of a hue-only colour (see linkColors)
     if (s.cs !== undefined) { this._cs = s.cs; this.vSat?.load(s.cs); }
@@ -65,6 +67,7 @@ export class Param {
     if (this.mod.src !== 'none') o.mod = this.mod;
     if (this.midi) o.midi = this.midi;
     if (this.kbd) o.kbd = this.kbd;
+    if (this.anim && (this.anim.play || !isDefaultAnim(this.anim))) o.anim = { ...this.anim };
     if (this.spd) { const j = this.spd.toJSON(); if (j.value !== 0 || j.mod || j.midi || j.kbd) o.spd = j; }
     for (const [k, q] of [['cs', this.vSat], ['cb', this.vBright]]) if (q) { const j = q.toJSON(); if (j.value !== 1 || j.mod || j.midi || j.kbd) o[k] = j; }
     return o;
@@ -115,8 +118,48 @@ export class Param {
     }
     return v;
   }
+  // ---- parameter animation: the value travels between In and Out (normalized range) by itself
+  animState() { return (this.anim ??= animDefaults()); }
+  _animate(m, dt) {
+    const a = this.anim;
+    let step;
+    if (a.unit === 'beat') {
+      const b = m?.beats ?? 0;
+      step = this._ab === undefined ? 0 : Math.max(0, Math.min(4, b - this._ab));
+      this._ab = b;
+    } else step = dt;
+    const dur = Math.max(0.01, a.dur);
+    let pos = a.pos + (step * a.speed * a.play) / dur;
+    if (a.mode === 'loop') pos = ((pos % 1) + 1) % 1;
+    else if (a.mode === 'bounce') { if (pos > 1) { pos = 2 - pos; a.play = -1; } else if (pos < 0) { pos = -pos; a.play = 1; } }
+    else if (a.mode === 'once') { if (pos >= 1 || pos <= 0) { pos = Math.min(1, Math.max(0, pos)); a.play = 0; } }
+    else if (a.mode === 'random') {
+      // a new random target every period; it glides there (smooth = how much of the period it takes)
+      a._rt = (a._rt ?? 0) + (step * a.speed) / dur;
+      if (a._to === undefined || a._rt >= 1) { a._rt %= 1; a._from = a.pos; a._to = Math.random(); }
+      const k = Math.min(1, a._rt / Math.max(0.001, a.smooth));
+      pos = a._from + (a._to - a._from) * k * k * (3 - 2 * k);
+    }
+    a.pos = Math.min(1, Math.max(0, pos));
+    this.setAnimPos(a.pos);
+  }
+  setAnimPos(pos) {
+    const a = this.animState();
+    a.pos = pos;
+    const n = a.in + (a.out - a.in) * pos;
+    if (this.options) { const i = Math.round(n * (this.options.length - 1)); this.set(+this.options[Math.max(0, Math.min(this.options.length - 1, i))][0]); }
+    else this.setNormalized(n);
+  }
   dispose() { registry.delete(this.id); this.spd?.dispose(); this.vSat?.dispose(); this.vBright?.dispose(); }
 }
+
+// called once per frame by the app: every playing parameter animation moves (whether or not it is on screen)
+export function animateAll(dt, beats) {
+  const m = { beats };
+  for (const p of registry.values()) if (p.anim?.play) p._animate(m, dt);
+}
+export function animDefaults() { return { play: 0, mode: 'bounce', unit: 'sec', in: 0, out: 1, pos: 0, dur: 4, speed: 1, smooth: 0.5 }; }
+function isDefaultAnim(a) { const d = animDefaults(); return ['mode', 'unit', 'in', 'out', 'dur', 'speed', 'smooth'].every((k) => a[k] === d[k]); }
 
 function frac(x) { return x - Math.floor(x); }
 export function modSignal(src, m, rate = 1, mod = null) {

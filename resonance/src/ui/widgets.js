@@ -73,8 +73,11 @@ export function paramControl(p, app, opts = {}) {
   if (p.color && !opts.inColor) return colorControl(p, app, opts);
   if (p.spd && !opts.noSpd) return h('div', { class: 'param-pair' }, paramControl(p, app, { ...opts, noSpd: true }), paramControl(p.spd, app, opts));
   if (p.options) {
-    const el = h('div', { class: 'param' }, h('span', { class: 'pl' }, p.label), h('span'),
-      select(p.options.map(([v, l]) => [String(v), l]), String(p.value), (v) => { p.set(+v); opts.onchange?.(); }));
+    const sel = select(p.options.map(([v, l]) => [String(v), l]), String(p.value), (v) => { p.set(+v); opts.onchange?.(); });
+    const el = h('div', { class: 'param' }, h('span', { class: 'pl' }, p.label), h('span', { class: 'pv' }), sel);
+    let lastO = p.value;
+    live.add({ el, update() { if (p.value !== lastO) { lastO = p.value; sel.value = String(p.value); } } });
+    if (!opts.noAnim) attachAnim(el, el.querySelector('.pv'), p, opts);
     return el;
   }
   const fill = h('div', { class: 'fill' });
@@ -140,7 +143,114 @@ export function paramControl(p, app, opts = {}) {
   track.addEventListener('contextmenu', (e) => learnMenu(e, p, app));
   modBtn.addEventListener('click', () => openModPopover(modBtn, p));
   app.cmap?.bind(el, app.cmap.param(p));
+  if (!opts.noAnim) attachAnim(el, el.querySelector('.pv'), p, opts);
   return el;
+}
+
+// ------------------------------------------------------------------ parameter animation (every parameter)
+// A small ▸ button opens a panel under the parameter: Position bar with In / Out range and a play head,
+// transport (reverse / pause / play), mode (bounce / loop / random / once), duration in seconds or beats, speed.
+// Collapsed by default; a playing animation lights the button.
+const ANIM_MODES = [['bounce', '↔ Bounce'], ['loop', '⟳ Loop'], ['random', '⤨ Random'], ['once', '→ Play once']];
+function attachAnim(el, pv, p, opts) {
+  const btn = h('button', { class: 'animbtn', title: 'Parameter animation (play the value between In and Out)' }, '▸');
+  pv.append(btn);
+  let panel = null;
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (panel) { panel.remove(); panel = null; btn.classList.remove('open'); btn.textContent = '▸'; return; }
+    panel = animPanel(p, opts);
+    el.append(panel); btn.classList.add('open'); btn.textContent = '▾';
+  });
+  let last = null;
+  live.add({ el, update() { const on = !!p.anim?.play; if (on !== last) { btn.classList.toggle('on', on); last = on; } } });
+}
+export function animPanel(p, opts = {}) {
+  const a = p.animState();
+  const changed = () => opts.onchange?.();
+  const startFromValue = () => {
+    if (p.options) { const i = p.options.findIndex(([v]) => +v === p.value); const n = i < 0 ? 0 : i / Math.max(1, p.options.length - 1); a.pos = Math.min(1, Math.max(0, (n - a.in) / ((a.out - a.in) || 1))); }
+    else a.pos = Math.min(1, Math.max(0, (p.normalized - a.in) / ((a.out - a.in) || 1)));
+    a._to = undefined; p._ab = undefined;
+  };
+  // position bar
+  const range = h('div', { class: 'an-range' });
+  const hIn = h('div', { class: 'an-in', title: 'In (drag)' }), hOut = h('div', { class: 'an-out', title: 'Out (drag)' });
+  const head = h('div', { class: 'an-head', title: 'Play head (drag to scrub)' });
+  const bar = h('div', { class: 'an-bar' }, range, hIn, hOut, head);
+  const nx = (e) => { const r = bar.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); };
+  let drag = null;
+  bar.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    bar.setPointerCapture(e.pointerId);
+    const x = nx(e), r = bar.getBoundingClientRect(), y = e.clientY - r.top;
+    const pick = [['in', a.in], ['out', a.out]].sort((u, v) => Math.abs(u[1] - x) - Math.abs(v[1] - x))[0];
+    drag = y > r.height * 0.5 && Math.abs(pick[1] - x) * r.width < 14 ? pick[0] : 'head';
+    move(e);
+  });
+  const move = (e) => {
+    if (!drag) return;
+    const x = nx(e);
+    if (drag === 'in') { a.in = x; a._to = undefined; }
+    else if (drag === 'out') { a.out = x; a._to = undefined; }
+    else { const d = a.out - a.in; p.setAnimPos(Math.abs(d) < 1e-6 ? 0 : Math.min(1, Math.max(0, (x - a.in) / d))); a._to = undefined; }
+    changed();
+  };
+  bar.addEventListener('pointermove', move);
+  bar.addEventListener('pointerup', () => { drag = null; });
+  // transport
+  const bRev = h('button', { class: 'an-t', title: 'Play backwards' }, '◀');
+  const bPause = h('button', { class: 'an-t', title: 'Pause (the value stays)' }, '❚❚');
+  const bPlay = h('button', { class: 'an-t', title: 'Play' }, '▶');
+  const play = (d) => { if (!a.play) startFromValue(); if (a.mode === 'once' && ((d > 0 && a.pos >= 1) || (d < 0 && a.pos <= 0))) a.pos = d > 0 ? 0 : 1; a.play = d; changed(); };
+  bRev.onclick = () => play(-1); bPlay.onclick = () => play(1); bPause.onclick = () => { a.play = 0; changed(); };
+  const mode = select(ANIM_MODES, a.mode, (v) => { a.mode = v; a._to = undefined; smRow.style.display = v === 'random' ? '' : 'none'; changed(); }, { class: 'an-sel', title: 'Play mode' });
+  const unit = select([['sec', 'Seconds'], ['beat', 'Beats (BPM)']], a.unit, (v) => { a.unit = v; p._ab = undefined; durV.textContent = durTxt(); changed(); }, { class: 'an-sel', title: 'Duration in seconds or synced to the BPM' });
+  const durTxt = () => (a.unit === 'beat' ? +a.dur.toFixed(3) + ' beats' : +a.dur.toFixed(3) + ' s');
+  const durV = h('span', { class: 'an-num', title: 'Duration of one pass · double-click to type' }, durTxt());
+  const setDur = (d) => { a.dur = Math.min(3600, Math.max(0.01, d)); durV.textContent = durTxt(); changed(); };
+  const sb = (t, f, title) => h('button', { class: 'an-s', title, onclick: f }, t);
+  const stepD = () => (a.unit === 'beat' ? 1 : a.dur >= 10 ? 1 : 0.1);
+  numEdit(durV, () => a.dur, setDur);
+  // speed
+  const spV = h('span', { class: 'an-num', title: 'Speed · double-click to type' }, +a.speed.toFixed(2) + '');
+  const spR = h('input', { type: 'range', min: 0, max: 10, step: 0.01, value: a.speed, class: 'an-range-in' });
+  const setSp = (v) => { a.speed = Math.min(10, Math.max(0, +(+v).toFixed(3))); spV.textContent = +a.speed.toFixed(2) + ''; spR.value = a.speed; changed(); };
+  spR.oninput = () => setSp(spR.value);
+  numEdit(spV, () => a.speed, setSp);
+  const smV = h('span', { class: 'an-num' }, Math.round(a.smooth * 100) + '%');
+  const smR = h('input', { type: 'range', min: 0, max: 1, step: 0.01, value: a.smooth, class: 'an-range-in', oninput: (e) => { a.smooth = +e.target.value; smV.textContent = Math.round(a.smooth * 100) + '%'; changed(); } });
+  const smRow = h('div', { class: 'an-row', style: a.mode === 'random' ? '' : 'display:none' }, h('span', { class: 'an-l' }, 'Glide'), smV, smR);
+  const panel = h('div', { class: 'anim-panel' },
+    h('div', { class: 'an-row' }, h('span', { class: 'an-l' }, 'Position'), bar),
+    h('div', { class: 'an-row an-tr' }, bRev, bPause, bPlay, mode, unit, h('span', { class: 'an-sp' }), durV,
+      sb('−', () => setDur(a.dur - stepD()), 'Shorter'), sb('+', () => setDur(a.dur + stepD()), 'Longer'), sb('/2', () => setDur(a.dur / 2), 'Half the duration'), sb('×2', () => setDur(a.dur * 2), 'Double the duration')),
+    h('div', { class: 'an-row' }, h('span', { class: 'an-l' }, 'Speed'), spV, sb('−', () => setSp(a.speed - 0.1), 'Slower'), sb('+', () => setSp(a.speed + 0.1), 'Faster'), spR),
+    smRow);
+  for (const ev of ['pointerdown', 'dblclick', 'wheel', 'contextmenu']) panel.addEventListener(ev, (e) => e.stopPropagation());
+  let lp = null, li = null, lo = null, lpl = null;
+  live.add({ el: panel, update() {
+    if (a.pos !== lp || a.in !== li || a.out !== lo) {
+      const x = a.in + (a.out - a.in) * a.pos;
+      head.style.left = (x * 100).toFixed(2) + '%';
+      hIn.style.left = (a.in * 100).toFixed(2) + '%'; hOut.style.left = (a.out * 100).toFixed(2) + '%';
+      range.style.left = (Math.min(a.in, a.out) * 100).toFixed(2) + '%'; range.style.width = (Math.abs(a.out - a.in) * 100).toFixed(2) + '%';
+      lp = a.pos; li = a.in; lo = a.out;
+    }
+    if (a.play !== lpl) { bRev.classList.toggle('on', a.play < 0); bPause.classList.toggle('on', !a.play); bPlay.classList.toggle('on', a.play > 0); lpl = a.play; }
+  } });
+  return panel;
+}
+function numEdit(span, get, set) {
+  span.addEventListener('dblclick', (e) => {
+    e.stopPropagation();
+    const inp = h('input', { type: 'number', step: 'any', value: +get().toFixed(4), class: 'pv-edit' });
+    span.replaceWith(inp); inp.focus(); inp.select();
+    let closed = false;
+    const done = (ok) => { if (closed) return; closed = true; if (ok && inp.value !== '') set(+inp.value); inp.replaceWith(span); };
+    inp.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') done(true); if (ev.key === 'Escape') done(false); });
+    inp.addEventListener('blur', () => done(true));
+  });
 }
 
 export function openModPopover(anchor, p) {
