@@ -76,7 +76,7 @@ export function paramControl(p, app, opts = {}) {
   }
   const fill = h('div', { class: 'fill' });
   const cur = h('div', { class: 'cur' });
-  const track = h('div', { class: 'track', title: 'Drag (Shift = fine) · double-click = reset · right-click = learn MIDI / key (Shift = clear)' }, fill, cur);
+  const track = h('div', { class: 'track', title: 'Drag left/right (Shift = fine) · wheel = small steps · double-click = reset · right-click = learn MIDI / key (Shift = clear)' }, fill, cur);
   const val = h('span');
   const modBtn = h('button', { class: 'modbtn', title: 'Audio / LFO modulation' }, '~');
   const el = h('div', { class: 'param' }, h('span', { class: 'pl', title: p.label }, p.label), h('span', { class: 'pv' }, val, opts.noMod ? null : modBtn), track);
@@ -95,24 +95,41 @@ export function paramControl(p, app, opts = {}) {
   live.add(w);
   w.update();
 
-  let dragging = false, startX = 0, startN = 0;
+  // relative drag: the value never jumps to where you click. Full range = ~3 track widths (Shift = 10x finer).
+  // Mouse wheel = 1 % steps (Shift = 0.1 %). Double-click the number to type a value.
+  let dragging = false, lastX = 0;
   track.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
     track.setPointerCapture(e.pointerId);
-    dragging = true;
-    const r = track.getBoundingClientRect();
-    if (e.shiftKey) { startX = e.clientX; startN = p.normalized; }
-    else { p.setNormalized((e.clientX - r.left) / r.width); startX = e.clientX; startN = p.normalized; }
-    opts.onchange?.();
+    dragging = true; lastX = e.clientX;
   });
   track.addEventListener('pointermove', (e) => {
     if (!dragging) return;
     const r = track.getBoundingClientRect();
-    const k = e.shiftKey ? 0.1 : 1;
-    p.setNormalized(Math.min(1, Math.max(0, startN + ((e.clientX - startX) / r.width) * k)));
+    const k = e.shiftKey ? 0.03 : 0.33;
+    const dx = e.clientX - lastX; lastX = e.clientX;
+    if (!dx) return;
+    p.setNormalized(Math.min(1, Math.max(0, p.normalized + (dx / r.width) * k)));
     opts.onchange?.();
   });
   track.addEventListener('pointerup', () => { dragging = false; });
+  track.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const step = (e.shiftKey ? 0.001 : 0.01) * (e.deltaY < 0 ? 1 : -1);
+    if (p.int) p.set(p.value + Math.sign(step)); else p.setNormalized(Math.min(1, Math.max(0, p.normalized + step)));
+    opts.onchange?.();
+  }, { passive: false });
+  val.title = 'Double-click to type a value';
+  val.addEventListener('dblclick', (e) => {
+    e.stopPropagation();
+    const inp = h('input', { type: 'number', step: p.int ? 1 : 'any', value: +p.value.toFixed(4), class: 'pv-edit' });
+    val.replaceWith(inp);
+    inp.focus(); inp.select();
+    let closed = false;
+    const done = (ok) => { if (closed) return; closed = true; if (ok && inp.value !== '') p.set(+inp.value); inp.replaceWith(val); lastV = null; opts.onchange?.(); };
+    inp.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') done(true); if (ev.key === 'Escape') done(false); });
+    inp.addEventListener('blur', () => done(true));
+  });
   track.addEventListener('dblclick', () => { p.set(p.default); opts.onchange?.(); });
   track.addEventListener('contextmenu', (e) => learnMenu(e, p, app));
   modBtn.addEventListener('click', () => openModPopover(modBtn, p));
@@ -122,12 +139,16 @@ export function paramControl(p, app, opts = {}) {
 
 export function openModPopover(anchor, p) {
   openPopover(anchor, (pop) => {
+    const pct = (x) => Math.round(x * 100) + '%';
+    const amtV = h('span', { class: 'dim' }, pct(p.mod.amount));
+    const smV = h('span', { class: 'dim' }, (p.mod.smooth ?? 0.15).toFixed(2) + ' s');
     pop.append(
       h('div', { style: 'font-weight:700' }, 'Modulate: ' + p.label),
       field('Source', select(MOD_SOURCES, p.mod.src, (v) => { p.mod.src = v; })),
-      field('Amount', h('input', { type: 'range', min: -1, max: 1, step: 0.01, value: p.mod.amount, oninput: (e) => { p.mod.amount = +e.target.value; } })),
+      field('Amount', h('div', { class: 'group' }, h('input', { type: 'range', min: -1, max: 1, step: 0.005, value: p.mod.amount, style: 'flex:1', oninput: (e) => { p.mod.amount = +e.target.value; amtV.textContent = pct(p.mod.amount); } }), amtV)),
+      field('Smooth', h('div', { class: 'group' }, h('input', { type: 'range', min: 0, max: 1.5, step: 0.01, value: p.mod.smooth ?? 0.15, style: 'flex:1', oninput: (e) => { p.mod.smooth = +e.target.value; smV.textContent = p.mod.smooth.toFixed(2) + ' s'; } }), smV)),
       field('LFO length', select(LFO_RATES.map((r) => [String(r), r + (r === 1 ? ' beat' : ' beats')]), String(p.mod.rate), (v) => { p.mod.rate = +v; })),
-      h('div', { class: 'hint' }, 'Final value = slider + amount × range × source. LFOs and Random follow the BPM.'),
+      h('div', { class: 'hint' }, 'Amount is curved: low values move the parameter gently, 100 % = the full range. Smooth = how slowly it falls back after a hit (0 = raw, jumpy; 0.3–0.6 s = flowing). LFOs and Random follow the BPM.'),
     );
   });
 }

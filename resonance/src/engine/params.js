@@ -32,7 +32,7 @@ export class Param {
     this.options = def.options || null; // [[value,label],...] => select
     this.default = def.value ?? def.default ?? this.min;
     this.value = this.default;
-    this.mod = { src: 'none', amount: 0.5, rate: 1 };
+    this.mod = { src: 'none', amount: 0.5, rate: 1, smooth: 0.15 };
     this.midi = null; // {type:'cc'|'note', ch, num}
     this.kbd = null; // keyboard key code (KEYBOARD MAP)
     this.current = this.value; // value after modulation (for UI meters)
@@ -61,11 +61,31 @@ export class Param {
   setNormalized(n) { this.set(this.min + n * (this.max - this.min)); }
   get normalized() { return (this.value - this.min) / (this.max - this.min || 1); }
   evaluate(m) {
+    const now = performance.now() / 1000;
+    const dt = this._t ? Math.min(0.25, Math.max(0, now - this._t)) : 0;
+    this._t = now;
     let v = this.value;
+    const smoothable = !this.int && !this.options;
+    // glide: slider / MIDI moves never jump the picture, they ease in over ~60 ms
+    if (smoothable) {
+      if (this._b === undefined) this._b = v; else if (dt > 0) this._b += (v - this._b) * (1 - Math.exp(-dt / 0.06));
+      v = this._b;
+    }
     const src = this.mod.src;
     if (src !== 'none' && !this.options) {
-      const s = modSignal(src, m, this.mod.rate);
-      v += this.mod.amount * (this.max - this.min) * s;
+      let s = modSignal(src, m, this.mod.rate);
+      // smooth the audio / LFO signal: quick rise, then it falls back over "smooth" seconds,
+      // so the parameter follows the music evenly instead of flicking between nothing and maximum
+      const sm = this.mod.smooth ?? 0.15;
+      if (this._s === undefined) this._s = s;
+      else if (dt > 0) {
+        const tau = s > this._s ? Math.min(sm, 0.025) : sm;
+        this._s = tau > 0.001 ? this._s + (s - this._s) * (1 - Math.exp(-dt / tau)) : s;
+      }
+      s = this._s;
+      // amount response is curved: small amounts give fine, gentle movement, 100 % is still the full range
+      const a = this.mod.amount;
+      v += Math.sign(a) * a * a * (this.max - this.min) * s;
       v = Math.min(this.max, Math.max(this.min, v));
     }
     if (this.int) v = Math.round(v);

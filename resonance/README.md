@@ -53,6 +53,8 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - **Efektų presetai:** ☰ ant efekto kortelės → išsaugoti dabartinius nustatymus (su moduliacija), pritaikyti ar ištrinti. Presetai rodomi ir „+ Add effect…“ sąraše po efekto pavadinimu
 - **Node presetai:** „☰ Presets“ NODE skiltyje išsaugo visą node'ą (šaltinį, klipus, efektus, blend, feiderį). Galima pakeisti esamą node'ą presetu (bump / MIDI / klavišų priskyrimai lieka) arba pridėti naują per „+ Node“ → „★ Node preset…“
 - Presetai ir mėgstamiausi saugomi kompiuteryje ir kartu **įrašomi į projekto failą** (Save). Atidarius projektą kitame kompiuteryje jie pridedami automatiškai
+- **Tolygesnis valdymas:** slankiklis nebešoka į paspaudimo vietą, o tempiamas santykinai (visas diapazonas ≈ 3 slankiklio pločiai, Shift = 10× tiksliau). Pelės ratukas keičia 1 % žingsniais (Shift = 0.1 %), o du kartus spustelėjus skaičių galima įvesti tikslią reikšmę. Visi pokyčiai (ir per MIDI) įsibėgėja per ~60 ms, todėl vaizdas nebešokinėja
+- **Tolygesnė garso moduliacija:** signalas išlyginamas (greitai pakyla, lėtai nusileidžia per *Smooth* laiką). *Amount* kreivė netiesinė: mažos reikšmės duoda švelnų judesį, 100 % = visas diapazonas
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**
