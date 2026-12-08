@@ -34,6 +34,7 @@ export class Param {
     this.value = this.default;
     this.mod = { src: 'none', amount: 0.5, rate: 1 };
     this.midi = null; // {type:'cc'|'note', ch, num}
+    this.kbd = null; // keyboard key code (KEYBOARD MAP)
     this.current = this.value; // value after modulation (for UI meters)
     if (saved) this.load(saved);
     registry.set(this.id, this);
@@ -43,11 +44,13 @@ export class Param {
     if (s.value !== undefined) this.value = s.value;
     if (s.mod) this.mod = { ...this.mod, ...s.mod };
     if (s.midi) this.midi = s.midi;
+    if (s.kbd) this.kbd = s.kbd;
   }
   toJSON() {
     const o = { value: this.value };
     if (this.mod.src !== 'none') o.mod = this.mod;
     if (this.midi) o.midi = this.midi;
+    if (this.kbd) o.kbd = this.kbd;
     return o;
   }
   set(v) {

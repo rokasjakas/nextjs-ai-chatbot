@@ -24,7 +24,7 @@ void main(){ vec2 uv = vUv; float r = uMediaAspect/uCompAspect;
 
 const COMPOSITE_FS = `#version 300 es
 precision highp float; in vec2 vUv; out vec4 fragColor;
-uniform sampler2D uBase, uLayer; uniform float uOpacity, uAspect; uniform int uMode; uniform vec4 uXf;
+uniform sampler2D uBase, uLayer; uniform float uOpacity, uAspect, uLAsp, uPremul; uniform int uMode; uniform vec4 uXf;
 float luma(vec3 c){ return dot(c, vec3(0.299,0.587,0.114)); }
 vec3 blend(vec3 b, vec3 s, int m){
   if(m==1) return b+s;
@@ -42,8 +42,10 @@ void main(){
   vec4 base = texture(uBase, vUv);
   vec2 c = (vUv-0.5)*vec2(uAspect,1.0) - vec2(uXf.x*uAspect*0.5, uXf.y*0.5);
   float a = -uXf.w*3.14159265; c = mat2(cos(a),-sin(a),sin(a),cos(a))*c / uXf.z;
-  vec2 luv = c/vec2(uAspect,1.0)+0.5;
+  vec2 ext = uLAsp <= 0.0 ? vec2(uAspect,1.0) : (uLAsp < uAspect ? vec2(uLAsp,1.0) : vec2(uAspect, uAspect/uLAsp));
+  vec2 luv = c/ext+0.5;
   vec4 s = (luv.x<0.0||luv.x>1.0||luv.y<0.0||luv.y>1.0) ? vec4(0) : texture(uLayer, luv);
+  if(uPremul > 0.5) s.rgb /= max(s.a, 1e-4);
   if(uMode==11){ fragColor = vec4(base.rgb*mix(1.0, luma(s.rgb)*s.a, uOpacity), base.a); return; }
   float al = s.a*uOpacity;
   fragColor = vec4(clamp(mix(base.rgb, blend(base.rgb, s.rgb, uMode), al),0.0,1.0), max(base.a, al)); }`;
@@ -167,6 +169,7 @@ export class Renderer {
       st = { a: new FBO(this.gl, this.sw, this.sh), b: new FBO(this.gl, this.sw, this.sh), hist: new Map(), tex: null };
       this.layerState.set(layer.uid, st);
     }
+    st.a.resize(this.sw, this.sh); st.b.resize(this.sw, this.sh); // the layer's pixel size can differ per layer
     return st;
   }
 
@@ -286,96 +289,59 @@ export class Renderer {
     this.accA.clear(0, 0, 0, 1);
     let acc = this.accA, accNext = this.accB;
     const anySolo = layers.some((l) => l.solo);
-    const uP = new Float32Array(16);
+    const uP = this._uP || (this._uP = new Float32Array(16));
+    const gspeed = master.speed.evaluate(m);
+    const baseW = this.sw, baseH = this.sh;
 
-    // layers[0] is the top layer: render bottom-up
-    for (let li = layers.length - 1; li >= 0; li--) {
-      const layer = layers[li];
-      const speed = layer.sourceParams._speed ? layer.sourceParams._speed.evaluate(m) : 1;
-      layer.time += dt * speed * master.speed.evaluate(m);
-      const opacity = layer.params.opacity.evaluate(m);
-      const active = layer.visible && (!anySolo || layer.solo) && opacity > 0.001;
-      const c = layer.clip;
-      const isMedia = c.type !== 'generator' && c.type !== 'shader' && c.type !== 'patch';
-      // value nodes (LFOs, audio followers...) keep running even while the layer is hidden
-      if (c.type === 'patch' && layer.patch) layer.patch.evaluateValues({ dt, bpm: a.bpm, audio: a, clockBeat: m.clockBeat, kick: m.kick, dropHit: m.dropHit }, m);
-      if (isMedia) {
-        const md = this.ensureMedia(layer);
-        if (md.el && md.el.playbackRate !== undefined && c.type === 'video') {
-          const r = layer.sourceParams.rate ? layer.sourceParams.rate.evaluate(m) : 1;
-          if (Math.abs(md.el.playbackRate - r) > 0.01 && r > 0.06) md.el.playbackRate = r;
-          if (r <= 0.06 && !md.el.paused) md.el.pause(); else if (r > 0.06 && md.el.paused) md.el.play().catch(() => {});
-          this.videoCut(layer, md.el, m);
-        }
-      } else if (this.media.has(layer.uid)) this.teardownMedia(layer.uid);
-      if (!active) continue;
-
-      const st = this.layerStateFor(layer);
-      let src = st.a, dst = st.b;
-
-      // 1. source
-      src.bind();
-      gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-      try {
-        if (c.type === 'patch') {
-          if (layer.patch) this.renderPatch(layer, st, a, m);
-        } else if (c.type === 'generator' && GENERATOR_MAP[c.genId]?.particles) {
-          this.renderSwarm(layer, src, a, m, dt, now);
-        } else if (c.type === 'generator' || c.type === 'shader') {
-          let p, defs;
-          if (c.type === 'generator') { const g = GENERATOR_MAP[c.genId]; if (!g) continue; p = this.genProgram(c.genId); defs = g.params; }
-          else { p = this.shaderProgram(c.code || ''); defs = parseShaderParams(c.code || ''); }
-          if (!p) continue; // compiling
-          uP.fill(0);
-          defs.forEach((d, i) => { const prm = layer.sourceParams[d.key]; if (prm) uP[i] = prm.evaluate(m); });
-          p.use().f2('uRes', this.sw, this.sh).f1('uTime', layer.time).fv('uP', uP).tex('uSpec', 0, this.specTex).tex('uWave', 1, this.waveTex);
-          this.setAudioUniforms(p, a);
-          this.quad.draw();
-          if (layer.error && c.type === 'shader') layer.error = null;
-        } else {
-          const md = this.media.get(layer.uid);
-          if (md && this.uploadMedia(layer, st, md)) {
-            this.mediaP.use().tex('uTex', 0, st.tex).f1('uFit', layer.sourceParams.fit ? layer.sourceParams.fit.value : 0)
-              .f1('uMediaAspect', md.aspect || 16 / 9).f1('uCompAspect', this.w / this.h).f1('uFlip', 0);
-            this.quad.draw();
-          }
-        }
-      } catch (e) {
-        layer.error = e.message;
-        continue;
-      }
-
-      // 2. effects chain
-      for (const fx of layer.effects) {
-        if (!fx.enabled) continue;
-        const def = fx.def;
-        const p = this.fxProgram(def);
-        if (!p) continue; // compiling: bypass for now
-        uP.fill(0);
-        def.params.forEach((d, i) => { uP[i] = fx.params[d.key].evaluate(m); });
-        dst.bind();
-        p.use().tex('uTex', 0, src.tex).f2('uRes', this.sw, this.sh).f1('uTime', now).fv('uP', uP);
-        this.setAudioUniforms(p, a);
-        let hist = null;
-        if (def.feedback) {
-          hist = st.hist.get(fx.uid);
-          if (!hist) { hist = new FBO(gl, this.sw, this.sh); st.hist.set(fx.uid, hist); }
-          p.tex('uPrev', 1, hist.tex);
-        } else p.tex('uPrev', 1, this.blackTex);
+    // layers[0] is the top layer: render bottom-up. Each layer mixes its nodes at its own pixel size.
+    for (let di = layers.length - 1; di >= 0; di--) {
+      const D = layers[di];
+      const dop = D.params.opacity.evaluate(m);
+      const dActive = D.visible && (!anySolo || D.solo) && dop > 0.001;
+      if (D.res) { this.sw = Math.max(16, Math.round(D.res.w * this.scale)); this.sh = Math.max(16, Math.round(D.res.h * this.scale)); }
+      else { this.sw = baseW; this.sh = baseH; }
+      const ds = this.deckStateFor(D);
+      let dacc = ds.a, dnext = ds.b;
+      dacc.clear(0, 0, 0, 0);
+      let any = false;
+      for (const L of D.channels) {
+        // bump button: held = 100 %, released = fade out over bumpRelease seconds
+        if (L.bumpHeld) L.bumpLevel = 1;
+        else L.bumpLevel = L.bumpRelease > 0.001 ? Math.max(0, L.bumpLevel - dt / L.bumpRelease) : 0;
+        const op = Math.max(L.params.opacity.evaluate(m), L.bumpLevel);
+        L.liveOpacity = op;
+        const src = this.renderChannel(L, a, m, dt, now, gspeed, dActive && L.visible && op > 0.001, uP);
+        if (!src) continue;
+        dnext.bind();
+        this.compP.use().tex('uBase', 0, dacc.tex).tex('uLayer', 1, src.tex).f1('uOpacity', op).f1('uAspect', this.sw / this.sh).f1('uLAsp', 0).f1('uPremul', 0)
+          .i1('uMode', L.blend)
+          .f4('uXf', L.params.x.evaluate(m), L.params.y.evaluate(m), L.params.scale.evaluate(m), L.params.rotation.evaluate(m));
         this.quad.draw();
-        if (hist) this.drawCopyAlpha(dst.tex, hist);
-        [src, dst] = [dst, src];
+        [dacc, dnext] = [dnext, dacc];
+        any = true;
       }
-      // drop history buffers of removed effects
-      for (const [uid, f] of st.hist) if (!layer.effects.some((e) => e.uid === uid)) { f.dispose(); st.hist.delete(uid); }
-
-      // 3. composite
+      if (!dActive || !any) continue;
+      // layer effects
+      [dacc, dnext] = this.applyEffects(D.effects, ds.hist, dacc, dnext, a, m, now, uP);
+      // layer onto the composition (full resolution; a layer with another aspect is fitted inside)
+      this.sw = baseW; this.sh = baseH;
       accNext.bind();
-      this.compP.use().tex('uBase', 0, acc.tex).tex('uLayer', 1, src.tex).f1('uOpacity', opacity).f1('uAspect', this.w / this.h)
-        .i1('uMode', layer.blend)
-        .f4('uXf', layer.params.x.evaluate(m), layer.params.y.evaluate(m), layer.params.scale.evaluate(m), layer.params.rotation.evaluate(m));
+      this.compP.use().tex('uBase', 0, acc.tex).tex('uLayer', 1, dacc.tex).f1('uOpacity', dop).f1('uAspect', this.w / this.h)
+        .f1('uLAsp', D.res ? D.res.w / D.res.h : 0).f1('uPremul', 1)
+        .i1('uMode', D.blend)
+        .f4('uXf', D.params.x.evaluate(m), D.params.y.evaluate(m), D.params.scale.evaluate(m), D.params.rotation.evaluate(m));
       this.quad.draw();
       [acc, accNext] = [accNext, acc];
+    }
+    this.sw = baseW; this.sh = baseH;
+
+    // global effects on the whole composition (full resolution)
+    const mfx = state.masterEffects || [];
+    if (mfx.length) {
+      this.sw = this.w; this.sh = this.h;
+      this.masterHist ||= new Map();
+      [acc, accNext] = this.applyEffects(mfx, this.masterHist, acc, accNext, a, m, now, uP);
+      this.sw = baseW; this.sh = baseH;
     }
     this.compTex = acc.tex;
     // mapping editor: grab the raw composition through the canvas before the final output is drawn on it
@@ -422,6 +388,106 @@ export class Renderer {
 
     // 6. NDI
     this.ndiStep(now);
+  }
+
+  // one node of a layer: source + its own effects, at the current work size (this.sw x this.sh). Returns the FBO or null.
+  renderChannel(layer, a, m, dt, now, gspeed, active, uP) {
+    const gl = this.gl;
+    const speed = layer.sourceParams._speed ? layer.sourceParams._speed.evaluate(m) : 1;
+    layer.time += dt * speed * gspeed;
+    const c = layer.clip;
+    const isMedia = c.type !== 'generator' && c.type !== 'shader' && c.type !== 'patch';
+    // value nodes (LFOs, audio followers...) keep running even while the node is hidden
+    if (c.type === 'patch' && layer.patch) layer.patch.evaluateValues({ dt, bpm: a.bpm, audio: a, clockBeat: m.clockBeat, kick: m.kick, dropHit: m.dropHit }, m);
+    if (isMedia) {
+      const md = this.ensureMedia(layer);
+      if (md.el && md.el.playbackRate !== undefined && c.type === 'video') {
+        const r = layer.sourceParams.rate ? layer.sourceParams.rate.evaluate(m) : 1;
+        if (Math.abs(md.el.playbackRate - r) > 0.01 && r > 0.06) md.el.playbackRate = r;
+        if (r <= 0.06 && !md.el.paused) md.el.pause(); else if (r > 0.06 && md.el.paused) md.el.play().catch(() => {});
+        this.videoCut(layer, md.el, m);
+      }
+    } else if (this.media.has(layer.uid)) this.teardownMedia(layer.uid);
+    if (!active) return null;
+
+    const st = this.layerStateFor(layer);
+    let src = st.a, dst = st.b;
+
+    // 1. source
+    src.bind();
+    gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    try {
+      if (c.type === 'patch') {
+        if (layer.patch) this.renderPatch(layer, st, a, m);
+      } else if (c.type === 'generator' && GENERATOR_MAP[c.genId]?.particles) {
+        this.renderSwarm(layer, src, a, m, dt, now);
+      } else if (c.type === 'generator' || c.type === 'shader') {
+        let p, defs;
+        if (c.type === 'generator') { const g = GENERATOR_MAP[c.genId]; if (!g) return null; p = this.genProgram(c.genId); defs = g.params; }
+        else { p = this.shaderProgram(c.code || ''); defs = parseShaderParams(c.code || ''); }
+        if (!p) return null; // compiling
+        uP.fill(0);
+        defs.forEach((d, i) => { const prm = layer.sourceParams[d.key]; if (prm) uP[i] = prm.evaluate(m); });
+        p.use().f2('uRes', this.sw, this.sh).f1('uTime', layer.time).fv('uP', uP).tex('uSpec', 0, this.specTex).tex('uWave', 1, this.waveTex);
+        this.setAudioUniforms(p, a);
+        this.quad.draw();
+        if (layer.error && c.type === 'shader') layer.error = null;
+      } else {
+        const md = this.media.get(layer.uid);
+        if (md && this.uploadMedia(layer, st, md)) {
+          this.mediaP.use().tex('uTex', 0, st.tex).f1('uFit', layer.sourceParams.fit ? layer.sourceParams.fit.value : 0)
+            .f1('uMediaAspect', md.aspect || 16 / 9).f1('uCompAspect', this.sw / this.sh).f1('uFlip', 0);
+          this.quad.draw();
+        }
+      }
+    } catch (e) {
+      layer.error = e.message;
+      return null;
+    }
+    // 2. the node's own effects
+    [src, dst] = this.applyEffects(layer.effects, st.hist, src, dst, a, m, now, uP);
+    return src;
+  }
+
+  // effect chain: ping-pong between src/dst, feedback history per effect; returns [result, spare]
+  applyEffects(effects, histMap, src, dst, a, m, now, uP) {
+    const gl = this.gl;
+    for (const fx of effects) {
+      if (!fx.enabled) continue;
+      const def = fx.def;
+      const p = this.fxProgram(def);
+      if (!p) continue; // compiling: bypass for now
+      uP.fill(0);
+      def.params.forEach((d, i) => { uP[i] = fx.params[d.key].evaluate(m); });
+      dst.bind();
+      p.use().tex('uTex', 0, src.tex).f2('uRes', this.sw, this.sh).f1('uTime', now).fv('uP', uP);
+      this.setAudioUniforms(p, a);
+      let hist = null;
+      if (def.feedback) {
+        hist = histMap.get(fx.uid);
+        if (!hist) { hist = new FBO(gl, this.sw, this.sh); histMap.set(fx.uid, hist); }
+        hist.resize(this.sw, this.sh);
+        p.tex('uPrev', 1, hist.tex);
+      } else p.tex('uPrev', 1, this.blackTex);
+      this.quad.draw();
+      if (hist) this.drawCopyAlpha(dst.tex, hist);
+      [src, dst] = [dst, src];
+    }
+    // drop history buffers of removed effects
+    for (const [uid, f] of histMap) if (!effects.some((e) => e.uid === uid)) { f.dispose(); histMap.delete(uid); }
+    return [src, dst];
+  }
+
+  deckStateFor(D) {
+    let ds = this.layerState.get(D.uid);
+    if (!ds) { ds = { a: new FBO(this.gl, this.sw, this.sh), b: new FBO(this.gl, this.sw, this.sh), hist: new Map(), tex: null }; this.layerState.set(D.uid, ds); }
+    ds.a.resize(this.sw, this.sh); ds.b.resize(this.sw, this.sh);
+    return ds;
+  }
+
+  releaseDeck(D) {
+    for (const ch of D.channels) this.releaseLayer(ch.uid);
+    this.releaseLayer(D.uid);
   }
 
   // ------------------------------------------------------ video cutter
@@ -484,6 +550,7 @@ export class Renderer {
       const inputs = n.inputNames;
       let ns = st.nodes.get(n.id);
       if (!ns) { ns = { fbo: new FBO(gl, this.sw, this.sh), hist: null }; st.nodes.set(n.id, ns); }
+      ns.fbo.resize(this.sw, this.sh); ns.hist?.resize(this.sw, this.sh);
       let p;
       try { p = this.getProgram('node:' + def.type, () => def.fs); } catch (e) { (layer.nodeErrors ||= {})[n.id] = e.message; continue; }
       if (!p) continue;

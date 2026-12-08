@@ -53,7 +53,7 @@ body { display: grid; grid-template-rows: 42px 1fr 72px; }
 .update { background: var(--ok); color: #111; border-color: var(--ok); }
 
 /* main */
-#main { display: grid; grid-template-columns: 330px 1fr 340px; min-height: 0; }
+#main { display: grid; grid-template-columns: 270px 1fr 340px; min-height: 0; }
 .panel { background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
 #left { border-right: 1px solid var(--line); }
 #right { border-left: 1px solid var(--line); }
@@ -215,9 +215,9 @@ body.mode-nodes #pane-output { position: absolute; right: 22px; bottom: 22px; wi
 .linked { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px; color: #38bdf8; margin-top: -2px; }
 
 /* ---------------- startup splash */
-#splash { position: fixed; inset: 0; z-index: 1000; background: radial-gradient(ellipse at center, #11121a 0%, #050608 70%); transition: opacity .6s ease; cursor: pointer; }
+#splash { position: fixed; inset: 0; z-index: 1000; background: #000; transition: opacity .6s ease; cursor: pointer; }
 #splash canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-#splash .splash-tag { position: absolute; left: 0; right: 0; top: calc(50% + min(4.6vw, 100px)); text-align: center; color: #9aa1b5; letter-spacing: .5em; font-size: 12px; text-transform: uppercase; opacity: 0; }
+#splash .splash-tag { position: absolute; left: 0; right: 0; top: calc(50% + min(4.4vw, 92px)); text-align: center; color: #bdbdbd; letter-spacing: .55em; font-size: 11px; font-family: Consolas, 'Cascadia Mono', monospace; text-transform: uppercase; opacity: 0; }
 #splash.out { opacity: 0; pointer-events: none; }
 
 .ne-multi { gap: 4px; padding-left: 10px; }
@@ -235,4 +235,71 @@ body.mode-nodes #pane-output { position: absolute; right: 22px; bottom: 22px; wi
 @keyframes uo-in { from { opacity: 0; } }
 @keyframes uo-pulse { 50% { transform: scale(1.06); } }
 @keyframes uo-bar { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
-#splash .splash-logo { position: absolute; left: 50%; top: 50%; width: min(66vw, 1400px); transform: translate(-50%, -50%); pointer-events: none; will-change: opacity, filter; }
+#splash .splash-logo { position: absolute; left: 50%; top: 50%; width: min(62vw, 1300px); transform: translate(-50%, -50%); pointer-events: none; will-change: opacity, filter; }
+
+/* ---------------- layers (left): each layer = its own show of up to 8 nodes */
+.layer .meta { font-size: 10px; margin-top: 2px; }
+.node-chips { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; margin-top: 6px; }
+.nchip { position: relative; height: 20px; border: 1px solid var(--line); border-radius: 3px; background: #0e1015; font-size: 10px; padding: 2px 4px; cursor: pointer; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.nchip span { position: relative; z-index: 1; }
+.nchip i { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--accent); }
+.nchip.on { border-color: var(--accent); }
+.nchip.off { opacity: .4; }
+.err-line { color: #e5484d; font-size: 10px; }
+
+/* ---------------- right: layer settings over global effects */
+#inspector { flex: 1 1 auto; min-height: 0; }
+.gfx-head { border-top: 1px solid var(--line); background: var(--panel2); }
+#global-fx { flex: 0 0 auto; max-height: 42%; min-height: 60px; padding: 8px 10px 14px; display: flex; flex-direction: column; gap: 6px; }
+body.mode-map #global-fx, body.mode-map .gfx-head { display: none; }
+
+/* ---------------- mixer: node faders + bump buttons */
+#mixer { display: flex; gap: 0; height: 214px; flex: 0 0 auto; border-top: 1px solid var(--line); background: var(--panel); }
+body.mode-map #mixer { display: none; }
+.mx-col { display: flex; flex-direction: column; min-width: 0; padding: 6px 8px; }
+.mx-col:first-child { flex: 1; }
+.bumps-col { border-left: 1px solid var(--line); flex: 0 0 auto; }
+.mx-title { display: flex; gap: 8px; align-items: baseline; margin-bottom: 5px; white-space: nowrap; }
+#faders { display: flex; gap: 5px; flex: 1; min-height: 0; overflow-x: auto; }
+.strip { flex: 1 1 0; min-width: 64px; max-width: 96px; overflow: hidden; display: flex; flex-direction: column; align-items: stretch; gap: 3px; padding: 4px; border: 1px solid var(--line); border-radius: 5px; background: #101219; position: relative; }
+.strip.sel { border-color: var(--accent); box-shadow: inset 0 0 0 1px #ff6a3d55; }
+.strip.muted .vfader { opacity: .35; }
+.strip.add { align-items: center; justify-content: center; font-size: 22px; color: var(--dim); border-style: dashed; background: transparent; flex-basis: 56px; }
+.strip.add small { font-size: 10px; }
+.mx-name { font-size: 10px; padding: 1px 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.mx-name.on { color: var(--accent); }
+.mx-clip { font-size: 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mx-blend { font-size: 10px; padding: 1px 2px; width: 100%; }
+.mx-err { position: absolute; top: 2px; right: 4px; color: #e5484d; font-size: 11px; }
+.vfader { flex: 1; min-height: 50px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.vf-track { position: relative; flex: 1; width: 26px; background: #0a0b0f; border: 1px solid var(--line); border-radius: 4px; cursor: ns-resize; }
+.vf-fill { position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(0deg, #ff6a3d33, #ff6a3d99); border-radius: 3px; }
+.vf-live { position: absolute; right: -6px; bottom: 0; width: 3px; background: var(--ok); border-radius: 2px; }
+.vf-knob { position: absolute; left: -4px; right: -4px; height: 10px; background: #d7dae3; border-radius: 3px; box-shadow: 0 1px 4px #000; }
+.vf-val { font-size: 10px; font-variant-numeric: tabular-nums; color: var(--dim); }
+#bumps { display: grid; grid-template-columns: repeat(4, 74px); grid-auto-rows: min-content; gap: 6px; }
+.bump-cell { display: flex; flex-direction: column; gap: 2px; }
+.bump { position: relative; height: 58px; padding: 4px; border-radius: 6px; background: #1b1e28; border: 1px solid #343a4a; overflow: hidden; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; touch-action: none; }
+.bump .bn { font-weight: 800; font-size: 14px; position: relative; z-index: 1; }
+.bump .bt { font-size: 9px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; position: relative; z-index: 1; }
+.bump i { position: absolute; inset: 0; background: radial-gradient(circle at 50% 60%, #ffb08a, var(--accent) 60%, #b8401c); opacity: 0; pointer-events: none; }
+.bump.held { border-color: #fff; transform: translateY(1px); }
+.bump.held .bt, .bump.held .bn { color: #111; }
+.rel { display: flex; align-items: center; gap: 3px; font-size: 9px; color: var(--dim); }
+.rel input { width: 44px; padding: 1px 3px; font-size: 10px; }
+
+/* ---------------- MIDI MAP / KEY MAP */
+.mappable { position: relative; }
+.mappable[data-map]::after { content: attr(data-map); position: absolute; top: -4px; right: -3px; z-index: 6; font-size: 8px; line-height: 11px; padding: 0 3px; border-radius: 3px;
+  background: var(--accent2); color: #fff; pointer-events: none; white-space: nowrap; font-weight: 700; letter-spacing: 0; }
+body:not(.map-midi):not(.map-key) .param.mappable[data-map]::after { top: 0; right: auto; left: 46%; }
+body.map-midi .mappable { outline: 1px dashed #8b5cf6cc; outline-offset: 1px; cursor: pointer; }
+body.map-key .mappable { outline: 1px dashed #3ddc97cc; outline-offset: 1px; cursor: pointer; }
+body.map-midi .mappable::before, body.map-key .mappable::before { content: ''; position: absolute; inset: 0; z-index: 5; background: #8b5cf614; }
+body.map-key .mappable::before { background: #3ddc9714; }
+.mappable.learning { outline: 2px solid #fff !important; animation: learn-blink .5s steps(2) infinite; }
+@keyframes learn-blink { 50% { outline-color: var(--accent2); } }
+#btn-midimap.on { background: var(--accent2); border-color: var(--accent2); color: #fff; }
+#btn-keymap.on { background: var(--ok); border-color: var(--ok); color: #111; }
+.bump.mappable[data-map]::after { top: 3px; right: 3px; }
+.strip .mappable[data-map]::after { top: 0; right: 0; }

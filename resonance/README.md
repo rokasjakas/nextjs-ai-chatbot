@@ -29,13 +29,24 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 
 **Moduliacija:** kiekvienas slankiklis (mygtukas `~`) gali būti valdomas Bass/Mid/High/Level/Beat arba LFO (sine/saw/tri/square/random), sinchronizuotu su BPM.
 
-**MIDI:** dešinys pelės klavišas ant slankiklio → pajudink MIDI kontrolerio rankenėlę (MIDI learn).
+**MIDI ir klaviatūra:** MIDI MAP / KEY MAP režimai (žr. 0.6.0) arba dešinys pelės klavišas ant slankiklio ar bump'o → pajudink MIDI rankenėlę arba paspausk klavišą (Shift + dešinys = ištrinti).
 
 **Mappingas**
 - Slices: kiekvienas paima kompozicijos dalį (input crop) ir uždeda ją ant paviršiaus
 - 2×2 = perspektyvinis corner-pin, iki 8×8 = išlenktas mesh warp (kupolai, kolonos, lenkti ekranai)
 - Soft edge / edge blending su gamma (keli projektoriai), ryškumas
 - Test pattern projektoriams derinti
+
+**Nauja 0.6.0 versijoje**
+- **Naujas išdėstymas:** kairėje sluoksniai, centre peržiūra, apačioje **node faderiai** ir **node bump** mygtukai, dešinėje viršuje **Layer settings**, apačioje **Global effects**
+- **Sluoksnis = atskiras šou:** kiekvienas sluoksnis turi iki **8 node'ų** (kiekvienas su savo šaltiniu, klipais ir efektais), savo efektų grandinę, transformaciją ir blend režimą
+- **Pixel size:** kiekvienam sluoksniui galima priskirti savo pikselių dydį (pvz. 1920×1080, 1080×1920, 512×512 arba savo). Node'ai renderinami tuo dydžiu ir prie jo prisitaiko, o sluoksnis įtalpinamas į kompoziciją
+- **Node faderiai:** kiekvienas node'as turi vertikalų opacity feiderį ir blend režimą (Normal, Add, Screen, Multiply, Overlay, Difference…), M = nutildyti
+- **Bump mygtukai (kaip pianino klavišas):** kol laikai, node'as būna 100 %, atleidus užgęsta per nustatytą **release** laiką (0 = iškart). Demo projekte bump'ai yra ant klavišų `A S D F G H J K`
+- **Global effects:** efektai visai kompozicijai (visiems sluoksniams), prieš mappingą ir išvestį
+- **MIDI MAP / KEY MAP** (viršutinėje juostoje): įjunk režimą, spustelėk bet kurį slankiklį, feiderį, bump'ą, sceną, sluoksnį ar node'ą ir pajudink MIDI rankenėlę / paspausk padą arba klavišą. `Delete` ištrina priskyrimą, `Esc` baigia. Priskyrimai matomi kaip mažos etiketės ir išsaugomi projekte. CC valdo slankiklius tolygiai; nata / klavišas laikomas bump'ui (paspaudus įsijungia, atleidus išsijungia), slankikliui perjungia min ↔ max
+- **Naujas intro:** baltas logotipas juodame fone susibuildina skaitmeniniu HUD stiliumi
+- Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**
 - **Container: foam / clouds / smoke**: ~98 tūkst. dalelių konteineryje ekrano dydžio. Jos plaukia triukšmo srove, plinta kaip skystis, atsimuša į kraštus, per beat'ą susispaudžia ir susisluoksniuoja. Stiliai: *Foam* (pūkuotos putos ir vanduo), *Storm clouds* (kamuoliniai audros debesys su vidine šviesa ir žaibų gyslomis), *Smoke*. Galima keisti kiekį, sienų atstumą, srovę, atšokimą, gravitaciją, veidrodį ir spalvas
@@ -90,7 +101,7 @@ npm run web        # naršyklės versija be NDI: http://localhost:5173
 ## Spartieji klavišai
 
 `T` tap tempo · `1–8` scena · `Shift+1–8` išsaugoti sceną · `Ctrl+S` / `Ctrl+O` · `Esc` atšaukti.
-Slankiklis: tempk (Shift = tiksliai), dvigubas paspaudimas = reset, dešinys paspaudimas = MIDI learn.
+Slankiklis: tempk (Shift = tiksliai), dvigubas paspaudimas = reset, dešinys paspaudimas = MIDI / klavišo learn. Klavišai, priskirti KEY MAP režime, turi pirmenybę.
 
 ## Struktūra
 

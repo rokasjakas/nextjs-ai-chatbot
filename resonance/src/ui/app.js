@@ -1,13 +1,14 @@
 import { AudioEngine } from '../engine/audio.js';
 import { Renderer } from '../engine/renderer.js';
 import { Project, SCENE_SLOTS } from '../engine/project.js';
-import { Layer, Effect, BLEND_MODES, SOURCE_TYPES, DEFAULT_SHADER, clipLabel, AUTO_ADVANCE } from '../engine/layers.js';
+import { Deck, MAX_NODES, Effect, BLEND_MODES, SOURCE_TYPES, DEFAULT_SHADER, clipLabel, AUTO_ADVANCE } from '../engine/layers.js';
 import { GENERATORS } from '../engine/generators.js';
 import { EFFECTS } from '../engine/effects.js';
 import { makeParams } from '../engine/params.js';
 import { makeSlice, resampleSlice } from '../engine/mapping.js';
 import { Midi } from '../engine/midi.js';
-import { h, select, field, paramControl, updateLive, openPopover, closePopover } from './widgets.js';
+import { h, select, field, paramControl, vFader, liveEl, updateLive, openPopover, closePopover } from './widgets.js';
+import { ControlMap } from './control-map.js';
 import { MappingEditor } from './mapping-editor.js';
 import { NodeEditor } from './node-editor.js';
 import { playSplash, showUpdateOverlay } from './splash.js';
@@ -16,12 +17,14 @@ import { PATCH_PRESETS } from '../engine/nodes.js';
 const $ = (id) => document.getElementById(id);
 const native = window.resonanceNative || null;
 const AUTOSAVE_KEY = 'resonance.autosave.v1';
+const LAYER_SIZES = [[3840, 2160], [2560, 1440], [1920, 1080], [1280, 720], [960, 540], [640, 360], [1080, 1920], [1080, 1080], [800, 800], [512, 512], [256, 256]];
 const RESOLUTIONS = [[1280, 720], [1920, 1080], [2560, 1440], [3840, 2160], [1080, 1920], [1920, 1200], [1024, 768]];
 
 class App {
   constructor() {
     this.audio = new AudioEngine();
     this.midi = new Midi();
+    this.cmap = new ControlMap(this);
     this.project = this.loadAutosave() || Project.demo();
     this.renderer = new Renderer($('gl'), this);
     this.renderer.setSize(this.project.resolution.w, this.project.resolution.h);
@@ -64,7 +67,6 @@ class App {
     }
 
     this.midi.init().then(() => { $('midi-status').textContent = 'MIDI: ' + this.midi.status; });
-    this.midi.actions.push({ midi: null, fn: () => this.audio.tap() });
 
     setInterval(() => this.autosave(), 5000);
     window.addEventListener('beforeunload', () => this.autosave());
@@ -82,7 +84,9 @@ class App {
     clearTimeout(this._toastT);
     this._toastT = setTimeout(() => t.classList.add('hidden'), ms);
   }
-  get layer() { return this.project.layers.find((l) => l.uid === this.selectedUid) || null; }
+  get deck() { return this.project.layers.find((l) => l.uid === this.selectedUid) || this.project.layers[0] || null; }
+  // the selected node of the selected layer (the node editor and the inspector work on it)
+  get layer() { return this.deck?.channel || null; }
 
   // ------------------------------------------------------------ loop
   frame(tms) {
@@ -141,7 +145,7 @@ class App {
       $('fps').textContent = this.fps.toFixed(0) + ' fps' + (this.renderer.scale < 0.999 ? ` · ${Math.round(this.renderer.scale * 100)}%` : '');
       $('fps').classList.toggle('warn', this.fps < 40);
       if (this.quality === 'auto') this.adaptQuality(now);
-      for (const l of this.project.layers) { const el = this.errEls.get(l.uid); if (el) el.textContent = l.error ? '⚠ ' + l.error.split('\n')[0].slice(0, 120) : ''; }
+      for (const l of this.project.allChannels()) { const el = this.errEls.get(l.uid); if (el) { el.textContent = l.error ? '⚠' : ''; el.title = l.error || ''; } }
     }
     $('beat-lamp').classList.toggle('on', a.beat > 0.6);
     if (!uiFrame) return;
@@ -154,7 +158,7 @@ class App {
   // clips launch themselves on the beat grid (per layer setting)
   autoAdvance(clockBeat, dropHit) {
     let changed = false;
-    for (const L of this.project.layers) {
+    for (const L of this.project.allChannels()) {
       const mode = L.autoAdvance || 0;
       if (!mode || L.clips.length < 2) continue;
       let go = false;
@@ -165,7 +169,7 @@ class App {
       L.launchClip(next);
       changed = true;
     }
-    if (changed) { this.renderLayers(); if (this.tab !== 'nodes') this.renderInspector(); }
+    if (changed) { this.renderLayers(); this.renderMixer(); if (this.tab !== 'nodes') this.renderInspector(); }
   }
 
   // Auto quality: lower the internal render scale while frames are slow, raise it again when there is headroom
@@ -300,7 +304,11 @@ class App {
   // ------------------------------------------------------- top bar
   setupTopbar() {
     $('btn-tap').onclick = () => { this.audio.tap(); $('btn-autobpm').classList.remove('on'); };
-    $('btn-tap').addEventListener('contextmenu', (e) => { e.preventDefault(); this.midi.learn(this.midi.actions[0]); this.midi.actions[0].isAction = true; this.toast('MIDI learn: press a pad/key for TAP'); });
+    this.cmap.bind($('btn-tap'), this.cmap.action('tap', 'Tap tempo', () => this.audio.tap()));
+    this.cmap.bind($('btn-resync'), this.cmap.action('resync', 'Resync', () => this.audio.resync()));
+    $('btn-tap').addEventListener('contextmenu', (e) => { e.preventDefault(); this.cmap.learnOnce(this.cmap.action('tap', 'Tap tempo')); });
+    $('btn-midimap').onclick = () => this.cmap.setMode('midi');
+    $('btn-keymap').onclick = () => this.cmap.setMode('key');
     $('btn-resync').onclick = () => { this.audio.resync(); this.beatInt = Math.ceil(this.beatInt); };
     $('btn-autobpm').onclick = () => { this.audio.bpmSource = 'auto'; $('btn-autobpm').classList.add('on'); };
     $('btn-new').onclick = () => { if (confirm('Start a new project? Unsaved changes will be lost.')) this.setProject(Project.demo()); };
@@ -413,7 +421,10 @@ class App {
     try { this.setProject(Project.fromJSON(JSON.parse(t))); this.toast('Project loaded'); } catch (e) { this.toast('Cannot open: ' + e.message); }
   }
   setProject(p) {
-    for (const l of this.project.layers) this.renderer.releaseLayer(l.uid);
+    this.cmap.releaseAll();
+    for (const d of this.project.layers) this.renderer.releaseDeck(d);
+    for (const f of this.renderer.masterHist?.values() || []) f.dispose();
+    this.renderer.masterHist?.clear();
     this.project.dispose();
     this.project = p;
     this.renderer.setSize(p.resolution.w, p.resolution.h);
@@ -459,21 +470,25 @@ class App {
   setupKeys() {
     window.addEventListener('keydown', (e) => {
       if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) return;
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && this.cmap.onKey(e, true)) return;
       if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); this.saveProject(); return; }
       if ((e.ctrlKey || e.metaKey) && e.key === 'o') { e.preventDefault(); this.openProject(); return; }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === 't' || e.key === 'T') this.audio.tap();
       const n = parseInt(e.code.replace('Digit', ''), 10);
       if (n >= 1 && n <= SCENE_SLOTS) { if (e.shiftKey) this.storeScene(n - 1); else this.recallScene(n - 1); }
-      if (e.key === 'Escape') { closePopover(); this.closeModal(); this.midi.learnTarget = null; }
+      if (e.key === 'Escape') { closePopover(); this.closeModal(); }
     });
+    window.addEventListener('keyup', (e) => this.cmap.onKey(e, false));
     document.addEventListener('pointerdown', () => this.audio.ctx?.state === 'suspended' && this.audio.ctx.resume(), { capture: true });
   }
 
   // ----------------------------------------------------------- render
   renderAll() {
     this.renderLayers();
+    this.renderMixer();
     this.renderInspector();
+    this.renderGlobalFx();
     this.renderMaster();
     this.renderScenes();
   }
@@ -494,6 +509,7 @@ class App {
       }, String(i + 1));
       b.onclick = (e) => { if (e.shiftKey || !s) this.storeScene(i); else this.recallScene(i); };
       b.oncontextmenu = (e) => { e.preventDefault(); this.storeScene(i); };
+      this.cmap.bind(b, this.cmap.action('scene' + i, 'Scene ' + (i + 1), () => this.recallScene(i)));
       box.append(b);
     });
     const fade = $('scene-fade');
@@ -505,82 +521,168 @@ class App {
     const r = this.project.recallScene(i, this.renderer);
     if (!r) return;
     this.currentScene = i;
-    if (r === 'cut') { if (!this.layer) this.selectedUid = this.project.layers[0]?.uid; }
+    if (r === 'cut') { if (!this.project.layers.some((d) => d.uid === this.selectedUid)) this.selectedUid = this.project.layers[0]?.uid; }
     this.renderAll();
   }
 
   // ---------------------------------------------------------- layers
+  selectDeck(D) {
+    if (this.selectedUid === D.uid) return;
+    this.selectedUid = D.uid;
+    this.renderLayers(); this.renderMixer(); this.renderInspector();
+  }
+  selectNode(D, ch) {
+    const i = D.channels.indexOf(ch);
+    if (i < 0) return;
+    if (this.selectedUid === D.uid && D.selected === i) return;
+    this.selectedUid = D.uid; D.selected = i;
+    this.renderLayers(); this.renderMixer(); this.renderInspector();
+  }
+
   renderLayers() {
     const box = $('layers');
     box.innerHTML = '';
-    this.errEls.clear();
-    $('btn-add-layer').onclick = () => {
-      const l = new Layer({ clips: [{ type: 'generator', genId: GENERATORS[Math.floor(Math.random() * GENERATORS.length)].id, params: {} }], blend: 1 });
-      this.project.layers.unshift(l);
-      this.selectedUid = l.uid;
-      this.renderLayers(); this.renderInspector();
-    };
     const layers = this.project.layers;
-    layers.forEach((l, idx) => {
-      const sel = l.uid === this.selectedUid;
-      const vis = h('button', { class: 'icon vis' + (l.visible ? '' : ' off'), title: 'Show / hide' }, '👁');
-      vis.onclick = (e) => { e.stopPropagation(); l.visible = !l.visible; vis.classList.toggle('off', !l.visible); };
-      const solo = h('button', { class: 'icon solo' + (l.solo ? ' on' : ''), title: 'Solo' }, 'S');
-      solo.onclick = (e) => { e.stopPropagation(); l.solo = !l.solo; solo.classList.toggle('on', l.solo); };
-      const name = h('span', { class: 'name', title: 'Double-click to rename' }, l.name);
-      name.ondblclick = () => { const n = prompt('Layer name', l.name); if (n) { l.name = n; this.renderLayers(); } };
-      const blend = select(BLEND_MODES.map((b, i) => [String(i), b]), String(l.blend), (v) => { l.blend = +v; if (sel) this.renderInspector(); }, { title: 'Blend mode' });
+    $('btn-add-layer').onclick = () => {
+      const D = new Deck({ name: 'Layer ' + (layers.length + 1), blend: layers.length ? 1 : 0,
+        channels: [{ name: 'Node 1', clips: [{ type: 'generator', genId: GENERATORS[Math.floor(Math.random() * GENERATORS.length)].id, params: {} }] }] });
+      layers.unshift(D);
+      this.selectedUid = D.uid;
+      this.renderAll();
+    };
+    layers.forEach((D, idx) => {
+      const sel = D.uid === this.selectedUid;
+      const vis = h('button', { class: 'icon vis' + (D.visible ? '' : ' off'), title: 'Show / hide layer' }, '👁');
+      vis.onclick = (e) => { e.stopPropagation(); D.visible = !D.visible; vis.classList.toggle('off', !D.visible); };
+      const solo = h('button', { class: 'icon solo' + (D.solo ? ' on' : ''), title: 'Solo' }, 'S');
+      solo.onclick = (e) => { e.stopPropagation(); D.solo = !D.solo; solo.classList.toggle('on', D.solo); };
+      const name = h('span', { class: 'name', title: 'Click = select · double-click = rename' }, D.name);
+      name.ondblclick = () => { const n = prompt('Layer name', D.name); if (n) { D.name = n; this.renderLayers(); this.renderMixer(); this.renderInspector(); } };
+      this.cmap.bind(name, this.cmap.deck(D));
       const up = h('button', { class: 'icon', title: 'Move up', disabled: idx === 0 }, '▲');
       up.onclick = (e) => { e.stopPropagation(); [layers[idx - 1], layers[idx]] = [layers[idx], layers[idx - 1]]; this.renderLayers(); };
       const down = h('button', { class: 'icon', title: 'Move down', disabled: idx === layers.length - 1 }, '▼');
       down.onclick = (e) => { e.stopPropagation(); [layers[idx + 1], layers[idx]] = [layers[idx], layers[idx + 1]]; this.renderLayers(); };
-      const del = h('button', { class: 'icon danger', title: 'Delete layer' }, '✕');
-      del.onclick = (e) => {
-        e.stopPropagation();
-        if (!confirm(`Delete "${l.name}"?`)) return;
-        layers.splice(idx, 1);
-        this.renderer.releaseLayer(l.uid);
-        l.dispose();
-        if (sel) this.selectedUid = layers[0]?.uid || null;
-        this.renderLayers(); this.renderInspector();
-      };
       const dup = h('button', { class: 'icon', title: 'Duplicate layer' }, '⧉');
       dup.onclick = (e) => {
         e.stopPropagation();
-        const c = new Layer(JSON.parse(JSON.stringify(l.toJSON())));
-        c.name = l.name + ' copy';
+        const j = JSON.parse(JSON.stringify(D.toJSON()));
+        // mappings stay on the original
+        delete j.selKey; delete j.selMidi;
+        j.channels.forEach((c) => { delete c.bumpKey; delete c.bumpMidi; delete c.selKey; delete c.selMidi; });
+        const c = new Deck(j);
+        c.name = D.name + ' copy';
         layers.splice(idx, 0, c);
         this.selectedUid = c.uid;
-        this.renderLayers(); this.renderInspector();
+        this.renderAll();
       };
-
-      const clips = h('div', { class: 'clips' });
-      l.clips.forEach((c, ci) => {
-        const x = h('span', { class: 'x', title: 'Remove clip' }, '✕');
-        x.onclick = (e) => { e.stopPropagation(); l.removeClip(ci); this.renderLayers(); if (sel) this.renderInspector(); };
-        const el = h('div', { class: 'clip' + (ci === l.activeClip ? ' on' : ''), title: clipLabel(c) + ' — click to launch', style: clipStyle(c) }, h('span', {}, clipLabel(c)), l.clips.length > 1 ? x : null);
-        el.onclick = (e) => {
-          e.stopPropagation();
-          l.launchClip(ci);
-          this.selectedUid = l.uid;
-          this.renderLayers(); this.renderInspector();
-        };
-        clips.append(el);
+      const del = h('button', { class: 'icon danger', title: 'Delete layer' }, '✕');
+      del.onclick = (e) => {
+        e.stopPropagation();
+        if (!confirm(`Delete "${D.name}" and its ${D.channels.length} node(s)?`)) return;
+        layers.splice(idx, 1);
+        this.renderer.releaseDeck(D);
+        D.dispose();
+        if (sel) this.selectedUid = layers[0]?.uid || null;
+        this.renderAll();
+      };
+      const res = D.res ? `${D.res.w}×${D.res.h}` : 'comp size';
+      const chips = h('div', { class: 'node-chips' });
+      D.channels.forEach((ch, ci) => {
+        const bar = h('i');
+        const chip = h('div', { class: 'nchip' + (sel && D.selected === ci ? ' on' : '') + (ch.visible ? '' : ' off'), title: ch.name + ' — ' + clipLabel(ch.clip) }, h('span', {}, ch.name), bar);
+        liveEl(bar, () => { bar.style.width = (Math.min(1, ch.liveOpacity || 0) * 100).toFixed(0) + '%'; });
+        chip.onclick = (e) => { e.stopPropagation(); this.selectNode(D, ch); };
+        chips.append(chip);
       });
-      const add = h('div', { class: 'clip add', title: 'Add clip' }, '+');
-      add.onclick = (e) => { e.stopPropagation(); this.addClipMenu(add, l); };
-      clips.append(add);
-
-      const err = h('div', { class: 'err' }, l.error ? '⚠ ' + l.error.split('\n')[0] : '');
-      this.errEls.set(l.uid, err);
       const row = h('div', { class: 'layer' + (sel ? ' sel' : '') },
-        h('div', { class: 'row' }, vis, name, solo, blend, up, down, dup, del),
-        h('div', { class: 'row', style: 'margin-top:5px' }, h('div', { class: 'op' }, paramControl(l.params.opacity, this))),
-        clips, err);
-      row.onclick = () => { if (this.selectedUid !== l.uid) { this.selectedUid = l.uid; this.renderLayers(); this.renderInspector(); } };
+        h('div', { class: 'row' }, vis, name, solo, up, down, dup, del),
+        h('div', { class: 'meta dim' }, `${D.channels.length}/${MAX_NODES} nodes · ${res} · ${BLEND_MODES[D.blend]}`),
+        h('div', { class: 'row', style: 'margin-top:4px' }, h('div', { class: 'op' }, paramControl(D.params.opacity, this))),
+        chips);
+      row.onclick = () => this.selectDeck(D);
       box.append(row);
     });
     if (!layers.length) box.append(h('div', { class: 'hint', style: 'padding:12px' }, 'No layers. Click "+ Layer".'));
+  }
+
+  // ----------------------------------------------------------- mixer
+  // bottom: one vertical fader + blend mode per node, and the bump buttons (piano keys) next to them
+  renderMixer() {
+    const fb = $('faders'), bb = $('bumps');
+    fb.innerHTML = ''; bb.innerHTML = '';
+    const D = this.deck;
+    $('mixer-title').textContent = D ? D.name : '';
+    if (!D) { fb.append(h('div', { class: 'hint', style: 'padding:12px' }, 'Add a layer to mix nodes.')); return; }
+    D.channels.forEach((ch, i) => {
+      const sel = D.selected === i;
+      const head = h('button', { class: 'mx-name' + (sel ? ' on' : ''), title: 'Select node · double-click = rename' }, `${i + 1} ${ch.name}`);
+      head.onclick = () => this.selectNode(D, ch);
+      head.ondblclick = () => { const n = prompt('Node name', ch.name); if (n) { ch.name = n; this.renderLayers(); this.renderMixer(); this.renderInspector(); } };
+      this.cmap.bind(head, this.cmap.node(D, ch));
+      const blend = select(BLEND_MODES.map((b, k) => [String(k), b]), String(ch.blend), (v) => { ch.blend = +v; if (sel) this.renderInspector(); }, { title: 'Blend mode of this node over the nodes left of it', class: 'mx-blend' });
+      const vis = h('button', { class: 'icon small vis' + (ch.visible ? '' : ' off'), title: 'Mute / unmute node' }, 'M');
+      vis.onclick = () => { ch.visible = !ch.visible; vis.classList.toggle('off', !ch.visible); this.renderLayers(); };
+      const rm = h('button', { class: 'icon small danger', title: 'Remove node', disabled: D.channels.length <= 1 }, '✕');
+      rm.onclick = () => {
+        if (!confirm(`Remove node "${ch.name}"?`)) return;
+        const c = D.removeChannel(i);
+        if (c) { this.renderer.releaseLayer(c.uid); c.dispose(); }
+        this.renderLayers(); this.renderMixer(); this.renderInspector();
+      };
+      const err = h('div', { class: 'mx-err', title: '' });
+      this.errEls.set(ch.uid, err);
+      const strip = h('div', { class: 'strip' + (sel ? ' sel' : '') + (ch.visible ? '' : ' muted') },
+        head, h('div', { class: 'mx-clip dim', title: clipLabel(ch.clip) }, clipLabel(ch.clip)),
+        vFader(ch.params.opacity, this, () => ch.liveOpacity), blend, h('div', { class: 'group', style: 'gap:3px' }, vis, rm), err);
+      // selecting by touching a strip must not rebuild the mixer (that would break the fader drag)
+      strip.addEventListener('pointerdown', () => {
+        if (this.selectedUid === D.uid && D.selected === i) return;
+        this.selectedUid = D.uid; D.selected = i;
+        fb.querySelectorAll('.strip').forEach((s, k) => { s.classList.toggle('sel', k === i); s.querySelector('.mx-name')?.classList.toggle('on', k === i); });
+        this.renderLayers(); this.renderInspector();
+      });
+      fb.append(strip);
+
+      // bump button: held = 100 %, released = fades out over the release time
+      const lvl = h('i');
+      const pad = h('button', { class: 'bump', title: 'Hold = node at 100 % · release = fade out' }, h('span', { class: 'bn' }, String(i + 1)), h('span', { class: 'bt' }, ch.name), lvl);
+      liveEl(lvl, () => { lvl.style.opacity = ch.bumpLevel.toFixed(2); pad.classList.toggle('held', ch.bumpHeld); });
+      pad.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; pad.setPointerCapture(e.pointerId); ch.bumpHeld = true; });
+      const off = () => { ch.bumpHeld = false; };
+      pad.addEventListener('pointerup', off); pad.addEventListener('pointercancel', off); pad.addEventListener('lostpointercapture', off);
+      pad.addEventListener('contextmenu', (e) => { e.preventDefault(); const t = this.cmap.bump(ch); if (e.shiftKey) this.cmap.clear(t); else this.cmap.learnOnce(t); });
+      this.cmap.bind(pad, this.cmap.bump(ch));
+      const rel = h('input', { type: 'number', min: 0, max: 10, step: 0.05, value: ch.bumpRelease, title: 'Release: seconds to fade out after letting go (0 = instant)',
+        onchange: (e) => { ch.bumpRelease = Math.max(0, Math.min(10, +e.target.value || 0)); } });
+      bb.append(h('div', { class: 'bump-cell' }, pad, h('label', { class: 'rel' }, 'rel', rel, 's')));
+    });
+    if (D.channels.length < MAX_NODES) {
+      const add = h('button', { class: 'strip add', title: 'Add a node to this layer (max ' + MAX_NODES + ')' }, '+', h('small', {}, 'Node'));
+      add.onclick = () => this.addNodeMenu(add, D);
+      fb.append(add);
+    }
+  }
+
+  addNodeMenu(anchor, D) {
+    const done = (desc) => {
+      closePopover();
+      const ch = D.addChannel(desc);
+      if (!ch) return;
+      ch.params.opacity.set(1);
+      this.selectedUid = D.uid;
+      this.renderLayers(); this.renderMixer(); this.renderInspector();
+    };
+    openPopover(anchor, (pop) => {
+      pop.append(h('div', { style: 'font-weight:700' }, 'New node in ' + D.name),
+        select([['', 'Generator…'], ...GENERATORS.map((g) => [g.id, g.name])], '', (v) => v && done({ type: 'generator', genId: v })),
+        select([['', 'Node patch…'], ...Object.keys(PATCH_PRESETS).map((k) => [k, k === 'Empty' ? 'Empty patch' : 'Patch: ' + k])], '', (v) => v && done({ type: 'patch', name: v === 'Empty' ? 'Patch' : v, patch: JSON.parse(JSON.stringify(PATCH_PRESETS[v])) })),
+        h('button', { onclick: () => done({ type: 'shader', name: 'GLSL', code: DEFAULT_SHADER }) }, 'Custom GLSL scene'),
+        h('button', { onclick: () => { closePopover(); this.pickMedia('video', (d) => done(d)); } }, 'Video file…'),
+        h('button', { onclick: () => { closePopover(); this.pickMedia('image', (d) => done(d)); } }, 'Image…'),
+        h('button', { onclick: () => done({ type: 'camera', name: 'Camera' }) }, 'Camera / capture card'),
+        h('button', { onclick: () => done({ type: 'ndi' }) }, 'NDI input'));
+    });
   }
 
   addClipMenu(anchor, layer) {
@@ -609,9 +711,9 @@ class App {
       );
     });
   }
-  afterClipChange(layer) {
-    this.selectedUid = layer.uid;
+  afterClipChange() {
     this.renderLayers();
+    this.renderMixer();
     this.renderInspector();
   }
 
@@ -628,6 +730,35 @@ class App {
     inp.click();
   }
 
+  // effect chain editor (node, layer and global effects all use it)
+  effectsEditor(list, rerender, hint) {
+    const out = [];
+    out.push(select([['', '+ Add effect…'], ...EFFECTS.map((e) => [e.id, e.name])], '', (v) => {
+      if (!v) return;
+      list.push(new Effect(v));
+      rerender();
+    }));
+    list.forEach((fx, i) => {
+      let card;
+      const en = h('input', { type: 'checkbox', checked: fx.enabled, title: 'Enable', onchange: (e) => { fx.enabled = e.target.checked; card.classList.toggle('off', !fx.enabled); } });
+      const up = h('button', { class: 'icon', disabled: i === 0, onclick: () => { [list[i - 1], list[i]] = [list[i], list[i - 1]]; rerender(); } }, '▲');
+      const dn = h('button', { class: 'icon', disabled: i === list.length - 1, onclick: () => { [list[i + 1], list[i]] = [list[i], list[i + 1]]; rerender(); } }, '▼');
+      const rm = h('button', { class: 'icon danger', onclick: () => { fx.dispose(); list.splice(i, 1); rerender(); } }, '✕');
+      card = h('div', { class: 'fx' + (fx.enabled ? '' : ' off') },
+        h('div', { class: 'fx-head' }, en, h('span', { class: 't' }, fx.def.name), up, dn, rm),
+        h('div', { class: 'fx-body' }, ...Object.values(fx.params).map((p) => paramControl(p, this))));
+      out.push(card);
+    });
+    if (!list.length && hint) out.push(h('div', { class: 'hint' }, hint));
+    return out;
+  }
+
+  renderGlobalFx() {
+    const box = $('global-fx');
+    box.innerHTML = '';
+    box.append(...this.effectsEditor(this.project.masterEffects, () => this.renderGlobalFx(), 'Effects on the whole composition (all layers), before mapping and output.'));
+  }
+
   // ------------------------------------------------------- inspector
   renderInspector() {
     const box = $('inspector');
@@ -635,32 +766,66 @@ class App {
     closePopover();
     if (this.tab === 'map') { this.renderMappingInspector(box); return; }
     if (this.tab === 'nodes') { this.nodeEditor.sync(); this.nodeEditor.renderInspector(box); return; }
-    const l = this.layer;
-    if (!l) { box.append(h('div', { class: 'hint', style: 'padding:12px' }, 'Select a layer.')); return; }
+    const D = this.deck;
+    if (!D) { box.append(h('div', { class: 'hint', style: 'padding:12px' }, 'Select a layer.')); return; }
+    const l = D.channel;
     const c = l.clip;
     const sec = (title, ...body) => h('div', { class: 'sec' }, h('div', { class: 'sec-head' }, ...[].concat(title)), h('div', { class: 'sec-body' }, ...body));
+    const re = () => this.renderInspector();
 
-    // source
+    // ---- layer settings
+    const rk = D.res ? `${D.res.w}x${D.res.h}` : '';
+    const opts = [['', `Composition (${this.project.resolution.w}×${this.project.resolution.h})`], ...LAYER_SIZES.map(([w, hh]) => [`${w}x${hh}`, `${w} × ${hh}`]), ['custom', 'Custom…']];
+    if (rk && !opts.some((o) => o[0] === rk)) opts.splice(1, 0, [rk, D.res.w + ' × ' + D.res.h]);
+    const resSel = select(opts, rk, (v) => {
+      if (v === 'custom') {
+        const s = prompt('Layer pixel size (width x height)', rk || '1280x720');
+        const m = s && s.match(/(\d+)\s*[x×*, ]\s*(\d+)/);
+        if (m) D.res = { w: Math.max(16, Math.min(7680, +m[1])), h: Math.max(16, Math.min(7680, +m[2])) };
+      } else if (!v) D.res = null;
+      else { const [w, hh] = v.split('x').map(Number); D.res = { w, h: hh }; }
+      this.renderLayers(); re();
+    }, { title: 'Pixel size the nodes of this layer render at. They adapt to it; the layer is fitted into the composition.' });
+    box.append(sec(['LAYER SETTINGS', h('span', { class: 'dim' }, '· ' + D.name)],
+      field('Name', h('input', { type: 'text', value: D.name, onchange: (e) => { D.name = e.target.value || D.name; this.renderLayers(); this.renderMixer(); } })),
+      field('Blend', select(BLEND_MODES.map((b, i) => [String(i), b]), String(D.blend), (v) => { D.blend = +v; this.renderLayers(); })),
+      field('Pixel size', resSel),
+      ...['opacity', 'x', 'y', 'scale', 'rotation'].map((k) => paramControl(D.params[k], this))));
+    box.append(sec('LAYER EFFECTS', ...this.effectsEditor(D.effects, re, 'Run on the mix of all nodes of this layer.')));
+
+    // ---- selected node
     const srcBody = [];
+    const clips = h('div', { class: 'clips' });
+    l.clips.forEach((cl, ci) => {
+      const x = h('span', { class: 'x', title: 'Remove clip' }, '✕');
+      x.onclick = (e) => { e.stopPropagation(); l.removeClip(ci); this.afterClipChange(); };
+      const el = h('div', { class: 'clip' + (ci === l.activeClip ? ' on' : ''), title: clipLabel(cl) + ' — click to launch', style: clipStyle(cl) }, h('span', {}, clipLabel(cl)), l.clips.length > 1 ? x : null);
+      el.onclick = () => { l.launchClip(ci); this.afterClipChange(); };
+      clips.append(el);
+    });
+    const add = h('div', { class: 'clip add', title: 'Add clip' }, '+');
+    add.onclick = () => this.addClipMenu(add, l);
+    clips.append(add);
+    srcBody.push(clips);
     srcBody.push(field('Type', select(SOURCE_TYPES, c.type, (v) => {
       const d = v === 'generator' ? { type: v, genId: 'plasma' } : v === 'shader' ? { type: v, name: 'GLSL', code: DEFAULT_SHADER } : v === 'patch' ? { type: v, name: 'Noise Lava', patch: JSON.parse(JSON.stringify(PATCH_PRESETS['Noise Lava'])) } : { type: v };
-      if (v === 'video' || v === 'image') { this.pickMedia(v, (desc) => { l.setSource(desc); this.afterClipChange(l); }); return; }
+      if (v === 'video' || v === 'image') { this.pickMedia(v, (desc) => { l.setSource(desc); this.afterClipChange(); }); return; }
       l.setSource(d);
-      this.afterClipChange(l);
+      this.afterClipChange();
     })));
     if (c.type === 'generator') {
-      srcBody.push(field('Generator', select(GENERATORS.map((g) => [g.id, g.name]), c.genId, (v) => { l.setSource({ type: 'generator', genId: v }); this.afterClipChange(l); })));
+      srcBody.push(field('Generator', select(GENERATORS.map((g) => [g.id, g.name]), c.genId, (v) => { l.setSource({ type: 'generator', genId: v }); this.afterClipChange(); })));
     } else if (c.type === 'patch') {
       srcBody.push(h('button', { onclick: () => document.querySelector('.tab[data-tab=nodes]').click() }, 'Open node editor'));
     } else if (c.type === 'shader') {
-      srcBody.push(field('Name', h('input', { type: 'text', value: c.name || 'GLSL', onchange: (e) => { c.name = e.target.value; this.renderLayers(); } })));
+      srcBody.push(field('Name', h('input', { type: 'text', value: c.name || 'GLSL', onchange: (e) => { c.name = e.target.value; this.renderMixer(); } })));
       srcBody.push(h('button', { onclick: () => this.openShaderEditor(l) }, 'Edit GLSL code…'));
     } else if (c.type === 'video' || c.type === 'image') {
       srcBody.push(field('File', h('span', { class: 'dim' }, c.name || '(none)')));
-      srcBody.push(h('button', { onclick: () => this.pickMedia(c.type, (d) => { l.setSource(d); this.afterClipChange(l); }) }, 'Choose file…'));
+      srcBody.push(h('button', { onclick: () => this.pickMedia(c.type, (d) => { l.setSource(d); this.afterClipChange(); }) }, 'Choose file…'));
       if (!c.path && !native) srcBody.push(h('div', { class: 'hint' }, 'Browser version: media files must be re-selected after reload.'));
     } else if (c.type === 'camera') {
-      const s = select([['', 'Default camera']], c.deviceId || '', (v) => { l.setSource({ type: 'camera', deviceId: v, name: s.selectedOptions[0].textContent }); this.afterClipChange(l); });
+      const s = select([['', 'Default camera']], c.deviceId || '', (v) => { l.setSource({ type: 'camera', deviceId: v, name: s.selectedOptions[0].textContent }); this.afterClipChange(); });
       navigator.mediaDevices.enumerateDevices().then((ds) => {
         ds.filter((d) => d.kind === 'videoinput').forEach((d, i) => s.append(h('option', { value: d.deviceId }, d.label || 'Camera ' + (i + 1))));
         s.value = c.deviceId || '';
@@ -672,7 +837,7 @@ class App {
         const s = select([[c.ndiSource ? JSON.stringify(c.ndiSource) : '', c.ndiSource ? c.ndiSource.name : '— choose source —']], c.ndiSource ? JSON.stringify(c.ndiSource) : '', (v) => {
           if (!v) return;
           l.setSource({ type: 'ndi', ndiSource: JSON.parse(v) });
-          this.afterClipChange(l);
+          this.afterClipChange();
         });
         const find = h('button', {}, 'Find NDI sources');
         find.onclick = async () => {
@@ -684,33 +849,18 @@ class App {
         srcBody.push(field('Source', s), find);
       }
     }
+    srcBody.push(field('Auto-advance clips', select(AUTO_ADVANCE.map(([v, t]) => [String(v), t]), String(l.autoAdvance || 0), (v) => { l.autoAdvance = +v; })));
     for (const k in l.sourceParams) srcBody.push(paramControl(l.sourceParams[k], this));
-    box.append(sec(['SOURCE', h('span', { class: 'dim' }, '· ' + clipLabel(c))], ...srcBody));
-
-    // transform
-    box.append(sec('LAYER', field('Blend', select(BLEND_MODES.map((b, i) => [String(i), b]), String(l.blend), (v) => { l.blend = +v; this.renderLayers(); })),
-      field('Auto-advance clips', select(AUTO_ADVANCE.map(([v, t]) => [String(v), t]), String(l.autoAdvance || 0), (v) => { l.autoAdvance = +v; })),
-      ...['opacity', 'x', 'y', 'scale', 'rotation'].map((k) => paramControl(l.params[k], this))));
-
-    // effects
-    const fxBody = [];
-    fxBody.push(select([['', '+ Add effect…'], ...EFFECTS.map((e) => [e.id, e.name])], '', (v) => {
-      if (!v) return;
-      l.effects.push(new Effect(v));
-      this.renderInspector();
-    }));
-    l.effects.forEach((fx, i) => {
-      const en = h('input', { type: 'checkbox', checked: fx.enabled, title: 'Enable', onchange: (e) => { fx.enabled = e.target.checked; box.querySelector(`[data-fx="${fx.uid}"]`)?.classList.toggle('off', !fx.enabled); } });
-      const up = h('button', { class: 'icon', disabled: i === 0, onclick: () => { [l.effects[i - 1], l.effects[i]] = [l.effects[i], l.effects[i - 1]]; this.renderInspector(); } }, '▲');
-      const dn = h('button', { class: 'icon', disabled: i === l.effects.length - 1, onclick: () => { [l.effects[i + 1], l.effects[i]] = [l.effects[i], l.effects[i + 1]]; this.renderInspector(); } }, '▼');
-      const rm = h('button', { class: 'icon danger', onclick: () => { fx.dispose(); l.effects.splice(i, 1); this.renderInspector(); } }, '✕');
-      fxBody.push(h('div', { class: 'fx' + (fx.enabled ? '' : ' off'), 'data-fx': fx.uid },
-        h('div', { class: 'fx-head' }, en, h('span', { class: 't' }, fx.def.name), up, dn, rm),
-        h('div', { class: 'fx-body' }, ...Object.values(fx.params).map((p) => paramControl(p, this)))));
-    });
-    if (!l.effects.length) fxBody.push(h('div', { class: 'hint' }, 'Effects run top to bottom, then the layer is blended onto the layers below.'));
-    box.append(sec('EFFECTS', ...fxBody));
-    box.append(h('div', { class: 'hint', style: 'padding:10px' }, 'Tip: "~" on any slider = audio/LFO modulation. Right-click a slider = MIDI learn. Double-click = reset.'));
+    const err = h('div', { class: 'err-line' }, l.error ? '⚠ ' + l.error.split('\n')[0] : '');
+    srcBody.push(err);
+    box.append(sec([`NODE ${D.selected + 1}`, h('span', { class: 'dim' }, '· ' + l.name + ' · ' + clipLabel(c))], ...srcBody));
+    box.append(sec('NODE MIX',
+      field('Blend', select(BLEND_MODES.map((b, i) => [String(i), b]), String(l.blend), (v) => { l.blend = +v; this.renderMixer(); })),
+      paramControl(l.params.opacity, this),
+      field('Bump release (s)', h('input', { type: 'number', min: 0, max: 10, step: 0.05, value: l.bumpRelease, onchange: (e) => { l.bumpRelease = Math.max(0, +e.target.value || 0); this.renderMixer(); } })),
+      ...['x', 'y', 'scale', 'rotation'].map((k) => paramControl(l.params[k], this))));
+    box.append(sec('NODE EFFECTS', ...this.effectsEditor(l.effects, re, 'Effects run top to bottom on this node, then it is mixed into the layer with its fader.')));
+    box.append(h('div', { class: 'hint', style: 'padding:10px' }, 'Tip: "~" on a slider = audio/LFO modulation. Right-click a slider or bump = learn MIDI / key (Shift = clear). MIDI MAP / KEY MAP in the top bar maps everything.'));
   }
 
   // ---------------------------------------------------- shader editor
@@ -787,9 +937,9 @@ class App {
           field('Frame rate limit', capSel), h('div', { class: 'hint' }, 'Frames above this are never rendered: less GPU/CPU load, cooler laptop, smoother UI.'),
           field('Render quality', qSel), h('div', { class: 'hint' }, 'Internal resolution of layers and nodes. Lower = faster; the output stays at full resolution.'), gpuHint),
         h('div', { class: 'sec-body' }, h('b', {}, 'NDI output'), field('Source name', ndiName), field('Resolution', ndiRes), field('Frame rate', ndiFps), h('div', { class: 'hint' }, ndiInfo)),
-        h('div', { class: 'sec-body' }, h('b', {}, 'MIDI'), h('div', { class: 'hint' }, 'Status: ' + this.midi.status + '. Right-click any slider, then move a knob/fader to map it. Right-click TAP to map a pad to tap tempo. Shift+right-click removes a mapping.')),
+        h('div', { class: 'sec-body' }, h('b', {}, 'MIDI'), h('div', { class: 'hint' }, 'Status: ' + this.midi.status + '. MIDI MAP / KEY MAP (top bar): click any slider, fader, bump, scene, layer or node, then move a MIDI control or press a key. Delete clears, Esc ends. Right-click a slider = learn just that one; Shift+right-click clears.')),
         h('div', { class: 'sec-body' }, h('b', {}, 'App'), h('div', { class: 'hint' }, `Resonance ${ver}. Updates download automatically in the background and install on restart.`), upd),
-        h('div', { class: 'sec-body' }, h('b', {}, 'Shortcuts'), h('div', { class: 'hint' }, 'T tap tempo · 1–8 recall scene · Shift+1–8 store scene · Ctrl+S save · Ctrl+O open · Esc cancel')),
+        h('div', { class: 'sec-body' }, h('b', {}, 'Shortcuts'), h('div', { class: 'hint' }, 'T tap tempo · 1–8 recall scene · Shift+1–8 store scene · Ctrl+S save · Ctrl+O open · Esc cancel · keys you map in KEY MAP take priority')),
       ),
     ]);
   }

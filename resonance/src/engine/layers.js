@@ -120,6 +120,14 @@ export class Layer {
     this.media = null; // runtime media element / ndi receiver info
     this.version = 0; // bumps when source changes (renderer rebuilds)
     this.error = null;
+    // bump button (piano key): while held the node is at 100 %, on release it fades out over bumpRelease seconds
+    this.bumpRelease = saved.bumpRelease ?? 0.25;
+    this.bumpHeld = false;
+    this.bumpLevel = 0;
+    this.bumpKey = saved.bumpKey || null; // keyboard / MIDI mapping of the bump button
+    this.bumpMidi = saved.bumpMidi || null;
+    this.selKey = saved.selKey || null; this.selMidi = saved.selMidi || null; // select this node
+    this.liveOpacity = 0;
     this._buildSource();
   }
 
@@ -188,6 +196,11 @@ export class Layer {
       effects: this.effects.map((e) => e.toJSON()),
       clips: this.clips.map((c) => ({ ...c, url: c.path || (c.url && c.url.startsWith('blob:')) ? undefined : c.url })),
       activeClip: this.activeClip,
+      bumpRelease: this.bumpRelease,
+      bumpKey: this.bumpKey || undefined,
+      bumpMidi: this.bumpMidi || undefined,
+      selKey: this.selKey || undefined,
+      selMidi: this.selMidi || undefined,
     };
   }
 
@@ -196,5 +209,73 @@ export class Layer {
     if (this.sourceParams) disposeParams(this.sourceParams);
     if (this.patch) this.patch.dispose();
     this.effects.forEach((e) => e.dispose());
+  }
+}
+
+// ------------------------------------------------------------------- Deck
+// A top-level layer ("deck"): its own little show. Holds up to 8 nodes (each a full source + effects,
+// mixed with its own fader, blend mode and bump button), its own pixel size, layer effects and transform.
+export const MAX_NODES = 8;
+let deckSeq = 1;
+export class Deck {
+  constructor(saved = {}) {
+    this.uid = 'D' + deckSeq++;
+    this.name = saved.name || 'Layer ' + deckSeq;
+    this.visible = saved.visible ?? true;
+    this.solo = false;
+    this.blend = saved.blend ?? 0;
+    this.res = saved.res && saved.res.w ? { w: saved.res.w, h: saved.res.h } : null; // null = composition size
+    this.selKey = saved.selKey || null;
+    this.selMidi = saved.selMidi || null;
+    if (saved.channels) {
+      this.params = makeParams(LAYER_PARAMS, saved.params || {});
+      this.effects = (saved.effects || []).filter((e) => EFFECT_MAP[e.fxId]).map((e) => new Effect(e.fxId, e));
+      this.channels = saved.channels.slice(0, MAX_NODES).map((c) => new Layer(c));
+    } else {
+      // older projects: a layer with clips becomes a layer with one node
+      this.params = makeParams(LAYER_PARAMS, saved.params || {});
+      this.effects = (saved.effects || []).filter((e) => EFFECT_MAP[e.fxId]).map((e) => new Effect(e.fxId, e));
+      this.channels = [new Layer({ name: 'Node 1', clips: saved.clips, activeClip: saved.activeClip, autoAdvance: saved.autoAdvance })];
+    }
+    if (!this.channels.length) this.channels.push(new Layer({ name: 'Node 1' }));
+    this.selected = Math.min(saved.selected ?? 0, this.channels.length - 1);
+  }
+
+  get channel() { return this.channels[this.selected] || this.channels[0]; }
+
+  addChannel(desc) {
+    if (this.channels.length >= MAX_NODES) return null;
+    const ch = new Layer({ name: 'Node ' + (this.channels.length + 1), clips: [{ params: {}, ...desc }], blend: this.channels.length ? 1 : 0 });
+    this.channels.push(ch);
+    this.selected = this.channels.length - 1;
+    return ch;
+  }
+
+  removeChannel(i) {
+    if (this.channels.length <= 1) return null;
+    const [ch] = this.channels.splice(i, 1);
+    this.selected = Math.min(this.selected, this.channels.length - 1);
+    return ch;
+  }
+
+  toJSON() {
+    return {
+      name: this.name,
+      visible: this.visible,
+      blend: this.blend,
+      res: this.res || undefined,
+      selKey: this.selKey || undefined,
+      selMidi: this.selMidi || undefined,
+      params: paramsToJSON(this.params),
+      effects: this.effects.map((e) => e.toJSON()),
+      channels: this.channels.map((c) => c.toJSON()),
+      selected: this.selected,
+    };
+  }
+
+  dispose() {
+    disposeParams(this.params);
+    this.effects.forEach((e) => e.dispose());
+    this.channels.forEach((c) => c.dispose());
   }
 }

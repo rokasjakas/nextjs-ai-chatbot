@@ -22,6 +22,10 @@
       <button id="btn-autobpm" title="Back to automatic BPM detection" class="toggle on">AUTO</button>
     </div>
     <div class="group meters" id="top-meters"></div>
+    <div class="group">
+      <button id="btn-midimap" class="toggle map-btn" title="MIDI MAP: click any control, then move a MIDI knob / fader / pad">MIDI MAP</button>
+      <button id="btn-keymap" class="toggle map-btn" title="KEYBOARD MAP: click any control, then press a key">KEY MAP</button>
+    </div>
     <div class="spacer"></div>
     <div class="group">
       <span id="fps" class="dim">-- fps</span>
@@ -80,10 +84,22 @@
         </div>
         <div id="master" class="master"></div>
       </div>
+      <div id="mixer">
+        <div class="mx-col">
+          <div class="mx-title"><span class="lbl">NODE FADERS</span><span id="mixer-title" class="dim"></span></div>
+          <div id="faders"></div>
+        </div>
+        <div class="mx-col bumps-col">
+          <div class="mx-title"><span class="lbl">NODE BUMP</span><span class="dim">hold = 100 %</span></div>
+          <div id="bumps"></div>
+        </div>
+      </div>
     </section>
 
     <aside id="right" class="panel">
       <div id="inspector" class="scroll"></div>
+      <div class="panel-head gfx-head"><span>GLOBAL EFFECTS</span></div>
+      <div id="global-fx" class="scroll"></div>
     </aside>
   </main>
 

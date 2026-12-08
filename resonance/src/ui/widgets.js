@@ -34,6 +34,7 @@ const fmt = (p, v) => (p.int ? String(Math.round(v)) : Math.abs(v) >= 100 ? v.to
 
 // Registry of live widgets updated every frame
 export const live = new Set();
+const live_ = live;
 export function updateLive() {
   for (const w of live) {
     if (!w.el.isConnected) { live.delete(w); continue; }
@@ -75,11 +76,10 @@ export function paramControl(p, app, opts = {}) {
   }
   const fill = h('div', { class: 'fill' });
   const cur = h('div', { class: 'cur' });
-  const track = h('div', { class: 'track', title: 'Drag (Shift = fine) · double-click = reset · right-click = MIDI learn' }, fill, cur);
+  const track = h('div', { class: 'track', title: 'Drag (Shift = fine) · double-click = reset · right-click = learn MIDI / key (Shift = clear)' }, fill, cur);
   const val = h('span');
-  const midiTag = h('span', { class: 'midi' });
   const modBtn = h('button', { class: 'modbtn', title: 'Audio / LFO modulation' }, '~');
-  const el = h('div', { class: 'param' }, h('span', { class: 'pl', title: p.label }, p.label), h('span', { class: 'pv' }, midiTag, val, opts.noMod ? null : modBtn), track);
+  const el = h('div', { class: 'param' }, h('span', { class: 'pl', title: p.label }, p.label), h('span', { class: 'pv' }, val, opts.noMod ? null : modBtn), track);
 
   let lastV = null, lastC = null, lastMod = null;
   const w = {
@@ -90,8 +90,6 @@ export function paramControl(p, app, opts = {}) {
       const modded = p.mod.src !== 'none';
       if (modded !== lastMod) { track.classList.toggle('modded', modded); modBtn.classList.toggle('on', modded); lastMod = modded; }
       if (modded && c !== lastC) { cur.style.left = (((c - p.min) / (p.max - p.min || 1)) * 100).toFixed(2) + '%'; val.textContent = fmt(p, c); lastC = c; }
-      midiTag.textContent = p.midi ? (p.midi.type === 'cc' ? 'CC' : 'N') + p.midi.num : '';
-      el.classList.toggle('learning', app.midi.learnTarget === p);
     },
   };
   live.add(w);
@@ -116,13 +114,9 @@ export function paramControl(p, app, opts = {}) {
   });
   track.addEventListener('pointerup', () => { dragging = false; });
   track.addEventListener('dblclick', () => { p.set(p.default); opts.onchange?.(); });
-  track.addEventListener('contextmenu', (e) => {
-    e.preventDefault();
-    if (p.midi && e.shiftKey) { p.midi = null; app.toast('MIDI mapping removed'); return; }
-    app.midi.learn(p);
-    app.toast(`MIDI learn: move a control for "${p.label}" (Shift+right-click removes)`);
-  });
+  track.addEventListener('contextmenu', (e) => learnMenu(e, p, app));
   modBtn.addEventListener('click', () => openModPopover(modBtn, p));
+  app.cmap?.bind(el, app.cmap.param(p));
   return el;
 }
 
@@ -137,3 +131,54 @@ export function openModPopover(anchor, p) {
     );
   });
 }
+
+function learnMenu(e, p, app) {
+  e.preventDefault();
+  const t = app.cmap.param(p);
+  if (e.shiftKey) { app.cmap.clear(t); app.toast('Mapping removed: ' + p.label); return; }
+  app.cmap.learnOnce(t);
+}
+
+// Vertical fader for the node mixer. live() (optional) = effective level incl. bump, drawn as a thin bar.
+export function vFader(p, app, live) {
+  const fill = h('div', { class: 'vf-fill' });
+  const knob = h('div', { class: 'vf-knob' });
+  const lvl = h('div', { class: 'vf-live' });
+  const track = h('div', { class: 'vf-track', title: 'Drag · double-click = reset · right-click = learn MIDI / key' }, fill, lvl, knob);
+  const val = h('div', { class: 'vf-val' });
+  const el = h('div', { class: 'vfader' }, track, val);
+  let lastV = null, lastL = null;
+  const w = {
+    el,
+    update() {
+      const n = p.normalized;
+      if (n !== lastV) { fill.style.height = (n * 100).toFixed(1) + '%'; knob.style.bottom = `calc(${(n * 100).toFixed(1)}% - 5px)`; val.textContent = Math.round(p.value * 100) + '%'; lastV = n; }
+      const l = live ? live() : n;
+      if (l !== lastL) { lvl.style.height = (Math.min(1, l) * 100).toFixed(1) + '%'; lastL = l; }
+    },
+  };
+  live_.add(w);
+  w.update();
+  let drag = false, y0 = 0, n0 = 0;
+  const setFrom = (e) => { const r = track.getBoundingClientRect(); p.setNormalized(Math.min(1, Math.max(0, 1 - (e.clientY - r.top) / r.height))); };
+  track.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    track.setPointerCapture(e.pointerId);
+    drag = true; y0 = e.clientY;
+    if (!e.shiftKey) setFrom(e);
+    n0 = p.normalized;
+  });
+  track.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const r = track.getBoundingClientRect();
+    p.setNormalized(Math.min(1, Math.max(0, n0 - ((e.clientY - y0) / r.height) * (e.shiftKey ? 0.1 : 1))));
+  });
+  track.addEventListener('pointerup', () => { drag = false; });
+  track.addEventListener('dblclick', () => p.set(p.default));
+  track.addEventListener('contextmenu', (e) => learnMenu(e, p, app));
+  app.cmap.bind(el, app.cmap.param(p));
+  return el;
+}
+
+// small live-updating element (e.g. level bars)
+export function liveEl(el, update) { live_.add({ el, update }); update(); return el; }
