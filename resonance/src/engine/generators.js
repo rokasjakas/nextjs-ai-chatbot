@@ -1,5 +1,6 @@
 import { EXTRA_GENERATORS } from './gen-extra.js';
 import { SWARM_GENERATOR } from './particles.js';
+import { FOAM_GENERATOR } from './foam.js';
 // Generative GLSL sources. Each generator gets the common prelude + uP[0..7] mapped from its params.
 export const PRELUDE = `#version 300 es
 precision highp float;
@@ -11,7 +12,7 @@ uniform float uTime, uBass, uMid, uHigh, uLevel, uBeat, uPhase;
 // uEnergy: slow loudness, uTone: 0 bassy .. 1 bright sound, uDrop: 1 right after a drop then decays
 uniform float uKick, uKickN, uBeats, uEnergy, uTone, uDrop;
 uniform sampler2D uSpec, uWave;
-uniform float uP[8];
+uniform float uP[16];
 #define PI 3.14159265
 #define TAU 6.2831853
 float hash(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }
@@ -226,7 +227,7 @@ export const GENERATORS = [
   },
 ];
 
-GENERATORS.push(...EXTRA_GENERATORS, SWARM_GENERATOR);
+GENERATORS.push(...EXTRA_GENERATORS, SWARM_GENERATOR, FOAM_GENERATOR);
 export const GENERATOR_MAP = Object.fromEntries(GENERATORS.map((g) => [g.id, g]));
 
 // Test pattern for mapping

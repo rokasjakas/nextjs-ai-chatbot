@@ -545,19 +545,22 @@ export const PATCH_PRESETS = {
   // ---- 0.4: looks inspired by reference videos
   Storm: {
     nodes: [
-      { id: 'bolt', type: 'gen:lightning', x: 40, y: 60, params: { bolts: 2, branches: 9, growth: 0.22, decay: 0.32, dissolve: 0.65, glow: 1.0, hue: 0.62, tone: 0.75 } },
-      { id: 'rays', type: 'fx:lightrays', x: 330, y: 60, params: { intensity: 0.9, length: 0.35, threshold: 0.45, beat: 1 } },
-      { id: 'fr', type: 'fx:fringe', x: 620, y: 60, params: { amount: 0.004, rainbow: 1.1 } },
-      { id: 'glow', type: 'fx:glow', x: 900, y: 60, params: { threshold: 0.35, intensity: 1.4, radius: 14 } },
-      { id: 'out', type: 'output', x: 1180, y: 100 },
+      { id: 'dust', type: 'gen:sparkdust', x: 40, y: 420, params: { amount: 0.5, size: 1.2, speed: 0.6, streak: 0.55, twinkle: 0.5, bright: 1.6, hue: 0.2, rainbow: 0.4, sat: 0.7, react: 1, motion: 0, depth: 4, center: 0.15, beatflash: 0.3 } },
+      { id: 'bolt', type: 'gen:lightning', x: 40, y: 40, params: { bolts: 2, branches: 9, growth: 0.18, decay: 0.32, dissolve: 0.65, glow: 1.0, hue: 0.62, tone: 0.5, hold: 0.12, strobe: 0.6, strands: 3, sky: 0.5, hue2: 0.22, alt: 0.35 } },
+      { id: 'rays', type: 'fx:lightrays', x: 330, y: 40, params: { intensity: 0.45, length: 0.3, threshold: 0.6, beat: 1 } },
+      { id: 'fr', type: 'fx:fringe', x: 620, y: 40, params: { amount: 0.004, rainbow: 1.1 } },
+      { id: 'glow', type: 'fx:glow', x: 900, y: 40, params: { threshold: 0.45, intensity: 0.8, radius: 12 } },
+      { id: 'out', type: 'output', x: 1180, y: 200, inputs: 2 },
     ],
     links: [
+      { from: 'dust', to: 'out', port: 'in0' },
       { from: 'bolt', to: 'rays', port: 'in0' },
       { from: 'rays', to: 'fr', port: 'in0' },
       { from: 'fr', to: 'glow', port: 'in0' },
-      { from: 'glow', to: 'out', port: 'in0' }
+      { from: 'glow', to: 'out', port: 'in1' }
     ],
   },
+
   'Iridescent LED': {
     nodes: [
       { id: 'iri', type: 'gen:iridescent', x: 40, y: 60, params: { blobs: 2, size: 0.85, rise: 0.6, breathe: 0.5, bands: 0.3, audio: 0.8 } },

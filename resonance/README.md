@@ -37,6 +37,11 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Soft edge / edge blending su gamma (keli projektoriai), ryškumas
 - Test pattern projektoriams derinti
 
+**Nauja 0.5.0 versijoje**
+- **Container: foam / clouds / smoke**: ~98 tūkst. dalelių konteineryje ekrano dydžio. Jos plaukia triukšmo srove, plinta kaip skystis, atsimuša į kraštus, per beat'ą susispaudžia ir susisluoksniuoja. Stiliai: *Foam* (pūkuotos putos ir vanduo), *Storm clouds* (kamuoliniai audros debesys su vidine šviesa ir žaibų gyslomis), *Smoke*. Galima keisti kiekį, sienų atstumą, srovę, atšokimą, gravitaciją, veidrodį ir spalvas
+- **Spark Dust**: atskiras, pilnai redaguojamas fono dalelių generatorius (kiekis, dydis, greitis, uodegos, mirgėjimas, spalvos, judėjimas: į išorę / į vidų / kyla / krenta / plaukioja). Storm presete jis yra atskiras mazgas
+- **Lightning**: blyksnio išlaikymas, strobe pakartotiniai smūgiai pagal ritmą, papildomos gijos, dangaus blyksnis, antra spalva (pvz. gelsvai žalia) su tikimybe
+
 **Nauja 0.4.0 versijoje**
 - **Generatoriai:** Lightning (žaibai su šakomis, kurie auga ir išsisklaido pagal ritmą), Iridescent blobs, Neon fur, Chrome crown (3D, „sprogsta“ per drop'ą), Chrome liquid, Liquid rings, HUD, **Particle swarm** (131 tūkst. GPU dalelių: tornado, debesis, žiedas, banga)
 - **Efektai:** Light rays, Chromatic fringe, Datamosh, Smear, Tritone, Relief, Soft frame, LED grid, Lasers, Sparks, Zoom streak

@@ -8,7 +8,7 @@ uniform sampler2D uTex, uPrev;
 uniform vec2 uRes;
 uniform float uTime, uBass, uMid, uHigh, uLevel, uBeat;
 uniform float uKick, uKickN, uBeats, uEnergy, uTone, uDrop;
-uniform float uP[8];
+uniform float uP[16];
 #define PI 3.14159265
 #define TAU 6.2831853
 mat2 rot(float a){ float c=cos(a), s=sin(a); return mat2(c,-s,s,c); }

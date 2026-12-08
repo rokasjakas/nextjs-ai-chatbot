@@ -34,6 +34,9 @@ export const EXTRA_GENERATORS = [
       P('growth', 'Growth (s)', 0.02, 1, 0.25), P('decay', 'Flash decay (s)', 0.05, 1.5, 0.35),
       P('dissolve', 'Dissolve / smoke', 0, 1, 0.6), P('glow', 'Glow', 0, 3, 1.2),
       P('hue', 'Hue', 0, 1, 0.62), P('tone', 'Hue by highs', 0, 1, 0.7),
+      P('hold', 'Flash hold (s)', 0, 0.5, 0.12), P('strobe', 'Restrike strobe', 0, 1, 0.6),
+      P('strands', 'Extra strands', 0, 6, 3, { int: true }), P('sky', 'Sky flash', 0, 1, 0.5),
+      P('hue2', 'Second hue', 0, 1, 0.22), P('alt', 'Second hue chance', 0, 1, 0.35),
     ],
     frag: LIB + `
 // x of the trunk of bolt b at height y (jagged, midpoint-displacement look)
@@ -67,16 +70,23 @@ void main(){
   float asp = uRes.x/uRes.y;
   float t = uKick;
   int nb = int(uP[0]+0.5), nbr = int(uP[1]+0.5);
-  // flash envelope: hit on the beat, exponential decay; loud passages keep restriking
+  // flash envelope: instant hit on the beat, held at full for a moment, then exponential decay
   float dec = max(uP[3], 0.02);
-  float flash = exp(-t/dec);
+  float th = max(t - uP[8], 0.0);
+  float flash = exp(-th/dec);
+  // restrike strobe: during the after-glow the bolt flickers back on, on 16th notes (on ~40% of each step)
+  float strobeEnv = exp(-th/(dec*2.2)) * step(uP[8] + 0.02, t);
+  float pulse = step(fract(uBeats*4.0), 0.4);
+  flash = max(flash, uP[9]*strobeEnv*pulse*(0.75 + 0.25*hash1(floor(uBeats*4.0))));
   float cont = smoothstep(0.55, 0.9, uLevel) * (0.55 + 0.45*hash1(floor(uTime*18.0)));
   flash = max(flash, cont*0.8);
   float slow = max(exp(-t/(dec*3.0)), cont*0.6);
   float grow = clamp(t/max(uP[2],0.01), 0.0, 1.0);
   if(cont > 0.3) grow = 1.0;
   vec3 col = vec3(0.0);
-  float hue = mix(uP[6], 0.24, clamp(uTone*uP[7]*1.3, 0.0, 1.0));
+  // each strike picks its colour: main hue, or (by chance) the second hue; bright sound pushes towards yellow-green
+  float baseHue = hash1(floor(uKickN)*7.31 + 0.5) < uP[13] ? uP[12] : uP[6];
+  float hue = mix(baseHue, 0.24, clamp(uTone*uP[7]*1.3, 0.0, 1.0));
   vec3 tint = hsv(hue, 0.75, 1.0);
   float haze = 0.0, core = 0.0, glow = 0.0, spots = 0.0;
   for(int b=0;b<3;b++){
@@ -92,11 +102,25 @@ void main(){
     float along = p.y;
     // dissolve: as the flash fades the line breaks into pieces
     float brk = smoothstep(0.0, 0.25, n1(along*40.0 + sd*9.0) - (1.0-flash)*uP[4]*0.9);
-    float w = 0.0035 + 0.004*flash;
+    float w = 0.0022 + 0.0022*flash;
     core += smoothstep(w, 0.0, d) * brk * bf;
-    glow += 0.010/(d + 0.006) * brk * bf;
+    glow += 0.005/(d + 0.01) * brk * bf;
     haze += exp(-d*7.0) * bf;
     spots += smoothstep(0.012, 0.0, d) * step(0.78, n1(along*9.0 + sd*4.0)) * brk;
+    // extra strands: thin fibres that run beside the trunk and wander off it (the dense "bundle" look)
+    int ns = int(uP[10]+0.5);
+    for(int j=0;j<6;j++){
+      if(j >= ns) break;
+      float fj = float(j);
+      float sdj = sd + 13.7*(fj+1.0);
+      float off = (hash1(sdj) - 0.5)*0.12;
+      float xs = trunkX(p.y, sd, x0) + off + (trunkX(p.y*1.7, sdj, 0.0) - 0.0)*0.18*(0.5 + hash1(sdj*2.0));
+      float dj = abs(p.x - xs);
+      float bj = smoothstep(0.0, 0.25, n1(p.y*30.0 + sdj) - (1.0-flash)*uP[4]) * step(abs(p.y - (hash1(sdj*3.0)-0.5)), 0.75 + 0.4*hash1(sdj*5.0));
+      core += smoothstep(0.0022, 0.0, dj) * bj * 0.7 * bf;
+      glow += 0.0025/(dj + 0.006) * bj * bf;
+      spots += smoothstep(0.006, 0.0, dj) * step(0.82, n1(p.y*16.0 + sdj)) * bj;
+    }
     for(int i=0;i<12;i++){
       if(i >= nbr) break;
       float u;
@@ -105,7 +129,7 @@ void main(){
       float tb = br.z;               // thicker near the trunk
       float bk = smoothstep(0.0, 0.25, n1(p.y*45.0 + float(i)*7.0 + sd) - (1.0-flash)*uP[4]);
       float wb = (0.0012 + 0.0028*tb)*(0.6 + 0.6*flash);
-      core += smoothstep(wb, 0.0, br.x) * br.y * bk * 0.9 * bf;
+      core += smoothstep(wb, 0.0, br.x) * br.y * bk * 1.2 * bf;
       glow += 0.004*tb/(br.x + 0.006) * br.y * bk * bf;
       haze += exp(-br.x*10.0)*0.4*br.y * bf;
       spots += smoothstep(0.01, 0.0, br.x) * step(0.8, n1(p.y*14.0 + float(i)*3.0 + sd)) * br.y * bk;
@@ -114,14 +138,74 @@ void main(){
   // smoke / plasma haze that lingers and swirls after the strike
   float smoke = haze * fbm(p*4.0 + vec2(0.0, uTime*0.4)) * uP[4] * slow * 0.9;
   col += tint*glow*flash*uP[5]*0.35;
-  col += mix(tint, vec3(1.0), 0.8)*core*(0.25 + flash*1.4);
+  col += mix(tint, vec3(1.0), 0.45)*core*(0.25 + flash*1.2);
   col += hsv(fract(hue + 0.5 + hash1(floor(p.y*20.0))*0.4), 0.9, 1.0)*spots*(0.3 + flash);   // iridescent fringes
   col += mix(tint, vec3(0.7,0.6,1.0), 0.4)*smoke*0.6;
   // whole sky lifts on a big strike
-  col += hsv(hue, 0.85, 0.22)*flash*flash*(1.0 - 0.35*length(p));
-  // charge-up dust: faint sparkles that float before / after strikes
-  vec2 g = floor(p*vec2(90.0)); float sp = step(0.986, hash(g)) * (0.5 + 0.5*sin(uTime*6.0 + hash(g+3.0)*30.0));
-  col += mix(tint, vec3(1.0), 0.5)*sp*(0.15 + 0.6*uEnergy)*(0.4 + 0.6*(1.0 - flash));
+  col += hsv(hue, 0.85, 0.45)*uP[11]*flash*flash*(1.0 - 0.35*length(p));
+  // (background particles are the separate, editable "Spark Dust" generator)
+  fragColor = onBlack(col); }`,
+  },
+
+  // ----------------------------------------------------------------- Spark Dust
+  {
+    id: 'sparkdust', name: 'Spark Dust (particles)', onBlack: true,
+    params: [
+      P('amount', 'Amount', 0, 1, 0.45), P('size', 'Size', 0.2, 3, 1), P('speed', 'Speed', 0, 2, 0.6),
+      P('streak', 'Streak / tail', 0, 1, 0.5), P('twinkle', 'Twinkle', 0, 1, 0.5), P('bright', 'Brightness', 0, 3, 1),
+      P('hue', 'Hue', 0, 1, 0.2), P('rainbow', 'Colour spread', 0, 1, 0.35), P('sat', 'Saturation', 0, 1, 0.7),
+      P('react', 'Audio react', 0, 2, 1), OPT('motion', 'Motion', ['Outward (warp)', 'Inward', 'Rise', 'Fall', 'Drift / float']),
+      P('depth', 'Depth layers', 1, 6, 4, { int: true }), P('center', 'Empty centre', 0, 1, 0.15), P('beatflash', 'Flash on beat', 0, 1, 0.4),
+    ],
+    frag: LIB + `
+vec2 hash2(vec2 p){ return vec2(hash(p), hash(p + 17.3)); }
+void main(){
+  vec2 p = centered();
+  int mode = int(uP[10]+0.5); int nl = int(uP[11]+0.5);
+  float react = uP[9];
+  // time runs faster with the bass / energy
+  float T = uTime*uP[2]*(0.35 + react*(0.25*uEnergy + 0.35*uBass));
+  float bright = uP[5]*(0.6 + react*0.6*uLevel) * (1.0 + uP[13]*2.0*exp(-uKick*6.0));
+  vec3 col = vec3(0.0);
+  float r = length(p);
+  vec2 radial = r > 1e-4 ? p/r : vec2(0.0, 1.0);
+  for(int L=0; L<6; L++){
+    if(L >= nl) break;
+    float fl = float(L);
+    float depth, scale; vec2 q, dir;
+    if(mode <= 1){
+      // fly-through: every layer moves from far (small, dim) to near (big, bright) and loops
+      depth = fract(fl/float(nl) + (mode == 0 ? T*0.25 : -T*0.25));
+      scale = mix(26.0, 2.5, depth);
+      q = p*scale + vec2(fl*7.13, fl*3.71);
+      dir = radial;
+    } else {
+      depth = (fl + 1.0)/float(nl);
+      scale = mix(30.0, 8.0, depth);
+      vec2 mv = mode == 2 ? vec2(0.0, -1.0) : (mode == 3 ? vec2(0.0, 1.0) : vec2(sin(T*0.3 + fl), cos(T*0.23 + fl*1.7))*0.7);
+      q = p*scale + mv*T*(0.6 + depth)*2.0 + vec2(fl*7.13, fl*3.71);
+      dir = normalize(-mv + 1e-4);
+    }
+    vec2 id = floor(q); vec2 f = fract(q) - 0.5;
+    float h = hash(id + fl*31.0);
+    if(h > uP[0]) continue;                               // amount: how many cells hold a particle
+    vec2 o = (hash2(id + fl*5.0) - 0.5)*0.7;
+    vec2 d = f - o;
+    // streak: stretch the dot along its direction of travel (longer when fast / close)
+    float st = 1.0 + uP[3]*8.0*(mode <= 1 ? depth*min(r*3.0, 1.0) : 0.6)*(0.5 + uP[2]);
+    float along = dot(d, dir), perp = dot(d, vec2(-dir.y, dir.x));
+    along = along > 0.0 ? along/st : along;               // tail trails behind the head
+    float sz = 0.035*uP[1]*(mode <= 1 ? (0.4 + depth) : (0.5 + depth*0.6));
+    float dd = length(vec2(along, perp));
+    float core = smoothstep(sz, 0.0, dd);
+    float halo = sz*sz*0.6/(dd*dd + sz*sz*0.6) * 0.35;
+    float tw = mix(1.0, 0.5 + 0.5*sin(uTime*(3.0 + 6.0*hash(id + 3.0)) + h*40.0), uP[4]);
+    float fade = mode <= 1 ? smoothstep(0.0, 0.25, depth)*smoothstep(1.0, 0.75, depth) : 1.0;
+    float hcol = uP[6] + (hash(id + 9.0) - 0.5)*uP[7];
+    vec3 c = hsv(fract(hcol), uP[8], 1.0);
+    col += mix(c, vec3(1.0), core*0.5) * (core + halo) * tw * fade;
+  }
+  col *= bright * smoothstep(uP[12]*0.6, uP[12]*0.6 + 0.25, r);
   fragColor = onBlack(col); }`,
   },
 

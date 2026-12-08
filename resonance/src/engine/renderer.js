@@ -6,6 +6,7 @@ import { SPECTRUM_BINS } from './audio.js';
 import { parseShaderParams } from './layers.js';
 import { buildSliceMesh } from './mapping.js';
 import { Swarm } from './particles.js';
+import { FoamBox, FOAM_GENERATOR } from './foam.js';
 
 const COPY_FS = `#version 300 es
 precision highp float; in vec2 vUv; out vec4 fragColor; uniform sampler2D uTex; uniform float uFlip;
@@ -177,6 +178,7 @@ export class Renderer {
       if (st.nodes) for (const ns of st.nodes.values()) { ns.fbo.dispose(); ns.hist?.dispose(); }
       if (st.tex) this.gl.deleteTexture(st.tex);
       if (st.swarm) st.swarm.dispose();
+      if (st.foam) st.foam.dispose();
       this.layerState.delete(uid);
     }
     this.teardownMedia(uid);
@@ -284,7 +286,7 @@ export class Renderer {
     this.accA.clear(0, 0, 0, 1);
     let acc = this.accA, accNext = this.accB;
     const anySolo = layers.some((l) => l.solo);
-    const uP = new Float32Array(8);
+    const uP = new Float32Array(16);
 
     // layers[0] is the top layer: render bottom-up
     for (let li = layers.length - 1; li >= 0; li--) {
@@ -443,6 +445,16 @@ export class Renderer {
   // ------------------------------------------------------ particle swarm
   renderSwarm(layer, target, a, m, dt, now) {
     const st = this.layerStateFor(layer);
+    if (layer.clip.genId === 'foambox') {
+      if (!st.foam) {
+        try { st.foam = new FoamBox(this.gl); } catch (e) { layer.error = e.message; return; }
+      }
+      const prm = {};
+      for (const d of FOAM_GENERATOR.params) prm[d.key] = layer.sourceParams[d.key] ? layer.sourceParams[d.key].evaluate(m) : d.value;
+      prm.speed *= layer.sourceParams._speed ? layer.sourceParams._speed.evaluate(m) : 1;
+      st.foam.step(prm, a, dt, layer.time, this.quad, target, hsvToRgb);
+      return;
+    }
     if (!st.swarm) {
       try { st.swarm = new Swarm(this.gl); } catch (e) { layer.error = e.message; return; }
     }
@@ -462,7 +474,7 @@ export class Renderer {
     const out = P.output;
     // while the node editor shows this patch, render every node (for previews); otherwise only what reaches Output
     const need = layer.patchPreviews ? null : P.upstream(out.id);
-    const uP = this._nodeP || (this._nodeP = new Float32Array(8));
+    const uP = this._nodeP || (this._nodeP = new Float32Array(16));
     const uC = this._nodeC || (this._nodeC = new Float32Array(12));
     layer.nodeErrors = null;
     for (const n of P.order()) {
@@ -476,7 +488,7 @@ export class Renderer {
       try { p = this.getProgram('node:' + def.type, () => def.fs); } catch (e) { (layer.nodeErrors ||= {})[n.id] = e.message; continue; }
       if (!p) continue;
       uP.fill(0);
-      def.params.forEach((d, i) => { if (i < 8) uP[i] = P.paramValue(n, d.key, m); });
+      def.params.forEach((d, i) => { if (i < 16) uP[i] = P.paramValue(n, d.key, m); });
       uC.fill(0);
       def.colors.forEach(([k], i) => { const c = hexToRgb(n.colors[k]); uC[i * 3] = c[0]; uC[i * 3 + 1] = c[1]; uC[i * 3 + 2] = c[2]; });
       ns.fbo.bind();
