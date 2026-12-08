@@ -2,7 +2,7 @@
 // Image nodes render to their own texture (GPU); value nodes compute numbers each frame (CPU)
 // and can drive any numeric parameter of any node through a wire.
 import { makeParams, paramsToJSON, disposeParams, Param } from './params.js';
-import { PRELUDE, GENERATORS } from './generators.js';
+import { PRELUDE, GENERATORS, wrapGenColor } from './generators.js';
 import { EFFECTS, FX_PRELUDE } from './effects.js';
 
 const P = (key, label, min, max, value, extra = {}) => ({ key, label, min, max, value, ...extra });
@@ -225,7 +225,7 @@ IMAGE_NODES.push({
 for (const g of GENERATORS) {
   // GPU particle generators (container foam/clouds, swarm) run their own simulation per node
   if (g.particles) { IMAGE_NODES.push({ type: 'gen:' + g.id, cat: 'Generators', label: g.name, inputs: [], params: g.params, particles: true, genId: g.id }); continue; }
-  IMAGE_NODES.push({ type: 'gen:' + g.id, cat: 'Generators', label: g.name, inputs: [], params: g.params, fs: PRELUDE + g.frag });
+  IMAGE_NODES.push({ type: 'gen:' + g.id, cat: 'Generators', label: g.name, inputs: [], params: g.params, fs: wrapGenColor(PRELUDE + g.frag), genFrag: true });
 }
 for (const e of EFFECTS) {
   IMAGE_NODES.push({ type: 'fx:' + e.id, cat: 'Filter', label: e.name, inputs: ['in'], params: e.params, fs: FX_PRELUDE + e.frag, fx: true, feedback: !!e.feedback });
@@ -395,7 +395,7 @@ export class PatchNode {
     this.id = saved.id || 'n' + Date.now().toString(36) + (nodeSeq++).toString(36);
     this.x = saved.x ?? 0;
     this.y = saved.y ?? 0;
-    this.params = makeParams(def.params, saved.params || {});
+    this.params = makeParams(def.params, saved.params || {}, { virtualColor: !!def.genFrag });
     this.inputCount = def.multi ? Math.min(def.multi.max, Math.max(def.multi.min, saved.inputs ?? def.inputs.length)) : def.inputs.length;
     this.colors = {};
     for (const [k, , dflt] of def.colors) this.colors[k] = (saved.colors && saved.colors[k]) || dflt;
@@ -427,12 +427,13 @@ export class PatchFader {
     this.name = saved.name || 'Fader ' + (i + 1);
     this.param = new Param({ key: 'f' + i, label: this.name, min: 0, max: 1, value: 1 }, saved.value);
     this.bumpRelease = saved.bumpRelease ?? 0.25;
+    this.bumpAudio = saved.bumpAudio || null;
     this.bumpKey = saved.bumpKey || null; this.bumpMidi = saved.bumpMidi || null;
     this.bumpHeld = false; this.bumpLevel = 0; this.live = 1;
     this.blend = saved.blend ?? 0; // how its nodes mix into Output (Normal, Add, Screen, Difference…)
   }
   rename(n) { this.name = n; this.param.label = n; }
-  toJSON() { return { name: this.name, value: this.param.toJSON(), blend: this.blend || undefined, bumpRelease: this.bumpRelease, bumpKey: this.bumpKey || undefined, bumpMidi: this.bumpMidi || undefined }; }
+  toJSON() { return { name: this.name, value: this.param.toJSON(), blend: this.blend || undefined, bumpRelease: this.bumpRelease, bumpAudio: this.bumpAudio || undefined, bumpKey: this.bumpKey || undefined, bumpMidi: this.bumpMidi || undefined }; }
   dispose() { this.param.dispose(); }
 }
 

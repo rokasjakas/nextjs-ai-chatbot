@@ -362,14 +362,15 @@ function colorControl(p, app, opts) {
       names.forEach((n, i) => body.append(gradSlider(n, () => rgb()[i], setC(i), () => { const c0 = rgb(), c1 = rgb(); c0[i] = 0; c1[i] = 1; return `linear-gradient(90deg,${css(c0)},${css(c1)})`; }, (v) => String(Math.round(v * 255)))));
       if (!sat || !bright) body.append(h('div', { class: 'hint' }, 'This parameter only has ' + ['hue', sat && 'saturation', bright && 'brightness'].filter(Boolean).join(' + ') + ': the colour is matched as closely as possible.'));
     } else {
-      const cv = h('canvas', { class: 'cc-pick', width: 256, height: 96 });
+      const hueOnly = !sat && !bright;            // an effect's tint: only the hue can change
+      const cv = h('canvas', { class: 'cc-pick' + (hueOnly ? ' hue-only' : ''), width: 256, height: hueOnly ? 24 : 96 });
       const g = cv.getContext('2d');
       const gr = g.createLinearGradient(0, 0, 256, 0);
       ['#f00', '#ff0', '#0f0', '#0ff', '#00f', '#f0f', '#f00'].forEach((c, i) => gr.addColorStop(i / 6, c));
       g.fillStyle = gr; g.fillRect(0, 0, 256, 96);
       const v1 = g.createLinearGradient(0, 0, 0, 96);
       v1.addColorStop(0, 'rgba(255,255,255,1)'); v1.addColorStop(0.5, 'rgba(255,255,255,0)'); v1.addColorStop(0.5, 'rgba(0,0,0,0)'); v1.addColorStop(1, 'rgba(0,0,0,1)');
-      g.fillStyle = v1; g.fillRect(0, 0, 256, 96);
+      if (!hueOnly) { g.fillStyle = v1; g.fillRect(0, 0, 256, 96); }
       const mark = h('i', { class: 'cc-mark' });
       const wrap = h('div', { class: 'cc-pickwrap' }, cv, mark);
       liveEl(mark, () => { const [a, b2, v] = getHSV(false); const y = b2 < 0.999 ? (b2 * 0.5) : 0.5 + (1 - v) * 0.5; mark.style.left = (a * 100) + '%'; mark.style.top = (y * 100) + '%'; });

@@ -122,6 +122,7 @@ export class Layer {
     this.error = null;
     // bump button (piano key): while held the node is at 100 %, on release it fades out over bumpRelease seconds
     this.bumpRelease = saved.bumpRelease ?? 0.25;
+    this.bumpAudio = saved.bumpAudio || null; // audio react: null | 'beat' | 'bass' | 'mid' | 'high' | 'level'
     this.res = saved.res && saved.res.w ? { w: saved.res.w, h: saved.res.h } : null; // own pixel size (null = the layer's)
     this.bumpHeld = false;
     this.bumpLevel = 0;
@@ -137,7 +138,7 @@ export class Layer {
   _buildSource() {
     if (this.sourceParams) disposeParams(this.sourceParams);
     const c = this.clip;
-    this.sourceParams = makeParams(sourceParamDefs(c), c.params || {});
+    this.sourceParams = makeParams(sourceParamDefs(c), c.params || {}, { virtualColor: c.type === 'generator' });
     if (this.patch) this.patch.dispose();
     this.patch = c.type === 'patch' ? new Patch(c.patch || {}) : null;
     this.version++;
@@ -197,6 +198,7 @@ export class Layer {
       effects: this.effects.map((e) => e.toJSON()),
       clips: this.clips.map((c) => ({ ...c, url: c.path || (c.url && c.url.startsWith('blob:')) ? undefined : c.url })),
       bumpRelease: this.bumpRelease,
+      bumpAudio: this.bumpAudio || undefined,
       res: this.res || undefined,
       bumpKey: this.bumpKey || undefined,
       bumpMidi: this.bumpMidi || undefined,

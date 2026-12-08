@@ -80,6 +80,8 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Naujas generatorius **Nebula Smoke Star (3D)**: tūrinis dūmų ūkas iš smulkių dalelių, rožinis švytėjimas viduje, 4 spindulių žvaigždės blyksnis, šviesos spinduliai, kamera sukasi aplink
 - Naujas generatorius **Fur Storm (3D)**: besisukantis ir morfinantis „kailio“ gniužulas su motion blur plaukų pluoštais, plaukų kuokštais kraštuose, purslais ir pluoštų tinklu fone
 - Naujas generatorius **Scratch Lines**: nespalvotos iškraipytos linijos (taškinės, „kopėčių“, plyšusios, su dalelių purslais), brūkšniai, rėmai, žvaigždutės, glitch poslinkiai, inversija ant dropo
+- Spalvų rinkiklis (PICK) veikia per visą plotą: galima pasirinkti baltą, pilką ir tamsias spalvas net tiems generatoriams, kurie turi tik Hue parametrą (jiems atsiranda Saturation ir Brightness)
+- Ant kiekvieno bump: **♪ ON / OFF** audio react mygtukas. Bump spaudžia muzika: Beat (kiekvienas beat'as), Bass, Mid, High arba Level; release laikas veikia ir čia
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

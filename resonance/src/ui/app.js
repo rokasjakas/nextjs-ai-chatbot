@@ -21,6 +21,19 @@ const AUTOSAVE_KEY = 'resonance.autosave.v1';
 const LAYER_SIZES = [[3840, 2160], [2560, 1440], [1920, 1080], [1280, 720], [960, 540], [640, 360], [2160, 3840], [1080, 1920], [720, 1280], [1080, 1350], [1080, 1080], [800, 800], [512, 512], [256, 256]];
 const RESOLUTIONS = [[1280, 720], [1920, 1080], [2560, 1440], [3840, 2160], [1080, 1920], [1920, 1200], [1024, 768]];
 
+// audio react for a bump button: ON / OFF toggle above it + what in the music presses it
+const BUMP_SRC = [['beat', 'Beat'], ['bass', 'Bass'], ['mid', 'Mid'], ['high', 'High'], ['level', 'Level']];
+function bumpAudioCtl(B) {
+  const btn = h('button', { class: 'small bump-aud', title: 'Audio react: the music presses this bump (ON / OFF)' });
+  const sel = h('select', { class: 'bump-src', title: 'What in the music presses the bump' }, ...BUMP_SRC.map(([v, l]) => h('option', { value: v }, l)));
+  let last = B.bumpAudio || 'beat';
+  const sync = () => { btn.textContent = B.bumpAudio ? '♪ ON' : '♪ OFF'; btn.classList.toggle('on', !!B.bumpAudio); sel.value = B.bumpAudio || last; sel.disabled = !B.bumpAudio; };
+  btn.onclick = () => { B.bumpAudio = B.bumpAudio ? null : last; sync(); };
+  sel.onchange = () => { last = sel.value; if (B.bumpAudio) B.bumpAudio = last; };
+  sync();
+  return h('div', { class: 'bump-audio' }, btn, sel);
+}
+
 class App {
   constructor() {
     this.audio = new AudioEngine();
@@ -762,7 +775,7 @@ class App {
       this.cmap.bind(pad, this.cmap.bump(ch));
       const rel = h('input', { type: 'number', min: 0, max: 10, step: 0.05, value: ch.bumpRelease, title: 'Release: seconds to fade out after letting go (0 = instant)',
         onchange: (e) => { ch.bumpRelease = Math.max(0, Math.min(10, +e.target.value || 0)); } });
-      bb.append(h('div', { class: 'bump-cell' }, pad, h('label', { class: 'rel' }, 'rel', rel, 's')));
+      bb.append(h('div', { class: 'bump-cell' }, bumpAudioCtl(ch), pad, h('label', { class: 'rel' }, 'rel', rel, 's')));
     });
     if (D.channels.length < MAX_NODES) {
       const add = h('button', { class: 'strip add', title: 'Add a node to this layer (max ' + MAX_NODES + ')' }, '+', h('small', {}, 'Node'));
@@ -790,7 +803,7 @@ class App {
       this.cmap.bind(pad, this.cmap.bump(F));
       const rel = h('input', { type: 'number', min: 0, max: 10, step: 0.05, value: F.bumpRelease, title: 'Release: seconds to fade out after letting go (0 = instant)',
         onchange: (e) => { F.bumpRelease = Math.max(0, Math.min(10, +e.target.value || 0)); } });
-      bb.append(h('div', { class: 'bump-cell' }, pad, h('label', { class: 'rel' }, 'rel', rel, 's')));
+      bb.append(h('div', { class: 'bump-cell' }, bumpAudioCtl(F), pad, h('label', { class: 'rel' }, 'rel', rel, 's')));
     });
   }
 

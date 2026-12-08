@@ -1,6 +1,6 @@
 // Renderer: layers -> effects -> blend composite -> mapping slices -> canvas + NDI readback.
 import { Program, FBO, createQuad, createTexture, FULLSCREEN_VS } from './gl.js';
-import { PRELUDE, GENERATOR_MAP, TEST_PATTERN } from './generators.js';
+import { PRELUDE, GENERATOR_MAP, TEST_PATTERN, wrapGenColor, genHSB } from './generators.js';
 import { FX_PRELUDE } from './effects.js';
 import { SPECTRUM_BINS } from './audio.js';
 import { parseShaderParams } from './layers.js';
@@ -63,6 +63,25 @@ void main(){
   vec3 c = texture(uTex, vUv).rgb * uBright * f;
   float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233)))*43758.5453) - 0.5;
   fragColor = vec4(max(c + n/255.0, 0.0), 1.0); }`; // dither: 8-bit output without banding
+
+// bump button: held = 100 %, released = fade out over bumpRelease seconds.
+// With audio react on (B.bumpAudio = 'beat' | 'bass' | 'mid' | 'high' | 'level') the music presses it too:
+// 'beat' fires a full hit on every detected beat, the bands push it up as loud as they are.
+function stepBump(B, m, dt) {
+  const rel = B.bumpRelease;
+  const decay = (v, r) => (r > 0.001 ? Math.max(0, v - dt / r) : 0);
+  if (B.bumpHeld) { B.bumpLevel = 1; return; }
+  const src = B.bumpAudio;
+  if (!src) { B.bumpLevel = decay(B.bumpLevel, rel); return; }
+  let lvl = decay(B.bumpLevel, Math.max(rel, src === 'beat' ? 0.12 : 0.05));
+  if (src === 'beat') {
+    if (m.kick) lvl = 1;                                    // m.kick: a beat was detected this frame
+  } else {
+    const v = Math.min(1, Math.max(0, (m[src] || 0) * 1.25));
+    lvl = Math.max(lvl, v);
+  }
+  B.bumpLevel = lvl;
+}
 
 export class Renderer {
   constructor(canvas, app) {
@@ -150,7 +169,7 @@ export class Renderer {
     this.programs.set(key, p);
     return p.ready() ? p : null;
   }
-  genProgram(genId) { return this.getProgram('gen:' + genId, () => PRELUDE + GENERATOR_MAP[genId].frag); }
+  genProgram(genId) { return this.getProgram('gen:' + genId, () => wrapGenColor(PRELUDE + GENERATOR_MAP[genId].frag)); }
   fxProgram(def) { return this.getProgram('fx:' + def.id, () => FX_PRELUDE + def.frag); }
   shaderProgram(code) {
     const defs = parseShaderParams(code);
@@ -310,8 +329,7 @@ export class Renderer {
       let any = false;
       for (const L of D.channels) {
         // bump button: held = 100 %, released = fade out over bumpRelease seconds
-        if (L.bumpHeld) L.bumpLevel = 1;
-        else L.bumpLevel = L.bumpRelease > 0.001 ? Math.max(0, L.bumpLevel - dt / L.bumpRelease) : 0;
+        stepBump(L, m, dt);
         const op = Math.max(L.params.opacity.evaluate(m), L.bumpLevel);
         L.liveOpacity = op;
         // a node can have its own pixel size (e.g. 400 x 900): it renders at it and is fitted into the layer
@@ -437,6 +455,7 @@ export class Renderer {
         uP.fill(0);
         defs.forEach((d, i) => { const prm = layer.sourceParams[d.key]; if (prm) uP[i] = prm.evaluate(m); });
         p.use().f2('uRes', this.sw, this.sh).f1('uTime', layer.time).fv('uP', uP).tex('uSpec', 0, this.specTex).tex('uWave', 1, this.waveTex);
+        const hsb = genHSB(layer.sourceParams, m, this._hsb || (this._hsb = [1, 1])); p.f2('uHSB', hsb[0], hsb[1]);
         this.setAudioUniforms(p, a);
         this.quad.draw();
         if (layer.error && c.type === 'shader') layer.error = null;
@@ -570,8 +589,7 @@ export class Renderer {
     // patch faders + bump buttons (hold = 100 %, release fades out)
     const dt = this._dt || 1 / 60;
     for (const F of P.faders) {
-      if (F.bumpHeld) F.bumpLevel = 1;
-      else F.bumpLevel = F.bumpRelease > 0.001 ? Math.max(0, F.bumpLevel - dt / F.bumpRelease) : 0;
+      stepBump(F, m, dt);
       F.live = Math.max(F.param.evaluate(m), F.bumpLevel);
     }
     for (const n of P.order()) {
@@ -607,6 +625,7 @@ export class Renderer {
       ns.fbo.bind();
       gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
       p.use().f2('uRes', this.sw, this.sh).f1('uTime', layer.time).fv('uP', uP).v3('uC', uC).tex('uSpec', 8, this.specTex).tex('uWave', 9, this.waveTex);
+      if (def.genFrag) { const hsb = genHSB(n.params, m, this._hsb || (this._hsb = [1, 1])); p.f2('uHSB', hsb[0], hsb[1]); }
       this.setAudioUniforms(p, a);
       p.i1('uCount', inputs.length);
       // bind every input slot (unused ones to black) so no stale texture is ever sampled

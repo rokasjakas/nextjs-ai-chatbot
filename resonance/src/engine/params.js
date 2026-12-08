@@ -55,6 +55,9 @@ export class Param {
     if (s.midi) this.midi = s.midi;
     if (s.kbd) this.kbd = s.kbd;
     if (s.spd && this.spd) this.spd.load(s.spd);
+    // saturation / brightness of a hue-only colour (see linkColors)
+    if (s.cs !== undefined) { this._cs = s.cs; this.vSat?.load(s.cs); }
+    if (s.cb !== undefined) { this._cb = s.cb; this.vBright?.load(s.cb); }
   }
   toJSON() {
     const o = { value: this.value };
@@ -62,6 +65,7 @@ export class Param {
     if (this.midi) o.midi = this.midi;
     if (this.kbd) o.kbd = this.kbd;
     if (this.spd) { const j = this.spd.toJSON(); if (j.value !== 0 || j.mod || j.midi || j.kbd) o.spd = j; }
+    for (const [k, q] of [['cs', this.vSat], ['cb', this.vBright]]) if (q) { const j = q.toJSON(); if (j.value !== 1 || j.mod || j.midi || j.kbd) o[k] = j; }
     return o;
   }
   set(v) {
@@ -135,10 +139,12 @@ export function modSignal(src, m, rate = 1, mod = null) {
 }
 
 // Build a param set from defs, optionally restoring saved values
-export function makeParams(defs, saved = {}) {
+// virtualColor: a generator. A hue without saturation / brightness partners gets its own (applied to the whole
+// generator picture), so the colour picker works everywhere: white, greys, dark colours.
+export function makeParams(defs, saved = {}, opts = {}) {
   const out = {};
   for (const d of defs) out[d.key] = new Param(d, saved[d.key]);
-  linkColors(out);
+  linkColors(out, opts.virtualColor);
   return out;
 }
 // A hue parameter becomes a colour control in the UI (swatch, picker, HSB / RGB, palette). Its saturation and
@@ -146,12 +152,14 @@ export function makeParams(defs, saved = {}) {
 export function isHueParam(p) {
   return !p.options && p.min === 0 && p.max === 1 && /hue/i.test(p.key + ' ' + p.label) && !/shift|drift|by |chance|speed/i.test(p.label);
 }
-export function linkColors(params) {
+export function linkColors(params, virtualColor = false) {
   for (const k in params) {
     const p = params[k];
     if (!isHueParam(p)) continue;
     const part = (w) => { const key = /hue/.test(k) ? k.replace('hue', w) : k.replace('Hue', w[0].toUpperCase() + w.slice(1)); const q = key !== k && params[key]; return q && !q.options && q.min === 0 && q.max <= 1.5 && !q.colorOf ? q : null; };
-    const sat = part('sat'), bright = part('bright');
+    let sat = part('sat'), bright = part('bright');
+    if (virtualColor && !sat) { sat = p.vSat = new Param({ key: k + '_cs', label: 'Saturation', min: 0, max: 1, value: 1 }, p._cs); }
+    if (virtualColor && !bright) { bright = p.vBright = new Param({ key: k + '_cb', label: 'Brightness', min: 0, max: 1, value: 1 }, p._cb); }
     p.color = { sat, bright };
     if (sat) sat.colorOf = p;
     if (bright) bright.colorOf = p;
