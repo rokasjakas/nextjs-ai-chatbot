@@ -2,69 +2,74 @@
 // Every triangle is a piece: on the broken side it detaches, flies away (tumbling, shrinking, fading)
 // and a new one grows back in its place, over and over. Looks: low-poly, wireframe, glowing grid, voxels.
 import { Program } from './gl.js';
+import { FACE_V, FACE_F } from './face-mesh.js';
 
-// ------------------------------------------------------------------ head shape
-const g = (x, s) => Math.exp(-(x * x) / (s * s));
-// the face surface: a point of the base head for direction (theta around, phi from the top), then features
-function headPoint(theta, phi) {
-  // base: ellipsoid, narrower jaw, flatter back
-  const sy = Math.cos(phi), sr = Math.sin(phi);
-  let x = Math.sin(theta) * sr, y = sy, z = Math.cos(theta) * sr; // z+ = face
-  const jaw = Math.max(0, Math.min(1, (-y - 0.15) / 0.75));
-  x *= 0.76 * (1 - 0.32 * jaw * jaw); y *= 0.94; z *= 0.9 * (1 - 0.12 * jaw) - (z < 0 ? 0.06 : 0); y *= 1.02;
-  if (z > 0) {
-    const fx = x, fy = y, front = Math.min(1, z / 0.55);
-    let dz = 0;
-    dz += 0.27 * g(fx, 0.08) * (fy < 0.12 && fy > -0.36 ? Math.min(1, (0.12 - fy) / 0.3) : 0) * (fy > -0.33 ? 1 : g(fy + 0.33, 0.03)); // nose ridge, highest at the tip
-    dz += 0.06 * g(fx, 0.14) * g(fy + 0.3, 0.05);                       // nose wings
-    for (const s of [-1, 1]) {
-      dz -= 0.14 * g(fx - s * 0.28, 0.15) * g(fy - 0.07, 0.1);            // eye sockets
-      dz += 0.06 * g(fx - s * 0.28, 0.075) * g(fy - 0.06, 0.05);          // eyeballs
-      dz += 0.07 * g(Math.abs(fx) - 0.4, 0.13) * g(fy + 0.08, 0.12);      // cheekbones
-    }
-    dz += 0.08 * g(fy - 0.21, 0.06) * g(fx, 0.42);                      // brow ridge
-    dz += 0.065 * g(fx, 0.19) * g(fy + 0.415, 0.04);                    // upper lip
-    dz += 0.07 * g(fx, 0.16) * g(fy + 0.5, 0.045);                      // lower lip
-    dz -= 0.035 * g(fx, 0.2) * g(fy + 0.455, 0.013);                    // mouth line
-    dz += 0.07 * g(fx, 0.17) * g(fy + 0.72, 0.09);                      // chin
-    dz -= 0.03 * g(fx, 0.3) * g(fy - 0.5, 0.25);                        // forehead slope
-    z += dz * front;
+// ------------------------------------------------------------------ face mesh
+// A real human face mask (MediaPipe canonical face, 468 points), its eye and mouth openings closed,
+// subdivided (Loop-style edge rule keeps it smooth) and lightly jittered so the triangles look hand-cut.
+function subdivide(V, F) {
+  const key = (a, b) => (a < b ? a * 65536 + b : b * 65536 + a);
+  const opp = new Map(); // edge -> opposite vertices
+  for (let i = 0; i < F.length; i += 3) for (let k = 0; k < 3; k++) {
+    const a = F[i + k], b = F[i + (k + 1) % 3], c = F[i + (k + 2) % 3];
+    const e = key(a, b); (opp.get(e) || opp.set(e, []).get(e)).push(c);
   }
-  // ears
-  for (const s of [-1, 1]) { const e = 0.05 * g(x - s * 0.7, 0.08) * g(y - 0.0, 0.14) * g(z + 0.05, 0.15); x += s * e; }
-  return [x, y, z];
+  const NV = V.slice(), mid = new Map();
+  const edgeV = (a, b) => {
+    const e = key(a, b);
+    if (mid.has(e)) return mid.get(e);
+    const o = opp.get(e) || [];
+    const idx = NV.length / 3;
+    for (let d = 0; d < 3; d++) {
+      let v = (V[a * 3 + d] + V[b * 3 + d]) / 2;
+      if (o.length === 2) v = 0.375 * (V[a * 3 + d] + V[b * 3 + d]) + 0.125 * (V[o[0] * 3 + d] + V[o[1] * 3 + d]);
+      NV.push(v);
+    }
+    mid.set(e, idx);
+    return idx;
+  };
+  const NF = [];
+  for (let i = 0; i < F.length; i += 3) {
+    const a = F[i], b = F[i + 1], c = F[i + 2];
+    const ab = edgeV(a, b), bc = edgeV(b, c), ca = edgeV(c, a);
+    NF.push(a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca);
+  }
+  return [NV, NF];
 }
-
+// close every hole but the outer rim (eyes, mouth): a fan from the hole's centre, set a little back
+function closeHoles(V, F) {
+  const cnt = new Map(), next = new Map();
+  const key = (a, b) => a + ',' + b;
+  for (let i = 0; i < F.length; i += 3) for (let k = 0; k < 3; k++) { const a = F[i + k], b = F[i + (k + 1) % 3]; cnt.set(key(a, b), 1); }
+  for (let i = 0; i < F.length; i += 3) for (let k = 0; k < 3; k++) { const a = F[i + k], b = F[i + (k + 1) % 3]; if (!cnt.has(key(b, a))) next.set(b, a); } // boundary, reversed
+  const seen = new Set(), loops = [];
+  for (const s of next.keys()) {
+    if (seen.has(s)) continue;
+    const loop = []; let v = s;
+    while (v !== undefined && !seen.has(v)) { seen.add(v); loop.push(v); v = next.get(v); }
+    if (loop.length > 2) loops.push(loop);
+  }
+  loops.sort((x, y) => y.length - x.length);
+  for (const loop of loops.slice(1)) {
+    const c = [0, 0, 0];
+    for (const v of loop) for (let d = 0; d < 3; d++) c[d] += V[v * 3 + d] / loop.length;
+    c[2] -= 0.025;
+    const ci = V.length / 3; V.push(...c);
+    for (let i = 0; i < loop.length; i++) F.push(loop[i], loop[(i + 1) % loop.length], ci);
+  }
+  return [V, F];
+}
 function buildMesh(detail) {
-  const NU = [56, 92, 140][detail], NV = [44, 70, 104][detail];
-  const NECK = Math.round(NV * 0.2);
+  let V = Array.from(FACE_V), F = Array.from(FACE_F);
+  [V, F] = closeHoles(V, F);
+  for (let k = 0; k < detail; k++) [V, F] = subdivide(V, F);
   let seed = 7;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  // grid of points (jittered so the triangles look hand-made, not a lattice)
-  const P = [];
-  for (let j = 0; j <= NV + NECK; j++) {
-    const row = [];
-    for (let i = 0; i < NU; i++) {
-      const ju = j === 0 || j === NV + NECK ? 0 : (rnd() - 0.5) * 0.7, jv = j === 0 || j >= NV ? 0 : (rnd() - 0.5) * 0.7;
-      const th = ((i + ju) / NU) * Math.PI * 2;
-      let p;
-      if (j <= NV) p = headPoint(th, ((j + jv) / NV) * Math.PI * 0.86);
-      else {
-        // neck: from the bottom of the head down into a cylinder
-        const k = (j - NV) / NECK, b = headPoint(th, Math.PI * 0.86);
-        const nx = Math.sin(th) * 0.36, nz = Math.cos(th) * 0.34 - 0.08, ny = -1.0 - k * 0.55;
-        const s = Math.min(1, k * 2.5);
-        p = [b[0] + (nx - b[0]) * s, b[1] + (ny - b[1]) * Math.min(1, k * 1.2 + 0.2), b[2] + (nz - b[2]) * s];
-      }
-      row.push(p);
-    }
-    P.push(row);
-  }
+  const j = [0.0, 0.012, 0.006][detail];
+  for (let i = 468 * 3; i < V.length; i += 3) { V[i] += (rnd() - 0.5) * j; V[i + 1] += (rnd() - 0.5) * j; V[i + 2] += (rnd() - 0.5) * j * 0.5; }
+  const P = (i) => [V[i * 3], V[i * 3 + 1], V[i * 3 + 2]];
   const tris = [];
-  for (let j = 0; j < NV + NECK; j++) for (let i = 0; i < NU; i++) {
-    const a = P[j][i], b = P[j][(i + 1) % NU], c = P[j + 1][i], d = P[j + 1][(i + 1) % NU];
-    if (rnd() < 0.5) { tris.push([a, c, b], [b, c, d]); } else { tris.push([a, c, d], [a, d, b]); }
-  }
+  for (let i = 0; i < F.length; i += 3) tris.push([P(F[i]), P(F[i + 1]), P(F[i + 2])]);
   // per vertex: position(3) centroid(3) normal(3) seed(4) bary(3) = 16 floats
   const out = new Float32Array(tris.length * 3 * 16);
   let o = 0;
@@ -73,7 +78,7 @@ function buildMesh(detail) {
     const u = [0, 1, 2].map((k) => t[1][k] - t[0][k]), v = [0, 1, 2].map((k) => t[2][k] - t[0][k]);
     let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
     const nl = Math.hypot(...n) || 1; n = n.map((x) => x / nl);
-    if (n[0] * c[0] + n[1] * (c[1] + 0.2) + n[2] * c[2] < 0) n = n.map((x) => -x); // outward
+    if (n[0] * c[0] + n[1] * c[1] + n[2] * (c[2] + 0.9) < 0) n = n.map((x) => -x); // outward
     const s = [rnd(), rnd(), rnd(), rnd()];
     for (let k = 0; k < 3; k++) {
       out.set(t[k], o); out.set(c, o + 3); out.set(n, o + 6); out.set(s, o + 9);
@@ -95,9 +100,9 @@ mat3 rotA(vec3 a, float t){ a = normalize(a); float c = cos(t), s = sin(t), k = 
 // how far a piece has flown (0 = in place) + its scale + its alpha
 vec3 pieceState(vec3 c, vec4 sd){
   // break front: across the head from the chosen side, with a ragged edge
-  float f = 0.5 - dot(normalize(c + vec3(0.0, 0.25, 0.0)), uSide)*0.5;
+  float f = 0.5 - dot(c*vec3(0.75, 0.55, 0.3), uSide);
   f += (sd.x - 0.5)*uRough*0.5 + sin(c.y*7.0 + sd.y*3.0)*0.05*uRough;
-  float br = smoothstep(f - 0.04, f + 0.04, uBreak*1.25 - 0.1);
+  float br = smoothstep(f - 0.04, f + 0.04, uBreak*1.3 - 0.2);
   if(br <= 0.0) return vec3(0.0, 1.0, 1.0);
   // every broken piece lives in a loop: flies off, fades, a new one grows back in place
   float life = fract(uCycle*(0.6 + 0.8*sd.y) + sd.z*7.0);
@@ -187,7 +192,7 @@ void main(){
     // a few coloured cubes among the flying ones (like the reference)
     if(vT > 0.05 && vS.w > 0.93) col = mix(col, vS.x > 0.5 ? vec3(1.0, 0.55, 0.15) : vec3(0.3, 0.8, 1.0), 0.8);
   }
-  a *= smoothstep(-1.75, -1.05, vW.y);                       // neck fades into the dark
+  a *= smoothstep(-1.9, -1.25, vW.y);                        // pieces falling far below fade out
   fragColor = vec4(col*a, a);
 }`;
 const BLIT_FS = `#version 300 es
@@ -252,8 +257,8 @@ export class FaceShatter {
     const w = target.w, h = target.h;
     const T = this._target(w, h);
     // camera orbiting the head
-    const yaw = prm.orbit + prm.turn * Math.PI * 2, pitch = prm.tilt * 0.6, dist = 4.3 / Math.max(0.2, prm.zoom);
-    const tgt = [0, -0.18, 0];
+    const yaw = prm.orbit + prm.turn * Math.PI * 2, pitch = prm.tilt * 0.6, dist = 4.6 / Math.max(0.2, prm.zoom);
+    const tgt = [0, 0, 0.1];
     const eye = [tgt[0] + Math.sin(yaw) * Math.cos(pitch) * dist, tgt[1] + Math.sin(pitch) * dist, tgt[2] + Math.cos(yaw) * Math.cos(pitch) * dist];
     const VP = mul(perspective(0.62, w / h, 0.1, 50), lookAt(eye, tgt, [0, 1, 0]));
     const R = prm.react ?? 1;
@@ -315,18 +320,18 @@ export const FACE_GENERATOR = {
   params: [
     O('style', 'Look', ['Low-poly', 'Wireframe', 'Glowing grid', 'Voxels'], 0),
     { key: 'break', label: 'Break amount', min: 0, max: 1, value: 0.3 },
-    { key: 'side', label: 'Break side', min: 0, max: 1, value: 0.3, motion: true },
+    { key: 'side', label: 'Break side', min: 0, max: 1, value: 0.75, motion: true },
     { key: 'scatter', label: 'Scatter distance', min: 0, max: 3, value: 1 },
     { key: 'cycle', label: 'Rebuild speed (pieces fly off, new ones grow)', min: 0, max: 2, value: 0.25, integrate: true },
     { key: 'spin', label: 'Piece tumble', min: 0, max: 2, value: 1 },
     { key: 'rough', label: 'Ragged break edge', min: 0, max: 1, value: 0.6 },
     { key: 'orbit', label: 'Orbit speed', min: -1, max: 1, value: 0.03, integrate: true },
-    { key: 'turn', label: 'Turn (camera angle)', min: 0, max: 1, value: 0.97, motion: true },
+    { key: 'turn', label: 'Turn (camera angle)', min: 0, max: 1, value: 0.985, motion: true },
     { key: 'tilt', label: 'Camera tilt', min: -1, max: 1, value: 0.05 },
     { key: 'zoom', label: 'Zoom', min: 0.4, max: 2.5, value: 1 },
     O('detail', 'Detail (piece size)', ['Big pieces', 'Medium', 'Fine'], 1),
     { key: 'edges', label: 'Edge lines', min: 0, max: 1, value: 0.35 },
-    { key: 'light', label: 'Light angle', min: 0, max: 1, value: 0.12, motion: true },
+    { key: 'light', label: 'Light angle', min: 0, max: 1, value: 0.04, motion: true },
     { key: 'bright', label: 'Brightness', min: 0.2, max: 2, value: 1 },
     { key: 'hue', label: 'Hue', min: 0, max: 1, value: 0.6 },
     { key: 'sat', label: 'Saturation', min: 0, max: 1, value: 0 },

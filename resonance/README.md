@@ -88,6 +88,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Pataisyta: generatorių shaderiai vėl originalūs (Saturation / Brightness taikomas atskiru žingsniu ir tik kai pakeistas). Nebula ir Fur Storm daug lengvesni, turi **Quality** (Fast / Balanced / High; numatyta Fast). Jei vaizdo plokštė „nulūžta“ (WebGL context lost), programa pati persikrauna ir atstato projektą, užuot likusi juoda
 - **Shattering Face (3D)** generatorius: 3D low-poly veidas, kuris byra iš vienos pusės – detalės nuskrenda, išnyksta ir jų vietoje atauga naujos. Stiliai: Low-poly, Wireframe, Glowing grid, Voxels. Kamera sukasi 3D erdvėje (orbit, turn, tilt, zoom), reguliuojamas skilimo kiekis, pusė, išsibarstymas, sukimasis, detalių dydis, šviesa, spalva ir audio reakcija
 - Composition lange kairėje – **NODES** skydelis: 8 langeliai rodo pasirinkto layerio node patch'o node'us (su gyva peržiūra), apačioje grupių mygtukai (Input, Generate, Generators, Filter, Color, Transform, Combine, Animate), paspaudus langelį viršuje atsidaro to node'o parametrai – galima redaguoti neinant į Nodes puslapį
+- Shattering Face perdarytas: dabar tai tikro žmogaus veido kaukė (MediaPipe canonical face model, Apache-2.0) su smulkiais trikampiais, frontalus vaizdas, byra tik vienas kraštas – kaip low-poly veido iliustracijose
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**
