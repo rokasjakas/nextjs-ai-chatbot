@@ -168,7 +168,19 @@ export class Param {
   setAnimPos(pos) {
     const a = this.animState();
     a.pos = pos;
-    const n = a.in + (a.out - a.in) * (a.env ? envValue(a.env, pos) : pos);
+    const f = (x) => a.in + (a.out - a.in) * (a.env ? envValue(a.env, x) : x);
+    let n = f(pos);
+    // Loop: no jump from Out back to In. A full-circle value (hue, angle over the whole range) just keeps going
+    // round; anything else travels In -> Out and then glides back to In in the last part of the cycle.
+    if (a.mode === 'loop') {
+      const cyclic = /hue|angle|rotat|phase|spin/i.test(this.key + ' ' + this.label) && Math.abs(a.out - a.in) >= 0.999 && !a.env;
+      const jump = Math.abs(f(1) - f(0));
+      if (!cyclic && jump > 0.01) {
+        const R = 0.25;
+        if (pos > 1 - R) { const k = (pos - (1 - R)) / R, e = k * k * (3 - 2 * k); n = f(1) + (f(0) - f(1)) * e; }
+        else n = f(pos / (1 - R));
+      }
+    }
     if (this.options) { const i = Math.round(n * (this.options.length - 1)); this.set(+this.options[Math.max(0, Math.min(this.options.length - 1, i))][0]); }
     else this.setNormalized(n);
   }

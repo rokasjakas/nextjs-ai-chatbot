@@ -128,6 +128,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Ranka suriginta: dilbis, riešas, kiekvienas pirštas po 3 sąnarius, nykštys su delnakauliu (17 kaulų, sklandūs svoriai). Judesiai: Alive, Finger wave, Open / close, Spell cast, Claw, Counting, Piano fingers, Clench on kick, Wrist turn, Spread on beat
 - Rankos judesiams galima keisti amplitudę („Motion amplitude“), greitį („Motion speed“) ir sklandumą („Smoothness“: nuo staigių iki minkštų, inertiškų judesių)
 - Dalelių valdikliai: iš kur kyla, kiekis, kilimas, turbulencija, sūkurių dydis, uodegų ilgis, siūlai, dulkės, pliūpsnis per kick, spalva. Rankos spalvą (atspalvį, sodrumą, šviesumą) galima keisti atskirai; delno švytėjimas, bloom, kampas, pasukimas, dydis, padėtis
+- Parametrų animacijos režimas „Loop“ nebešoka staigiai iš galo į pradžią: reikšmė nueina iki Out ir paskutiniame ciklo ketvirtyje sklandžiai grįžta į In. Atspalvis ar kampas per visą skalę tiesiog toliau suka ratą be jokio šuolio
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**
