@@ -6,7 +6,8 @@
 // - Eyes can glow in their own colour; every reaction can follow the music (bass / mid / high with
 //   sensitivity, threshold, attack and release) or be switched off.
 import { Program } from './gl.js';
-import { buildHead, HEAD_C, NECK_Y } from './dface-mesh.js';
+import { buildHead, standInMesh, HEAD_C, NECK_Y } from './dface-mesh.js';
+import { MODEL_NAMES, loadModelLite } from './models3d.js';
 
 const TW = 1024; // data texture width
 
@@ -157,12 +158,22 @@ export class DigitalFace {
   rnd() { this.seed = (this.seed * 16807) % 2147483647; return this.seed / 2147483647; }
 
   // ------------------------------------------------ geometry + GPU buffers
-  _mesh(detail) {
-    if (detail === this.detail) return;
+  _mesh(detail, mi = 4) {
+    // another model in place of the head: loaded in the background, the current one stays until it is ready
+    let src = null;
+    if (mi !== 4) {
+      this.standIns ||= {};
+      const k = mi;
+      if (!this.standIns[k]) { this.standIns[k] = 'loading'; loadModelLite(k, 8000).then((m) => { this.standIns[k] = standInMesh(m); }).catch((e) => { this.error = e.message; }); }
+      if (this.standIns[mi] === 'loading') { if (this.vbo) return; mi = 4; }   // nothing yet: the head meanwhile
+      else src = this.standIns[mi];
+    }
+    const key = detail + ':' + mi;
+    if (key === this.detail) return;
     const gl = this.gl;
     this._freeMesh();
-    const M = buildHead(detail);
-    this.M = M; this.detail = detail;
+    const M = buildHead(src);
+    this.M = M; this.detail = key;
     const nt = M.nt, P = M.pos, T = M.tris;
     // per vertex (3 per triangle): pos 3, bary 3, edge ids 3, edge orientation 3, eye 1, tri 1, normal 3, centre 3 = 20
     const S = 21, data = new Float32Array(nt * 3 * S);
@@ -430,7 +441,8 @@ export class DigitalFace {
   // ------------------------------------------------ every frame
   step(prm, a, dt, time, quad, target, hsv) {
     const gl = this.gl;
-    this._mesh(0);
+    if (this.error) throw new Error(this.error);
+    this._mesh(0, Math.max(0, Math.min(6, Math.round(prm.model ?? 4))));
     this._zone(prm);
     const simDt = prm.freeze >= 0.5 ? 0 : Math.min(dt, 0.1);
     this.t += simDt;
@@ -538,6 +550,7 @@ const SRC = ['Off', 'Mix (all bands)', 'Bass', 'Mid', 'High'];
 export const DFACE_GENERATOR = {
   id: 'dface', name: 'Digital Face (3D head)', particles: true, onBlack: true, mouseCamera: true,
   params: [
+    { key: 'model', label: 'Model', min: 0, max: MODEL_NAMES.length - 1, value: 4, int: true, options: MODEL_NAMES.map((n, i) => [i, n]), sec: 'Model' },
     // camera
     P('yaw', 'Turn (drag the preview)', -1, 1, -0.22, { sec: 'Camera' }),
     P('pitch', 'Tilt', -1, 1, 0.04),

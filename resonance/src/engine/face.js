@@ -3,6 +3,7 @@
 // and a new one grows back in its place, over and over. Looks: low-poly, wireframe, glowing grid, voxels.
 import { Program } from './gl.js';
 import { FACE_V, FACE_F } from './face-mesh.js';
+import { MODEL_NAMES, MODEL_FACE, loadModelLite } from './models3d.js';
 
 // ------------------------------------------------------------------ face mesh
 // A real human face mask (MediaPipe canonical face, 468 points), its eye and mouth openings closed,
@@ -59,14 +60,23 @@ export function closeHoles(V, F) {
   }
   return [V, F];
 }
-function buildMesh(detail) {
-  let V = Array.from(FACE_V), F = Array.from(FACE_F);
-  [V, F] = closeHoles(V, F);
-  for (let k = 0; k < detail; k++) [V, F] = subdivide(V, F);
+// another model (from models3d: height 2, centred, facing +z) in the face's frame: front at z = 0.55
+function standIn(m) {
+  let zMax = -1e9; for (let i = 2; i < m.V.length; i += 3) zMax = Math.max(zMax, m.V[i]);
+  const V = Array.from(m.V); for (let i = 2; i < V.length; i += 3) V[i] += 0.55 - zMax;
+  return { V, F: Array.from(m.F), zc: 0.55 - zMax };
+}
+function buildMesh(detail, other) {
+  let V, F;
   let seed = 7;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  const j = [0.0, 0.012, 0.006][detail];
-  for (let i = 468 * 3; i < V.length; i += 3) { V[i] += (rnd() - 0.5) * j; V[i + 1] += (rnd() - 0.5) * j; V[i + 2] += (rnd() - 0.5) * j * 0.5; }
+  if (other) { V = other.V; F = other.F; } else {
+    V = Array.from(FACE_V); F = Array.from(FACE_F);
+    [V, F] = closeHoles(V, F);
+    for (let k = 0; k < detail; k++) [V, F] = subdivide(V, F);
+    const j = [0.0, 0.012, 0.006][detail];
+    for (let i = 468 * 3; i < V.length; i += 3) { V[i] += (rnd() - 0.5) * j; V[i + 1] += (rnd() - 0.5) * j; V[i + 2] += (rnd() - 0.5) * j * 0.5; }
+  }
   const P = (i) => [V[i * 3], V[i * 3 + 1], V[i * 3 + 2]];
   const tris = [];
   for (let i = 0; i < F.length; i += 3) tris.push([P(F[i]), P(F[i + 1]), P(F[i + 2])]);
@@ -78,7 +88,7 @@ function buildMesh(detail) {
     const u = [0, 1, 2].map((k) => t[1][k] - t[0][k]), v = [0, 1, 2].map((k) => t[2][k] - t[0][k]);
     let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
     const nl = Math.hypot(...n) || 1; n = n.map((x) => x / nl);
-    if (n[0] * c[0] + n[1] * c[1] + n[2] * (c[2] + 0.9) < 0) n = n.map((x) => -x); // outward
+    if (other ? n[0] * c[0] + n[2] * (c[2] - other.zc) < 0 : n[0] * c[0] + n[1] * c[1] + n[2] * (c[2] + 0.9) < 0) n = n.map((x) => -x); // outward
     const s = [rnd(), rnd(), rnd(), rnd()];
     for (let k = 0; k < 3; k++) {
       out.set(t[k], o); out.set(c, o + 3); out.set(n, o + 6); out.set(s, o + 9);
@@ -214,11 +224,21 @@ export class FaceShatter {
     this.detail = -1;
     this.fb = null;
   }
-  _mesh(detail) {
-    if (detail === this.detail) return;
+  _mesh(detail, mi = MODEL_FACE) {
+    // another model: decimated to about as many pieces as the face has at this detail, loaded in the background
+    let other = null;
+    if (mi !== MODEL_FACE) {
+      const k = mi + ':' + detail;
+      this.others ||= {};
+      if (!this.others[k]) { this.others[k] = 'loading'; loadModelLite(mi, [900, 2400, 6000][detail]).then((m) => { this.others[k] = standIn(m); }).catch((e) => { this.error = e.message; }); }
+      if (this.others[k] === 'loading') { if (this.detail !== -1) return; mi = MODEL_FACE; }   // nothing yet: the face meanwhile
+      else other = this.others[k];
+    }
+    const key = detail + ':' + mi;
+    if (key === this.detail) return;
     const gl = this.gl;
-    const m = buildMesh(detail);
-    this.count = m.count; this.tris = m.tris; this.detail = detail;
+    const m = buildMesh(detail, other);
+    this.count = m.count; this.tris = m.tris; this.detail = key;
     gl.bindVertexArray(this.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
     gl.bufferData(gl.ARRAY_BUFFER, m.data, gl.STATIC_DRAW);
@@ -257,7 +277,8 @@ export class FaceShatter {
   // prm: style, orbit, turn, tilt, zoom, break, side, scatter, cycle, spin, rough, detail, edges, light, hue, sat, bright, react
   step(prm, a, dt, time, quad, target, hsv) {
     const gl = this.gl;
-    this._mesh(Math.max(0, Math.min(2, Math.round(prm.detail))));
+    if (this.error) throw new Error(this.error);
+    this._mesh(Math.max(0, Math.min(2, Math.round(prm.detail))), Math.max(0, Math.min(MODEL_NAMES.length - 1, Math.round(prm.model ?? MODEL_FACE))));
     const w = target.w, h = target.h;
     const T = this._target(w, h);
     // camera orbiting the head
@@ -322,6 +343,7 @@ const O = (key, label, opts, value = 0) => ({ key, label, min: 0, max: opts.leng
 export const FACE_GENERATOR = {
   id: 'face', name: 'Shattering Face (3D)', particles: true, onBlack: true,
   params: [
+    O('model', 'Model', MODEL_NAMES, MODEL_FACE),
     O('style', 'Look', ['Low-poly', 'Wireframe', 'Glowing grid', 'Voxels'], 0),
     { key: 'break', label: 'Break amount', min: 0, max: 1, value: 0.3 },
     { key: 'side', label: 'Break side', min: 0, max: 1, value: 0.75, motion: true },

@@ -148,6 +148,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Naujas generatorius „Fire Orb (sphere in flames)“: blizgus marmurinis rutulys liepsnų ir dūmų debesyje, aplink švytintis plaukelių žiedas ir burbulai; per drop rutulys gali virsti pelenais
 - Naujas generatorius „Chronos (walking man, tearing grid)“: tamsus blizgus 3D žmogus eina į kamerą prieš juodą audinį su baltu tinkleliu ant raudono fono. Audinys banguoja, turi keterų, įtrūkimų ir žydrų dėmių, o pagal muziką plyšta skylėmis; aplink žmogų atsiveria „langas“, kamera lėtai artėja, yra glitch juostos ir grūdėtumas
 - Naujas generatorius „Ball Sea (fluid of spheres)“: jūra iš tūkstančių matinių pilkų rutuliukų, kurie banguoja su šešėliais; pagal muziką atrieda lūžtančios bangos su purslais, tarp rutuliukų šviečia mėlyni. Kamera žema, iš šono, lėtai plaukia
+- 3D modelių pasirinkimas: visi 3D generatoriai su modeliais dabar turi „Model“ sąrašą su visais programoje esančiais modeliais: vyras (anatomija), vyras (manekenas), moteris (medinis manekenas), vyras (medinis manekenas), galva (Digital Face), veido kaukė ir ranka. Jį turi „Human Body“, „Paper Figures“, „Chronos“, „Shattering Face“ (sudūžta pasirinktas modelis), „Digital Face“ (pasirinktas modelis byra trikampiais), „Hand of Light“ (dūmai kyla nuo pasirinkto modelio) ir „Particle Swarm“ (naujos formos „Model: …“: dalelės sudaro modelio paviršių ir rūksta nuo jo)
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

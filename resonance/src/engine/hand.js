@@ -5,6 +5,7 @@
 // carried by a curl-noise flow; particles from the same spot are drawn as connected threads, so the smoke forms
 // fine fibres and sheets that curl up from the hand. The hand itself is lit from inside the palm.
 import { Program, FULLSCREEN_VS } from './gl.js';
+import { MODEL_NAMES } from './models3d.js';
 
 const P = (key, label, min, max, value, extra = {}) => ({ key, label, min, max, value, ...extra });
 const OPT = (key, label, options, value = 0) => ({ key, label, min: 0, max: options.length - 1, value, int: true, options: options.map((o, i) => [i, o]) });
@@ -71,6 +72,8 @@ function loadAsset() {
   });
   return ASSET_P;
 }
+
+export { loadAsset as loadHandAsset };
 
 // ---------------------------------------------------------------- shaders
 const NOISE = `
@@ -279,7 +282,32 @@ export class HandOfLight {
     this.T = 0; this.mt = 0; this.yawSpin = 0;
     this.sv = null; this.svv = null;
     this.ready = false; this.error = null;
+    this.modelIdx = 6;
     loadAsset().then((a) => { this._setup(a); this.ready = true; }).catch((e) => { this.error = e.message; });
+  }
+
+  // another model in place of the hand: one rigid piece on the wrist bone (it keeps the wrist / arm motion),
+  // filling the frame where the hand is, facing the camera; the particles rise from all of its surface
+  _standIn(mi) {
+    return Promise.all([loadAsset(), import('./models3d.js').then((M) => M.loadModel(mi))]).then(([h, m]) => {
+      const n = m.V.length / 3, pos = new Int16Array(n * 3), nrm = new Int8Array(n * 4), bw = new Uint8Array(n * 4);
+      const S = 800, C = [0, 950, -80];                  // 0.1 mm units: 16 cm tall, centred where the hand is
+      for (let i = 0; i < n; i++) {
+        pos[i * 3] = Math.round(C[0] - m.V[i * 3] * S); pos[i * 3 + 1] = Math.round(C[1] + m.V[i * 3 + 1] * S); pos[i * 3 + 2] = Math.round(C[2] - m.V[i * 3 + 2] * S);
+        nrm[i * 4] = Math.round(-m.N[i * 3] * 127); nrm[i * 4 + 1] = Math.round(m.N[i * 3 + 1] * 127); nrm[i * 4 + 2] = Math.round(-m.N[i * 3 + 2] * 127);
+        bw[i * 4] = 1; bw[i * 4 + 1] = 1; bw[i * 4 + 2] = 255;
+      }
+      // keep the winding outward after the mirror (x and z flipped = a 180 degree turn, no mirror)
+      return { hdr: { ...h.hdr, verts: n, tris: m.F.length / 3, u32: true }, pos, nrm, bw, idx: m.F, standIn: true };
+    });
+  }
+  _freeMesh() {
+    const gl = this.gl;
+    for (const k in this.emitTex) { gl.deleteTexture(this.emitTex[k].a); gl.deleteTexture(this.emitTex[k].b); }
+    this.emitTex = {};
+    if (this.vao) gl.deleteVertexArray(this.vao);
+    for (const b of this.bufs || []) gl.deleteBuffer(b);
+    this.vao = null; this.bufs = [];
   }
 
   _ftex(w, h, data = null, internal = null) {
@@ -365,6 +393,7 @@ export class HandOfLight {
       const x = pos[v * 3] * 0.1, z = pos[v * 3 + 2] * 0.1;
       const tip = b === 4 || b === 7 || b === 10 || b === 13 || b === 16, mid = b === 3 || b === 6 || b === 9 || b === 12 || b === 15;
       const palmSide = nz < -0.25, dp = Math.hypot(x - pr[0], y - pr[1], z - pr[2]);
+      if (this.asset.standIn) return 1;                                   // another model: all of it
       if (mode === 3) return y > -150 ? 1 : 0.1;                          // whole hand
       if (mode === 1) return tip ? 1 : mid ? 0.08 : 0;                    // fingertips
       if (mode === 2) return b === 1 && palmSide ? Math.exp(-dp * dp / (2 * 32 * 32)) : 0;   // palm
@@ -535,6 +564,13 @@ export class HandOfLight {
     const gl = this.gl;
     if (this.error) throw new Error(this.error);
     if (!this.ready) { target.bind(); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); return; }
+    // model choice: the hand, or another model in its place (loaded once, swapped in when ready)
+    const mi = Math.max(0, Math.min(6, Math.round(prm.model ?? 6)));
+    if (mi !== this.modelIdx && !this.switching) {
+      this.switching = true;
+      (mi === 6 ? loadAsset() : this._standIn(mi)).then((as) => { this._freeMesh(); this._setup(as); this.modelIdx = mi; this.switching = false; })
+        .catch((e) => { this.error = e.message; });
+    }
     const sp = prm.speed ?? 1;
     dt = Math.min(dt, 1 / 15);
     const W = target.w, H = target.h;
@@ -656,6 +692,7 @@ export class HandOfLight {
 export const HAND_GENERATOR = {
   id: 'hand', name: 'Hand of Light (3D hand + particle smoke)', particles: true, onBlack: true,
   params: [
+    OPT('model', 'Model', MODEL_NAMES, 6),
     OPT('motion', 'Motion', HAND_MOTIONS, 4),
     P('amp', 'Motion amplitude', 0, 2, 1), P('mspeed', 'Motion speed', 0, 4, 0.6), P('smooth', 'Smoothness', 0, 1, 0.6),
     OPT('emit', 'Particles from', ['Fingertips + palm', 'Fingertips', 'Palm', 'Whole hand', 'None'], 0),

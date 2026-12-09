@@ -9,8 +9,8 @@ import { Program, FULLSCREEN_VS, createTexture } from './gl.js';
 const P = (key, label, min, max, value, extra = {}) => ({ key, label, min, max, value, ...extra });
 const OPT = (key, label, options, value = 0) => ({ key, label, min: 0, max: options.length - 1, value, int: true, options: options.map((o, i) => [i, o]) });
 
-export const BODY_MODELS = ['Man (anatomy)', 'Mannequin (male)', 'Wooden mannequin (female)', 'Wooden mannequin (male)'];
-const MODEL_KEYS = ['anatomy', 'mannequin', 'woodF', 'woodM'];
+export const BODY_MODELS = ['Man (anatomy)', 'Mannequin (male)', 'Wooden mannequin (female)', 'Wooden mannequin (male)', 'Head (digital face)', 'Face mask', 'Hand'];
+const MODEL_KEYS = ['anatomy', 'mannequin', 'woodF', 'woodM', 'head', 'face', 'hand'];
 export const BODY_LOOKS = ['Solid + rim light', 'Light veins', 'Cyber plating', 'X-ray', 'Shaded 3D', 'Starry white', 'Pixel dissolve'];
 
 // ---------------------------------------------------------------- poses
@@ -412,6 +412,28 @@ function loadAsset() {
   });
   return ASSET_P;
 }
+export { loadAsset as loadBodyAsset };
+
+// the other models (head, face mask, hand) stand in for the body as one rigid piece that rides the pelvis bone:
+// they keep the motions' sway and bounce, scaled to the height of a person (feet at 0, cm)
+const STATIC_P = {};
+function loadStatic(key) {
+  if (STATIC_P[key]) return STATIC_P[key];
+  const idx = { head: 4, face: 5, hand: 6 }[key];
+  STATIC_P[key] = Promise.all([loadAsset(), import('./models3d.js').then((M) => M.loadModel(idx))]).then(([hdr, mesh]) => {
+    const ref = hdr.models.find((x) => x.name === 'mannequin');
+    const n = mesh.V.length / 3, posA = new Int16Array(n * 3), bwA = new Uint8Array(n * 4);
+    for (let i = 0; i < n; i++) {
+      posA[i * 3] = Math.round(mesh.V[i * 3] * 85 * 100); posA[i * 3 + 1] = Math.round((mesh.V[i * 3 + 1] + 1) * 85 * 100); posA[i * 3 + 2] = Math.round(mesh.V[i * 3 + 2] * 85 * 100);
+      bwA[i * 4 + 3] = 1;
+    }
+    const m = { name: key, joints: ref.joints, rest: ref.rest, y0: 0, y1: 170, static: true,
+      layers: [{ name: 'skin', type: 'tri', posA, idxA: mesh.F, bwA, verts: n, count: mesh.F.length, u32: true }] };
+    hdr.models.push(m);
+    return m;
+  });
+  return STATIC_P[key];
+}
 
 function smoothNormals(pos, idx, n) {
   const N = new Float32Array(n * 3);
@@ -441,8 +463,10 @@ export class HumanBody {
     loadAsset().then(() => { this.ready = true; }).catch((e) => { this.error = e.message; });
   }
   _model(mi) {
-    const key = MODEL_KEYS[mi] || 'mannequin';
-    const m = ASSET.models.find((x) => x.name === key);
+    let key = MODEL_KEYS[mi] || 'mannequin';
+    let m = ASSET.models.find((x) => x.name === key);
+    // a stand-in model still loading: show the mannequin meanwhile
+    if (!m) { loadStatic(key).catch((e) => { this.error = e.message; }); key = 'mannequin'; m = ASSET.models.find((x) => x.name === key); }
     if (!this.vaos[key]) {
       const gl = this.gl;
       this.vaos[key] = m.layers.map((e) => {
@@ -637,7 +661,7 @@ export class HumanBody {
   _fit(m, figs) {
     let lo = 1e9, hi = -1e9;
     const J = m.joints;
-    for (const f of figs) {
+    for (const f of m.static ? [] : figs) {
       const B = f.bones;
       const pts = [[xf(B[3], [J.neck[0], m.y1, J.neck[2]]), 3]];
       for (const [k, b] of [['tipL', 6], ['tipR', 9], ['toeL', 12], ['toeR', 15], ['anL', 12], ['anR', 15]]) pts.push([xf(B[b], J[k]), b]);

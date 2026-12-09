@@ -1,6 +1,6 @@
 // Generators that run their own simulation (def.create(gl) -> { step(prm, a, dt, time, quad, target, hsv), dispose() }).
 import { Program, FBO, FULLSCREEN_VS } from './gl.js';
-import { HumanBody } from './body3d.js';
+import { HumanBody, BODY_MODELS } from './body3d.js';
 
 const P = (key, label, min, max, value, extra = {}) => ({ key, label, min, max, value, ...extra });
 const SEC = (sec, list) => list.map((q) => ({ ...q, sec }));
@@ -897,7 +897,7 @@ export const CHRONOS_GENERATOR = {
   id: 'chronos', name: 'Chronos (walking man, tearing grid)', particles: true, onBlack: true,
   params: [
     ...SEC('Figure', [
-    OPT('figure', 'Walking man', ['Off', 'On'], 1), OPT('model', 'Model', ['Man (anatomy)', 'Mannequin (male)', 'Wooden mannequin (female)', 'Wooden mannequin (male)'], 0),
+    OPT('figure', 'Walking man', ['Off', 'On'], 1), OPT('model', 'Model', BODY_MODELS, 0),
     P('walk', 'Walk speed', 0, 3, 1), P('scale', 'Size', 0.3, 2, 0.82), P('y', 'Height', -1, 1, -0.06), P('view', 'View angle', -1, 1, 0),
     OPT('bodyLook', 'Look', ['Smooth + rim light', 'Glossy muscles'], 1), P('sheen', 'Sheen', 0, 2, 1),
     P('gloss', 'Body tone', 0, 0.5, 0.09), P('rim', 'Rim light', 0, 3, 1.3), P('rimHue', 'Rim colour', 0, 1, 0.55), P('glow', 'Outer glow', 0, 2, 0.25)

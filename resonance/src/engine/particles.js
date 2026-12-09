@@ -1,6 +1,7 @@
 // GPU particle swarm (Transcend-style): state lives in float textures, simulated by a fragment shader
 // (ping-pong, MRT: position + velocity) and drawn as velocity-stretched streaks + small bubble sprites.
 import { Program, FULLSCREEN_VS } from './gl.js';
+import { MODEL_NAMES, loadModel } from './models3d.js';
 
 const W = 512, H = 256; // 131072 particles
 
@@ -9,7 +10,7 @@ precision highp float;
 in vec2 vUv;
 layout(location=0) out vec4 oPos;
 layout(location=1) out vec4 oVel;
-uniform sampler2D uPos, uVel;
+uniform sampler2D uPos, uVel, uModel;
 uniform float uTime, uDt, uShape, uTurb, uSpeed, uSize, uBass, uEnergy, uLevel, uKick, uInit;
 float h1(float n){ return fract(sin(n)*43758.5453); }
 vec3 h3(float n){ return vec3(h1(n), h1(n+17.31), h1(n+41.7)); }
@@ -18,8 +19,10 @@ vec3 curl(vec3 p, float t){
   vec3 a = vec3(sin(p.y*1.7 + t*0.6) + cos(p.z*2.3 - t*0.4), sin(p.z*1.9 - t*0.5) + cos(p.x*2.1 + t*0.3), sin(p.x*1.5 + t*0.7) + cos(p.y*2.7 - t*0.2));
   vec3 b = vec3(sin(p.z*4.1 + t) , sin(p.x*3.7 - t*1.1), sin(p.y*4.3 + t*0.9));
   return a + 0.5*b; }
+vec3 modelPt(float R){ return texelFetch(uModel, ivec2(gl_FragCoord.xy), 0).xyz*R*1.35; }
 vec3 spawn(float seed, float shape, float R){
   vec3 r = h3(seed + floor(uTime*7.0)*0.013);
+  if(shape > 3.5) return modelPt(R) + (r - 0.5)*0.02;                                                         // a 3D model's surface
   float a = r.x*6.2831853, u = r.y*2.0 - 1.0;
   if(shape < 0.5) return vec3(cos(a)*R*(0.2 + 0.5*r.z), -1.2 + r.y*0.2, sin(a)*R*(0.2 + 0.5*r.z));            // tornado: base
   if(shape < 1.5){ float s = sqrt(1.0-u*u); return vec3(cos(a)*s, u, sin(a)*s)*R*(0.6 + 0.4*r.z); }           // cloud
@@ -46,6 +49,10 @@ void main(){
     vec3 c = vec3(p.x, 0.0, p.z)/rxz*R; vec3 d = p - c; float dl = length(d) + 1e-3;
     vec3 around = cross(normalize(c), d/dl);
     f += -d/dl*(dl - 0.18*R)*3.0 + around*1.8 + tang*0.4;
+  } else if(uShape > 3.5){     // a 3D model: every particle belongs to a point of its surface and drifts off it as smoke
+    vec3 tg = modelPt(R);
+    f += (tg - p)*5.0 + vec3(0.0, 0.25, 0.0);
+    v *= exp(-uDt*2.5);
   } else {                     // wave sheet
     float y = sin(p.x*2.2 + uTime*0.9)*0.35*(0.6 + uEnergy) + sin(p.z*3.0 - uTime*0.7)*0.15;
     f += vec3(0.25, (y - p.y)*4.0, 0.0);
@@ -193,8 +200,18 @@ export class Swarm {
     gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
     gl.viewport(0, 0, W, H);
     gl.disable(gl.BLEND);
-    this.sim.use().tex('uPos', 0, src.pos).tex('uVel', 1, src.vel)
-      .f1('uTime', time).f1('uDt', Math.min(dt, 1 / 20)).f1('uShape', prm.shape).f1('uTurb', prm.turb).f1('uSpeed', prm.speed)
+    // a 3D model as the shape: its surface sampled once into a texture (one point per particle); cloud meanwhile
+    let shape = Math.round(prm.shape);
+    if (shape >= 4) {
+      const mi = shape - 4;
+      this.models ||= {};
+      if (!this.models[mi]) { this.models[mi] = 'loading'; loadModel(mi).then((m) => { this.models[mi] = this._modelTex(m); }); }
+      if (this.models[mi] === 'loading') shape = 1;
+      else { if (this.lastShape !== shape) this.init = true; this.modelTex = this.models[mi]; }
+    }
+    this.lastShape = shape;
+    this.sim.use().tex('uPos', 0, src.pos).tex('uVel', 1, src.vel).tex('uModel', 2, this.modelTex || src.pos)
+      .f1('uTime', time).f1('uDt', Math.min(dt, 1 / 20)).f1('uShape', shape).f1('uTurb', prm.turb).f1('uSpeed', prm.speed)
       .f1('uSize', prm.size).f1('uBass', a.bass).f1('uEnergy', a.energy || 0).f1('uLevel', a.level).f1('uKick', a.kickT ?? 9).f1('uInit', this.init ? 1 : 0);
     quad.draw();
     gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
@@ -245,6 +262,29 @@ export class Swarm {
     quad.draw();
   }
 
+  // area-weighted random points on the model's surface, centred (height 2), one per particle
+  _modelTex(m) {
+    const gl = this.gl, V = m.V, F = m.F, nt = F.length / 3, cum = new Float64Array(nt);
+    let acc = 0;
+    for (let t = 0; t < nt; t++) {
+      const a = F[t * 3] * 3, b = F[t * 3 + 1] * 3, c = F[t * 3 + 2] * 3;
+      const ux = V[b] - V[a], uy = V[b + 1] - V[a + 1], uz = V[b + 2] - V[a + 2], vx = V[c] - V[a], vy = V[c + 1] - V[a + 1], vz = V[c + 2] - V[a + 2];
+      acc += Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2; cum[t] = acc;
+    }
+    const D = new Float32Array(W * H * 4);
+    let seed = 99; const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    for (let i = 0; i < W * H; i++) {
+      const r = rnd() * acc; let lo = 0, hi = nt - 1; while (lo < hi) { const k = (lo + hi) >> 1; if (cum[k] < r) lo = k + 1; else hi = k; }
+      let u = rnd(), v = rnd(); if (u + v > 1) { u = 1 - u; v = 1 - v; }
+      const a = F[lo * 3] * 3, b = F[lo * 3 + 1] * 3, c = F[lo * 3 + 2] * 3;
+      for (let k = 0; k < 3; k++) D[i * 4 + k] = V[a + k] * (1 - u - v) + V[b + k] * u + V[c + k] * v;
+      D[i * 4 + 3] = rnd();
+    }
+    const t = this._tex();
+    gl.bindTexture(gl.TEXTURE_2D, t); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W, H, gl.RGBA, gl.FLOAT, D);
+    return t;
+  }
+
   _accFor(w, h) {
     const gl = this.gl;
     if (this.acc && this.acc.w === w && this.acc.h === h) return this.acc;
@@ -268,6 +308,7 @@ export class Swarm {
     for (const b of this.bufs) { gl.deleteTexture(b.pos); gl.deleteTexture(b.vel); gl.deleteFramebuffer(b.fb); }
     gl.deleteVertexArray(this.vao);
     if (this.acc) { gl.deleteTexture(this.acc.tex); gl.deleteFramebuffer(this.acc.fb); }
+    for (const k in this.models || {}) if (this.models[k] !== 'loading') gl.deleteTexture(this.models[k]);
     this.sim.dispose(); this.draw.dispose(); this.tone.dispose();
   }
 }
@@ -275,7 +316,7 @@ export class Swarm {
 export const SWARM_GENERATOR = {
   id: 'swarm', name: 'Particle Swarm (3D)', particles: true,
   params: [
-    { key: 'shape', label: 'Shape', min: 0, max: 3, value: 0, int: true, options: [[0, 'Tornado'], [1, 'Cloud'], [2, 'Vortex ring'], [3, 'Wave']] },
+    { key: 'shape', label: 'Shape', min: 0, max: 3 + MODEL_NAMES.length, value: 0, int: true, options: [[0, 'Tornado'], [1, 'Cloud'], [2, 'Vortex ring'], [3, 'Wave'], ...MODEL_NAMES.map((n, i) => [4 + i, 'Model: ' + n])] },
     { key: 'turb', label: 'Turbulence', min: 0, max: 3, value: 1 },
     { key: 'speed', label: 'Speed', min: 0.1, max: 3, value: 1 },
     { key: 'size', label: 'Size (grows with music)', min: 0.2, max: 2, value: 1 },
