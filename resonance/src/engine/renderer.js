@@ -821,7 +821,9 @@ precision highp float; in vec2 vUv; out vec4 fragColor; uniform sampler2D uTex; 
   }
 
   updateMeshes(mapping) {
-    if (this.meshVersion === mapping.version) return;
+    // a loaded show brings a new mapping object with the same version number: rebuild for it too
+    if (this.meshMapping === mapping && this.meshVersion === mapping.version) return;
+    this.meshMapping = mapping;
     this.meshVersion = mapping.version;
     const gl = this.gl;
     const live = new Set();

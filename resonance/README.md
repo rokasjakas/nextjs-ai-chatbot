@@ -109,6 +109,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Paleidus programą visada atsidaro naujas tuščias show su logotipo ciklu ir START GAME (paskutinį darbą atidarysi per Open ▾ → Recent)
 - Uždarant langą X mygtuku iššoka programos lentelė: Save & Quit arba Cancel
 - Nauji efektai: Trails (blėstančios kopijos, Lighten / Add / Behind, drift, zoom, beat cut), Motion Blur (kadrų kaupimas) ir Aquarelle (akvarelė: tekantys šlapi dažai, spalvų plotai, pigmento kraštai, popieriaus grūdėtumas)
+- Pataisyta: atidarius show (ar New) išvestis likdavo juoda
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**
