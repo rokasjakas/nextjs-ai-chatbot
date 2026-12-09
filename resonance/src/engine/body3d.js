@@ -7,7 +7,7 @@
 import { Program, FULLSCREEN_VS, createTexture } from './gl.js';
 
 const P = (key, label, min, max, value, extra = {}) => ({ key, label, min, max, value, ...extra });
-const OPT = (key, label, options, value = 0) => ({ key, label, min: 0, max: options.length - 1, value, int: true, options: options.map((o, i) => [i, o]) });
+const OPT = (key, label, options, value = 0, extra = {}) => ({ key, label, min: 0, max: options.length - 1, value, int: true, options: options.map((o, i) => [i, o]), ...extra });
 
 export const BODY_MODELS = ['Man (anatomy)', 'Mannequin (male)', 'Wooden mannequin (female)', 'Wooden mannequin (male)', 'Head (digital face)', 'Face mask', 'Hand', 'Robot (woman)'];
 const MODEL_KEYS = ['anatomy', 'mannequin', 'woodF', 'woodM', 'head', 'face', 'hand', 'robot'];
@@ -313,6 +313,26 @@ float fbm(vec2 p){ float s = 0.0, a = 0.5; for(int i = 0; i < 5; i++){ s += a*no
 float smin(float a, float b, float k){ float h = clamp(0.5 + 0.5*(b - a)/k, 0.0, 1.0); return mix(b, a, h) - k*h*(1.0 - h); }
 float rcone(vec2 p, vec2 a, vec2 b, float r1, float r2){ vec2 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba)/dot(ba, ba), 0.0, 1.0); return length(pa - ba*h) - mix(r1, r2, h); }
 const float TAU = 6.2831853;
+uniform float uRingA, uShapeA, uShapeB, uMorph, uTeeth, uTeethN, uTeethL, uRingW, uRingR, uWobble, uWobT, uRings, uRingKick, uSpinDir, uSeedA, uSeedB;
+float poly(float a, float n){ float h = TAU/n; float b = mod(a - TAU*0.25, h) - h*0.5; return cos(h*0.5)/cos(b); }
+float shapeR(float a, float s, float seed){
+  int i = int(s + 0.5);
+  if(i == 1) return poly(a + TAU/8.0, 4.0)*0.86;                                           // square
+  if(i == 2) return poly(a, 3.0)*0.78;                                                     // triangle
+  if(i == 3) return poly(a, 6.0)*0.95;                                                     // hexagon
+  if(i == 4) return 0.6 + 0.5*pow(abs(cos((a - TAU*0.25)*2.5)), 3.0);                    // star
+  if(i == 5) return 0.92 + 0.08*smoothstep(-0.25, 0.25, sin(a*10.0));                      // gear
+  if(i == 6) return 0.9 + 0.12*cos(a*6.0);                                                 // flower
+  if(i == 7) return 0.85 + 0.3*(noise(vec2(cos(a), sin(a))*1.6 + seed*7.31) - 0.5)*1.6;    // blob
+  return 1.0;                                                                              // circle
+}
+float ringShape(float a, float k){
+  float r = mix(shapeR(a, uShapeA, uSeedA), shapeR(a, uShapeB, uSeedB), smoothstep(0.0, 1.0, uMorph));
+  // wobble: the line breathes and bends, slowly, plus a ripple on the kick
+  r *= 1.0 + uWobble*0.12*(noise(vec2(cos(a), sin(a))*1.3 + vec2(uWobT*0.35 + k*3.1, k)) - 0.5)*2.0
+           + uWobble*0.03*sin(a*7.0 + uWobT*2.0 + k);
+  return r;
+}
 void main(){
   vec2 uv = vUv; float asp = uRes.x/uRes.y; float frame = uFrame, tq = uTq;
   float band = floor(uv.y*140.0), gl = uGlitch;
@@ -359,18 +379,49 @@ void main(){
       }
     }
   }
-  // thorn ring
+  // the ring: a shape (circle, polygon, star, gear, flower, blob; morphing from one to the next), teeth on it
+  // (thorns, saw, spikes, blocks, barbs, waves), spinning like a saw blade; up to three rings, each the other way
   float rg = 1e5;
   if(uRing > 0.5){
     vec2 c = p - vec2(0.0, 0.04);
-    float r = length(c), R = 0.86;
-    rg = abs(r - R) - 0.02;
-    float a = atan(c.y, c.x), N = 34.0;
-    float t = clamp((r - R)/0.12, 0.0, 1.0);
-    float fr = fract(a*N/TAU + t*0.35);
-    float th = (abs(fr - 0.5) - 0.3*(1.0 - t))*TAU/N*r;
-    th = max(th, r - R - 0.12); th = max(th, R - r);
-    rg = min(rg, th);
+    float r = length(c);
+    int nr = int(uRings + 0.5);
+    for(int k = 0; k < 3; k++){
+      if(k >= nr) break;
+      float fk = float(k);
+      float dirk = k == 1 ? -1.0 : 1.0;
+      float Rk = uRingR*(k == 0 ? 1.0 : k == 1 ? 0.74 : 1.22)*(1.0 + 0.06*uKick*uRingKick);
+      float a = atan(c.y, c.x) - uRingA*dirk*(k == 2 ? 0.6 : 1.0);
+      // shape radius at this angle (and a step aside, for the slope)
+      float e = 0.01;
+      float R0 = Rk*ringShape(a, fk), R1 = Rk*ringShape(a + e, fk);
+      float slope = (R1 - R0)/e/max(r, 0.05);
+      float g = sqrt(1.0 + slope*slope);
+      float dc = (r - R0)/g;                                  // signed distance to the ring line (outside > 0)
+      float lw = uRingW*0.02;
+      float rgk = abs(dc) - lw;
+      // teeth: along the line, outward (the inner ring's point inward)
+      float N = max(3.0, floor(uTeethN*(k == 1 ? 0.75 : 1.0) + 0.5));
+      float L = uTeethL*0.12*(k == 1 ? 0.8 : 1.0);
+      float s = k == 1 ? -dc : dc;
+      float t = clamp(s/L, 0.0, 1.0);
+      float fr = fract(a*N/TAU + 0.5*fk);
+      float arc = TAU/N*R0/g;
+      float th = 1e5; int tt = int(uTeeth + 0.5);
+      if(tt == 0){ float f2 = fract(fr + t*0.35); th = (abs(f2 - 0.5) - 0.3*(1.0 - t))*arc; }            // thorns
+      else if(tt == 1){ float f2 = dirk*uSpinDir > 0.0 ? fr : 1.0 - fr; th = (f2 - (1.0 - t)*0.92)*arc; }   // saw
+      else if(tt == 2){ th = (abs(fr - 0.5) - 0.45*(1.0 - t))*arc; }                                      // spikes
+      else if(tt == 3){ th = (abs(fr - 0.5) - 0.22)*arc; }                                                // blocks
+      else if(tt == 4){ float tb = clamp(abs(s)/(L*0.5), 0.0, 1.0); th = (abs(fract(fr*2.0) - 0.5) - 0.32*(1.0 - tb))*arc*0.5; }  // barbed (both sides)
+      else if(tt == 5){ th = s - L*0.5*(0.5 + 0.5*sin(fr*TAU)); }                                         // waves
+      if(tt < 6){
+        if(tt == 4) th = max(th, abs(s) - L*0.5);
+        else if(tt == 5) th = max(th, -s);
+        else { th = max(th, s - L); th = max(th, -s); }
+        rgk = min(rgk, th);
+      }
+      rg = min(rg, rgk);
+    }
   }
   float pxs = 2.0/uRes.y;
   float rough = (hash(floor(p*700.0) + vec2(13.7, 71.3) + frame) - 0.5)*0.004*uBoil;
@@ -830,6 +881,28 @@ export class HumanBody {
     const pp = this.progs.paper.use();
     pp.tex('uG0', 0, this.g[0].tex).f2('uRes', W, H).f1('uFrame', frame).f1('uTq', tq).f1('uKick', Math.exp(-(a.kickT ?? 9) * 6));
     gl.uniform3fv(pp.u('uHead'), heads); pp.i1('uHeads', nf);
+    // ring: spin (a saw blade: kicks give it a shove), shape morphs
+    const rs = this.ringS ||= { ang: 0, vel: 0, a: 0, b: 0, t: 1, sa: 1, sb: 1, kn: -1, bn: -1, tm: 0, wt: 0 };
+    const spin = prm.spin ?? 0.15, D = Math.min(dt, 0.1) * sp;
+    const kn = a.kickN || 0;
+    if (rs.kn >= 0 && kn !== rs.kn) rs.vel += (prm.spinKick ?? 1) * 1.2 * Math.sign(spin || 1);
+    rs.kn = kn;
+    rs.vel *= Math.exp(-D * 2.5);
+    rs.ang += (spin * Math.PI * 2 + rs.vel) * D;
+    rs.wt += D * (prm.wobSpeed ?? 1);
+    const shp = Math.round(prm.shape ?? 0), mt = Math.round(prm.morphOn ?? 1);
+    if (shp < 8) { if (rs.b !== shp) { rs.a = rs.t >= 1 ? rs.b : rs.a; rs.sa = rs.sb; rs.b = shp; rs.sb = Math.random(); rs.t = 0; } }
+    else {
+      const bn = Math.floor(a.clock || this.t * 2);
+      rs.tm += D;
+      const hit = mt === 0 ? (rs.kn >= 0 && kn !== rs.kn0) : mt === 1 ? bn !== rs.bn && bn % 4 === 0 : mt === 2 ? bn !== rs.bn && bn % 8 === 0 : rs.tm > (prm.morphTime ?? 2) * 2;
+      rs.kn0 = kn; rs.bn = bn;
+      if (hit && rs.t >= 1) { rs.tm = 0; rs.a = rs.b; rs.sa = rs.sb; let n = rs.b; while (n === rs.b) n = Math.floor(Math.random() * 8); rs.b = n; rs.sb = Math.random(); rs.t = 0; }
+    }
+    rs.t = Math.min(1, rs.t + D / Math.max(0.05, prm.morphTime ?? 1));
+    pp.f1('uRingA', rs.ang).f1('uShapeA', rs.a).f1('uShapeB', rs.b).f1('uMorph', rs.t).f1('uSeedA', rs.sa).f1('uSeedB', rs.sb)
+      .f1('uTeeth', prm.teeth ?? 0).f1('uTeethN', prm.teethN ?? 34).f1('uTeethL', prm.teethL ?? 1).f1('uRingW', prm.ringW ?? 1).f1('uRingR', 0.86 * (prm.ringSize ?? 1))
+      .f1('uWobble', prm.wobble ?? 0).f1('uWobT', rs.wt).f1('uRings', prm.rings ?? 1).f1('uRingKick', prm.ringKick ?? 0.5).f1('uSpinDir', Math.sign(spin || 1));
     pp.f1('uBoil', boil).f1('uDeform', prm.deform ?? 0.4).f1('uRing', prm.ring ?? 1).f1('uCrown', prm.crown ?? 1).f1('uEtch', prm.etch ?? 0.7)
       .f1('uHue', prm.hue ?? 0.995).f1('uPaper', prm.paper ?? 0.85).f1('uInk', prm.ink ?? 0.85).f1('uGlitch', prm.glitch ?? 0.5)
       .f1('uAbstract', prm.abstract ?? 0).f1('uFlash', prm.flash ?? 0.35).f1('uScale', sc);
@@ -965,5 +1038,14 @@ export const PAPER_GENERATOR = {
     P('etch', 'Etched detail', 0, 1, 0.7), P('hue', 'Paper colour', 0, 1, 0.995), P('paper', 'Paper brightness', 0, 1.5, 0.85),
     P('ink', 'Ink darkness', 0, 1, 0.85), P('glitch', 'Edge glitch', 0, 1, 0.5), P('abstract', 'Abstract shapes', 0, 1, 0),
     P('scale', 'Size', 0.4, 2, 1), P('flash', 'Kick flash', 0, 1, 0.35), OPT('model', 'Model', BODY_MODELS, 1),
+    OPT('shape', 'Ring shape', ['Circle', 'Square', 'Triangle', 'Hexagon', 'Star', 'Gear', 'Flower', 'Blob', 'Random (morphs)'], 0, { sec: 'Ring' }),
+    OPT('morphOn', 'Random morph on', ['Kick', 'Every bar', 'Every 2 bars', 'Timer'], 1, { sec: 'Ring' }),
+    P('morphTime', 'Morph time (s)', 0.05, 4, 0.8, { sec: 'Ring' }),
+    OPT('teeth', 'Teeth', ['Thorns', 'Saw', 'Spikes', 'Blocks', 'Barbed wire', 'Waves', 'None'], 0, { sec: 'Ring' }),
+    P('teethN', 'Teeth count', 3, 90, 34, { sec: 'Ring', int: true }), P('teethL', 'Teeth length', 0, 3, 1, { sec: 'Ring' }),
+    P('ringW', 'Line thickness', 0.2, 4, 1, { sec: 'Ring' }), P('ringSize', 'Ring size', 0.3, 1.6, 1, { sec: 'Ring' }),
+    P('spin', 'Spin (turns/s)', -2, 2, 0.1, { sec: 'Ring' }), P('spinKick', 'Kick shove', 0, 4, 0, { sec: 'Ring' }),
+    P('wobble', 'Wobble / deform', 0, 2, 0, { sec: 'Ring' }), P('wobSpeed', 'Wobble speed', 0, 4, 1, { sec: 'Ring' }),
+    P('rings', 'Rings', 1, 3, 1, { sec: 'Ring', int: true }), P('ringKick', 'Kick pulse', 0, 2, 0.3, { sec: 'Ring' }),
   ],
 };
