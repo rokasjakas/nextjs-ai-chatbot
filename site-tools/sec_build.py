@@ -76,6 +76,12 @@ open(headers_out, 'w').write(f"""/*
 /paemimai.html
   Cache-Control: no-cache
   Referrer-Policy: no-referrer
+/demo
+  Cache-Control: no-cache
+  X-Robots-Tag: noindex, nofollow
+/demo.html
+  Cache-Control: no-cache
+  X-Robots-Tag: noindex, nofollow
 /rfid
   Cache-Control: no-cache
 /rfid.html

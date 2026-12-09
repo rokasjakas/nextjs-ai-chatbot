@@ -78,7 +78,12 @@
   So do `showIsearch`, client / offer-row / crew suggestions, letter recipients (`placeDd`), `addrSuggest`, @mentions. Any new autocomplete must do the same.
 - **A new web version is a MUST** (`appUpdMust`: full-screen window, one button „Atnaujinti dabar“, no „Vėliau“); `relCheck` runs right at
   sign-in (`relFirst`), not only after 10 min.
-- **Inventorizacija = Įranga** (the user's rule): a linked Įranga item's qty = the sum of its inventory rows' Kiekis (`stkQtyMap`, `stkWhSync`);
+- **Inventorizacija = Įranga** (the user's rule): a linked Įranga item's qty = the Kiekis of its inventory rows from the NEWEST count only (`stkPickRows`: rows of an older section are not added – Gravity Pole SVIESA 2026 vs Konstrukcijos 2023; same-day rows add up; a later hand change of Kiekis counts as newer) (`stkQtyMap`, `stkWhSync`, `stkInvMap`); a case / bag row linked to its device was split off once (`stkCaseFixOnce`, marker `inv_fix_case`);
   „Užbaigti inventorizaciją“ (`stkFinishSession`) writes the counts into Kiekis and Įranga. One-time clean-up `stkInvSyncOnce` (marker
   stk_log `inv_sync_once`): old section „Vaizdas“ archived („Vaizdas NEW“ is the real one), counts applied, rows linked / items made.
   Shared data (`app_state`) is 3-way merged before a push (`sharedMerge`) – a stale device must not overwrite newer quantities.
+- **Parodomoji versija** `/demo` (`site/demo.html`, built – never edit it by hand): `python3 site-tools/demo_build.py site/index.html site/demo.html` at EVERY
+  release, BEFORE `sec_build.py`, and `site/demo.html` is passed to `sec_build.py` too. `site-tools/demo/boot.js` runs first: a made-up database
+  (mini PostgREST over fetch, seed in `seed()`, bump `SEED_V` when the seed changes), separate storage (`esDemo:` prefix – it must never touch the real
+  app's sign-in), no service worker, own CSP without Supabase. demo_build swaps the catalog (inv-data) and real contacts (offer footers) for invented ones.
+- `allItems()` / `getItem()` are cached for one pass of the code (`_AI`, cleared on `saveState` / `updateItem` / new STATE objects); `grOut` too.
