@@ -1,3 +1,4 @@
+import { FRAMES_GLSL } from './frames.js';
 // Effects added in 0.4. Same contract as effects.js (FX_PRELUDE + frag, uTex = input, uPrev = own history if feedback).
 const P = (key, label, min, max, value, extra = {}) => ({ key, label, min, max, value, ...extra });
 const OPT = (key, label, options, value = 0) => ({ key, label, min: 0, max: options.length - 1, value, int: true, options: options.map((o, i) => [i, o]) });
@@ -613,6 +614,135 @@ void main(){
   float s = step(0.996, hash(floor(sp)))*smoothstep(0.5, 0.0, length(fract(sp)-0.5));
   o += hot*s*uP[12]*(0.3 + mask)*(0.5 + 0.5*sin(uTime*7.0 + hash(floor(sp))*40.0));
   o *= 1.0 + kk*0.3;
+  fragColor = vec4(clamp(o, 0.0, 1.0), 1.0); }`,
+  },
+  {
+    // broken glass: the picture is seen through a shattered pane. Shards spread out from an impact point,
+    // each shard shifted, rotated and zoomed a little, with bright cut edges, dark cracks, colour split,
+    // scratches and dust; shards can fall out, and on the kick the glass breaks again in a new pattern
+    id: 'glass', name: 'Broken Glass (shards)',
+    params: [P('shards', 'Shard count', 2, 30, 9), P('rings', 'Rings (radial split)', 1, 12, 4), P('cx', 'Impact X', 0, 1, 0.42), P('cy', 'Impact Y', 0, 1, 0.55),
+      P('shift', 'Shard shift', 0, 3, 1), P('rot', 'Shard rotation', 0, 3, 1), P('zoom', 'Shard zoom', 0, 2, 0.6),
+      P('crack', 'Crack width', 0, 3, 1), P('edge', 'Edge glow', 0, 3, 0.8), P('split', 'Colour split', 0, 3, 1),
+      P('missing', 'Missing shards', 0, 1, 0.12), P('dust', 'Scratches & dust', 0, 2, 0.7), P('kick', 'Kick shake', 0, 2, 0.8),
+      OPT('reshatter', 'New pattern', ['Never', 'Every kick', 'Every 4 kicks', 'Every beat']), P('drift', 'Slow drift', 0, 2, 0.4),
+      P('mix', 'Intact picture', 0, 1, 0)],
+    frag: `
+float SEED, NA, G, LG;
+float hh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7)))*43758.5453); }
+vec2 C;
+// shard seed points sit on a jittered polar grid around the impact: ring k, sector j (in aspect-corrected units)
+vec2 seedPt(float k, float j){
+  j = mod(j, NA);
+  float h1 = hh(vec2(k, j) + SEED), h2 = hh(vec2(k, j) + SEED + 13.1);
+  float rr = 0.035*pow(G, k + 0.5 + (h1 - 0.5)*0.7);
+  float aa = (j + 0.5 + (h2 - 0.5)*0.8 + hash1(k + SEED)*0.5)/NA*TAU;
+  return C + vec2(cos(aa), sin(aa))*rr; }
+void main(){
+  float asp = uRes.x/uRes.y;
+  int rs = int(uP[13] + 0.5);
+  float cnt = rs == 1 ? uKickN : rs == 2 ? floor(uKickN/4.0) : rs == 3 ? uBeats : 0.0;
+  SEED = floor(cnt)*7.31;
+  NA = floor(uP[0]); G = pow(50.0, 1.0/uP[1]); LG = log(G);
+  C = vec2(uP[2]*asp, uP[3]);
+  vec2 x = vUv*vec2(asp, 1.0);
+  vec2 d = x - C;
+  float r = length(d) + 1e-5, a = atan(d.y, d.x);
+  float kr = floor(log(r/0.035)/LG), ja = floor((a/TAU + 1.0)*NA);
+  // nearest seed among the neighbouring rings/sectors (a tiny core cell sits on the impact itself)
+  vec2 p1 = C; vec2 id = vec2(-9.0, 0.0); float d1 = length(x - C)*1.6;
+  for(int dk=-2; dk<=1; dk++) for(int dj=-2; dj<=2; dj++){
+    float k = kr + float(dk); if(k < 0.0) continue;
+    vec2 p = seedPt(k, ja + float(dj)); float dd = length(x - p);
+    if(dd < d1){ d1 = dd; p1 = p; id = vec2(k, mod(ja + float(dj), NA)); } }
+  // distance to the nearest straight cut (bisector to every other neighbour)
+  float bd = 9.0;
+  for(int dk=-2; dk<=1; dk++) for(int dj=-2; dj<=2; dj++){
+    float k = kr + float(dk); if(k < 0.0) continue;
+    vec2 p = seedPt(k, ja + float(dj)); if(length(p - p1) < 1e-5) continue;
+    vec2 n = normalize(p - p1); bd = min(bd, dot(x - (p + p1)*0.5, -n)); }
+  if(id.x > -1.0){ vec2 n = normalize(C - p1); bd = min(bd, dot(x - (C + p1)*0.5, -n)); }
+  float bpx = bd*uRes.y;                                  // distance to the cut in pixels
+  float h1 = hh(id + SEED + 1.3), h2 = hh(id + SEED + 5.9), h3 = hh(id + SEED + 9.1), h4 = hh(id + SEED + 2.2);
+  float kk = uP[12]*exp(-uKick*6.0);
+  float t = uTime*uP[14];
+  // each shard: own small rotation, zoom and shift (plus a slow drift and a kick shake)
+  float ang = (h1 - 0.5)*0.12*uP[5]*(1.0 + kk) + sin(t + h2*TAU)*0.02*uP[5];
+  float zm = 1.0 + (h2 - 0.5)*0.15*uP[6];
+  vec2 sh2 = (vec2(h3, h4) - 0.5)*0.04*uP[4]*(1.0 + kk*2.0) + vec2(sin(t*0.7 + h1*TAU), cos(t*0.6 + h3*TAU))*0.006*uP[14];
+  vec2 p = mat2(cos(ang), -sin(ang), sin(ang), cos(ang))*(x - p1)/zm;
+  vec2 suv = (p1 + p)/vec2(asp, 1.0) + sh2;
+  // colour split grows toward the shard's cut edges
+  float near = exp(-bpx/25.0);
+  vec2 cs = normalize(d + 1e-4)/uRes*uP[9]*(1.5 + 8.0*near);
+  vec3 col = vec3(tx(suv + cs).r, tx(suv).g, tx(suv - cs).b);
+  col *= 0.88 + 0.24*h2;                                  // each pane a slightly different brightness
+  // scratches and dust on the glass
+  vec2 q = vUv*uRes;
+  float sa = h1*TAU; vec2 sd = vec2(cos(sa), sin(sa));
+  float scr = smoothstep(0.92, 1.0, sin(dot(q, vec2(-sd.y, sd.x))*0.3 + h3*50.0))*step(0.75, hash(floor(dot(q, sd)/60.0) + id));
+  float dst = step(0.997, hash(floor(q/2.0) + SEED));
+  col += vec3(0.8)*(scr*0.1 + dst*0.45)*uP[11];
+  // missing shards fall out to black (with a little dust)
+  if(h4 < uP[10] && id.x > 0.5) col = vec3(dst*0.35*uP[11]);
+  // cracks: thin dark gap, a hot rim on the cut and a soft bevel highlight
+  float cw = 1.2*uP[7]*(1.0 + kk);
+  float crack = 1.0 - smoothstep(cw*0.5, cw + 0.8, bpx);
+  float rim = exp(-pow((bpx - cw - 1.2)/1.3, 2.0))*uP[8]*(0.4 + 0.6*h3);
+  float bev = exp(-bpx/6.0)*uP[8]*0.25*(0.5 + 0.5*sin(a*2.0 + h1*TAU));
+  col = mix(col, vec3(0.0), crack*0.92);
+  col += vec3(0.85, 0.95, 1.0)*(rim*0.6 + bev);
+  col = mix(col, tx(vUv).rgb, uP[15]);
+  fragColor = vec4(clamp(col, 0.0, 1.0), 1.0); }`,
+  },
+  {
+    // time echo: copies of the picture from a moment ago laid over each other (a frame cache + composite),
+    // so moving arms and heads leave a fan of themselves. Darkest wins on light backgrounds, lightest on dark ones
+    id: 'echo', frames: true, vcol: true, name: 'Time Echo (delay copies)',
+    params: [P('copies', 'Copies', 1, 16, 8, { int: true }), P('step', 'Frames between copies', 1, 12, 3, { int: true }),
+      OPT('mode', 'Combine', ['Darkest (light background)', 'Lightest (dark background)', 'Average (ghosts)', 'Stack (newest on top)', 'Difference']),
+      P('fade', 'Older copies fade', 0, 1, 0.3), P('key', 'Background cut (stack)', 0, 1, 0.25),
+      P('tint', 'Tint old copies', 0, 1, 0), P('hue', 'Tint colour', 0, 1, 0.55), P('hueStep', 'Rainbow per copy', 0, 0.3, 0),
+      P('shift', 'Copies drift (px)', 0, 40, 0), P('angle', 'Drift direction', 0, 1, 0.25),
+      OPT('react', 'Music', ['None', 'Copies follow level', 'Freeze on kick', 'Step follows bass']), P('now', 'Live picture on top', 0, 1, 1)],
+    frag: FRAMES_GLSL + `
+void main(){
+  int mode = int(uP[2] + 0.5), react = int(uP[10] + 0.5);
+  float copies = uP[0], stp = uP[1];
+  if(react == 1) copies = max(1.0, floor(copies*clamp(uLevel*1.6, 0.0, 1.0) + 0.5));
+  if(react == 3) stp = max(1.0, floor(stp*(0.4 + uBass*1.4) + 0.5));
+  float freeze = react == 2 ? min(floor(uKick*60.0), uHistN - 1.0 - copies*stp) : 0.0;   // hold the copies still right after a kick
+  freeze = max(freeze, 0.0);
+  vec3 cur = tx(vUv).rgb;
+  vec3 acc = mode == 0 ? vec3(1.0) : vec3(0.0);
+  float wsum = 0.0;
+  vec2 dir = vec2(cos(uP[9]*TAU), sin(uP[9]*TAU))*uP[8]/uRes;
+  for(int i = 16; i >= 1; i--){            // oldest first, so Stack puts the newer ones on top
+    float fi = float(i);
+    if(fi > copies) continue;
+    float d = fi*stp + freeze;
+    if(d > uHistN - 1.0) continue;
+    float age = fi/max(copies, 1.0);
+    vec3 c = frameAt(vUv - dir*fi, d).rgb;
+    vec3 tc = hsv2rgb(vec3(fract(uP[6] + uP[7]*fi), 0.8*uCol.x, uCol.y));
+    c = mix(c, tc*luma(c)*1.6, uP[5]*age);
+    float w = 1.0 - uP[3]*age;
+    if(mode == 0) acc = min(acc, mix(vec3(1.0), c, w));
+    else if(mode == 1) acc = max(acc, c*w);
+    else if(mode == 2){ acc += c*w; wsum += w; }
+    else if(mode == 3){
+      vec3 bg = frameAt(vUv, uHistN - 1.0).rgb;            // the oldest frame stands in for the background
+      float m = smoothstep(uP[4]*0.5, uP[4] + 0.05, length(c - bg));
+      acc = mix(acc, c, m*w); }
+    else acc = max(acc, abs(c - cur)*w*2.0);
+  }
+  vec3 o;
+  if(mode == 0) o = min(acc, mix(vec3(1.0), cur, uP[11]));
+  else if(mode == 1) o = max(acc, cur*uP[11]);
+  else if(mode == 2) o = (acc + cur*uP[11]*2.0)/(wsum + uP[11]*2.0 + 1e-4);
+  else if(mode == 3){ vec3 bg = frameAt(vUv, uHistN - 1.0).rgb; float m = smoothstep(uP[4]*0.5, uP[4] + 0.05, length(cur - bg));
+    o = mix(mix(cur, acc, step(0.001, length(acc))), cur, m*uP[11]); }
+  else o = acc + cur*uP[11]*0.3;
   fragColor = vec4(clamp(o, 0.0, 1.0), 1.0); }`,
   },
 ];

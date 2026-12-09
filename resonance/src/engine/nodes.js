@@ -228,7 +228,7 @@ for (const g of GENERATORS) {
   IMAGE_NODES.push({ type: 'gen:' + g.id, cat: 'Generators', label: g.name, inputs: [], params: g.params, fs: PRELUDE + g.frag, genFrag: true });
 }
 for (const e of EFFECTS) {
-  IMAGE_NODES.push({ type: 'fx:' + e.id, cat: 'Filter', label: e.name, inputs: ['in'], params: [...e.params, { key: 'fxOpacity', label: 'Opacity', min: 0, max: 1, value: 1 }], fs: FX_PRELUDE + e.frag, fx: true, vcol: !!e.vcol, feedback: !!e.feedback });
+  IMAGE_NODES.push({ type: 'fx:' + e.id, cat: 'Filter', label: e.name, inputs: ['in'], params: [...e.params, { key: 'fxOpacity', label: 'Opacity', min: 0, max: 1, value: 1 }], fs: FX_PRELUDE + e.frag, fx: true, vcol: !!e.vcol, feedback: !!e.feedback, frames: !!e.frames });
 }
 IMAGE_NODES.push({
   type: 'output', cat: null, label: 'Output', inputs: ['in'], params: [], multi: { min: 1, max: 8 },

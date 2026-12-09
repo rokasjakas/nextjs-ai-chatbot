@@ -11,6 +11,7 @@ import { FaceShatter } from './face.js';
 import { FoamBox, FOAM_GENERATOR } from './foam.js';
 import { HumanBody } from './body3d.js';
 import { HandOfLight } from './hand.js';
+import { FrameRing } from './frames.js';
 import { LiquidInk } from './fluid.js';
 
 const COPY_FS = `#version 300 es
@@ -213,7 +214,7 @@ export class Renderer {
     if (st) {
       st.a.dispose(); st.b.dispose();
       for (const f of st.hist.values()) f.dispose();
-      if (st.nodes) for (const ns of st.nodes.values()) { ns.fbo.dispose(); ns.hist?.dispose(); ns.foam?.dispose(); ns.swarm?.dispose(); ns.face?.dispose(); ns.dface?.dispose(); ns.fluid?.dispose(); ns.body?.dispose(); ns.hand?.dispose(); this.stopCamera(ns); }
+      if (st.nodes) for (const ns of st.nodes.values()) { ns.fbo.dispose(); ns.hist?.dispose(); ns.ring?.dispose(); ns.foam?.dispose(); ns.swarm?.dispose(); ns.face?.dispose(); ns.dface?.dispose(); ns.fluid?.dispose(); ns.body?.dispose(); ns.hand?.dispose(); this.stopCamera(ns); }
       if (st.tex) this.gl.deleteTexture(st.tex);
       if (st.swarm) st.swarm.dispose();
       if (st.face) st.face.dispose();
@@ -515,6 +516,14 @@ export class Renderer {
         hist.resize(this.sw, this.sh);
         p.tex('uPrev', 1, hist.tex);
       } else p.tex('uPrev', 1, this.blackTex);
+      if (def.frames) {   // effects that look back in time: a ring of past input frames
+        let ring = histMap.get('f' + fx.uid);
+        if (!ring) { ring = new FrameRing(gl, this.sw, this.sh); histMap.set('f' + fx.uid, ring); }
+        ring.resize(this.sw, this.sh);
+        ring.push(src.tex, (t, tg) => this.drawCopyAlpha(t, tg));
+        dst.bind(); p.use();
+        ring.bind(p, 3);
+      }
       this.quad.draw();
       if (hist) this.drawCopyAlpha(dst.tex, hist);
       // opacity and audio react: blend the untouched picture back in (the effect is only as strong as the
@@ -530,7 +539,7 @@ export class Renderer {
       [src, dst] = [dst, src];
     }
     // drop history buffers of removed effects
-    for (const [uid, f] of histMap) if (!effects.some((e) => e.uid === uid)) { f.dispose(); histMap.delete(uid); }
+    for (const [uid, f] of histMap) if (!effects.some((e) => e.uid === uid || 'f' + e.uid === uid)) { f.dispose(); histMap.delete(uid); }
     return [src, dst];
   }
 
@@ -723,6 +732,13 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
         if (!ns.hist) ns.hist = new FBO(gl, this.sw, this.sh);
         p.tex('uPrev', 10, ns.hist.tex);
       } else if (def.fx) p.tex('uPrev', 10, this.blackTex);
+      if (def.frames) {
+        if (!ns.ring) ns.ring = new FrameRing(gl, this.sw, this.sh);
+        ns.ring.resize(this.sw, this.sh);
+        ns.ring.push(in0, (t, tg) => this.drawCopyAlpha(t, tg));
+        ns.fbo.bind(); p.use();
+        ns.ring.bind(p, 11);
+      }
       this.quad.draw();
       if (def.genFrag) { const hsb = genHSB(n.params, m, this._hsb || (this._hsb = [1, 1])); this.applyHSB(ns.fbo, hsb[0], hsb[1]); }
       if (def.feedback) this.drawCopyAlpha(ns.fbo.tex, ns.hist);
@@ -768,7 +784,7 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
       }
       this.quad.draw();
     }
-    for (const [id, ns] of st.nodes) if (!P.nodes.has(id)) { ns.fbo.dispose(); ns.hist?.dispose(); ns.foam?.dispose(); ns.swarm?.dispose(); ns.face?.dispose(); ns.dface?.dispose(); ns.fluid?.dispose(); ns.body?.dispose(); ns.hand?.dispose(); this.stopCamera(ns); st.nodes.delete(id); }
+    for (const [id, ns] of st.nodes) if (!P.nodes.has(id)) { ns.fbo.dispose(); ns.hist?.dispose(); ns.ring?.dispose(); ns.foam?.dispose(); ns.swarm?.dispose(); ns.face?.dispose(); ns.dface?.dispose(); ns.fluid?.dispose(); ns.body?.dispose(); ns.hand?.dispose(); this.stopCamera(ns); st.nodes.delete(id); }
     if (layer.patchPreviews) this.drawPatchPreviews(layer, st, layer.patchPreviews);
     else if (layer.compPreviews) this.drawPatchPreviews(layer, st, layer.compPreviews);
   }
