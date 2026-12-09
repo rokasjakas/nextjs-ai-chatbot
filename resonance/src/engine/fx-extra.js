@@ -494,4 +494,125 @@ void main(){
   o = max(o, pr);
   fragColor = vec4(clamp(o, 0.0, 1.0), max(tx(vUv).a, max(line, dot1))); }`,
   },
+  {
+    // scan lines (Rutt-Etra / CRT): the picture becomes horizontal lines that the brightness lifts up, bright parts
+    // thick and glowing, dark parts thin; one colour (or the picture's colours), CRT flicker, rolling band, vignette
+    id: 'scanlines', vcol: true, name: 'Scan Lines (CRT displace)',
+    params: [P('spacing', 'Line spacing (px)', 3, 30, 9), P('height', 'Height (lift)', 0, 80, 26), P('thick', 'Line thickness', 0.3, 4, 1.2),
+      P('glow', 'Glow', 0, 3, 1.2), P('hue', 'Line colour', 0, 1, 0.56), OPT('colMode', 'Colours', ['Single colour', 'Picture colours', 'White']),
+      P('gamma', 'Contrast', 0.5, 3, 1.4), P('bg', 'Picture underneath', 0, 1, 0.06), P('smooth', 'Smoothing', 0, 4, 1.5),
+      P('flicker', 'CRT flicker', 0, 1, 0.3), P('roll', 'Rolling band', 0, 1, 0.3), P('vign', 'Vignette', 0, 1, 0.4),
+      P('bass', 'Bass push', 0, 2, 0.6), P('kick', 'Kick flash', 0, 1, 0.4), OPT('dir', 'Lines', ['Horizontal', 'Vertical']),
+      P('jitter', 'Line jitter', 0, 1, 0.2)],
+    frag: `
+bool VERT;
+vec2 toUv(vec2 a){ return VERT ? vec2(a.y, a.x)/uRes : a/uRes; }   // a = (along, across) in pixels
+float lum(vec2 a){
+  vec2 d = vec2(uP[8], 0.0);
+  float l = (luma(tx(toUv(a)).rgb)*2.0 + luma(tx(toUv(a + d)).rgb) + luma(tx(toUv(a - d)).rgb) + luma(tx(toUv(a + d.yx)).rgb) + luma(tx(toUv(a - d.yx)).rgb))/6.0;
+  return pow(clamp(l, 0.0, 1.0), uP[6]); }
+void main(){
+  VERT = uP[14] > 0.5;
+  vec2 fc = gl_FragCoord.xy;
+  vec2 a = VERT ? fc.yx : fc;                       // along the line, across the lines
+  float S = uP[0];
+  float H = uP[1]*(1.0 + uP[12]*uBass) + 12.0*uP[13]*exp(-uKick*6.0);
+  float k0 = floor(a.y/S);
+  int R = int(ceil(H/S)) + 1;
+  float best = 0.0; vec3 bc = vec3(0.0);
+  for(int i = 0; i < 24; i++){
+    if(i > R) break;
+    float k = k0 - float(i);                       // lines below can be lifted up to this pixel
+    float jit = (hash(vec2(k, floor(uTime*12.0))) - 0.5)*uP[15]*3.0;
+    vec2 base = vec2(a.x + jit, k*S);
+    float l = lum(base);
+    float y = k*S + l*H;
+    float w = uP[2]*(0.35 + 1.2*l);
+    float d = abs(a.y - y);
+    float core = exp(-d*d/(w*w)), halo = exp(-d/(w*3.0 + 1.0))*0.35*uP[3];
+    float v = (core + halo)*(0.08 + l*1.4);
+    if(v > best){
+      best = v;
+      int cm = int(uP[5] + 0.5);
+      bc = cm == 1 ? tx(toUv(base)).rgb/max(0.15, luma(tx(toUv(base)).rgb))*0.6 : cm == 2 ? vec3(1.0) : hsv2rgb(vec3(uP[4], 0.85*uCol.x, uCol.y));
+      bc = mix(bc, vec3(1.0), clamp(core*l - 0.6, 0.0, 0.5));   // hot white core on the brightest parts
+    }
+  }
+  vec3 o = bc*best*(1.0 + uP[13]*1.5*exp(-uKick*5.0));
+  o += tx(vUv).rgb*uP[7];
+  // CRT: flicker, a slow rolling brighter band, vignette
+  o *= 1.0 - uP[9]*0.25*(0.5 + 0.5*sin(uTime*60.0))*hash1(floor(uTime*20.0));
+  o *= 1.0 + uP[10]*0.35*smoothstep(0.12, 0.0, abs(fract(vUv.y*0.7 - uTime*0.15) - 0.5));
+  vec2 q = vUv - 0.5; q.x *= uRes.x/uRes.y;
+  o *= 1.0 - uP[11]*smoothstep(0.3, 1.0, length(q));
+  fragColor = vec4(clamp(o, 0.0, 1.0), 1.0); }`,
+  },
+  {
+    // wet chrome / water caustics: the picture looks lit underwater. It refracts and flows, bright areas break into
+    // a glowing caustic web, edges become wet glowing rims, darks are crushed, teal-green grade (Will o' the Wisps look)
+    id: 'wisps', vcol: true, name: 'Liquid Caustics (wet glow)',
+    params: [P('speed', 'Flow speed', 0, 3, 0.6), P('refract', 'Refraction', 0, 3, 1), P('flowSize', 'Ripple size', 0.3, 4, 1.4),
+      P('caust', 'Caustic web', 0, 2, 1), P('cell', 'Web cell size', 0.2, 3, 1), P('rims', 'Wet rims', 0, 3, 1.3),
+      P('rimW', 'Rim sharpness', 0.3, 3, 1.2), P('hue', 'Tint', 0, 1, 0.44), P('keep', 'Keep picture colours', 0, 1, 0.25),
+      P('crush', 'Crush darks', 0.5, 3, 1.6), P('image', 'Picture brightness', 0, 2, 1), P('thr', 'Web threshold', 0, 1, 0.35),
+      P('sparkle', 'Sparkles', 0, 2, 0.6), P('bloom', 'Glow', 0, 2, 0.8), P('kick', 'Kick ripple', 0, 2, 0.6), P('bass', 'Bass flow', 0, 2, 0.5)],
+    frag: `
+float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+  return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
+float fbm(vec2 p){ float s=0.0, a=0.5; for(int i=0;i<4;i++){ s+=a*vn(p); p=p*2.03+vec2(7.1,3.3); a*=0.5; } return s; }
+// voronoi: distance to the cell border (F2-F1), cells drift slowly
+float web(vec2 p, float t){
+  vec2 i=floor(p), f=fract(p); float d1=8.0, d2=8.0;
+  for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){
+    vec2 g=vec2(x,y), h=vec2(hash(i+g), hash(i+g+17.3));
+    vec2 o=g + 0.5 + 0.42*sin(t + 6.2831*h) - f; float d=dot(o,o);
+    if(d<d1){ d2=d1; d1=d; } else if(d<d2) d2=d; }
+  return sqrt(d2) - sqrt(d1); }
+float L(vec2 uv){ return luma(tx(uv).rgb); }
+void main(){
+  float asp = uRes.x/uRes.y;
+  float t = uTime*uP[0]*(1.0 + uP[15]*uBass);
+  float kk = uP[14]*exp(-uKick*5.0);
+  vec2 q = vUv*vec2(asp,1.0)*uP[2]*3.0;
+  // flowing refraction: the gradient of a moving noise field bends the picture like a water surface
+  float e = 0.05;
+  float n0 = fbm(q + vec2(t*0.4, -t*0.3)), nx = fbm(q + vec2(e,0) + vec2(t*0.4, -t*0.3)), ny = fbm(q + vec2(0,e) + vec2(t*0.4, -t*0.3));
+  vec2 g = vec2(nx-n0, ny-n0)/e;
+  float ring = sin(length((vUv-0.5)*vec2(asp,1.0))*40.0 - uTime*12.0)*kk;   // a ripple ring on the kick
+  vec2 uv = vUv + g*0.012*uP[1]*(1.0 + kk) + normalize(vUv-0.5+1e-4)*ring*0.006;
+  vec3 src = tx(uv).rgb;
+  float l = luma(src);
+  // wet rims: gradient of the refracted brightness, made thin and hot
+  vec2 px = 1.5/uRes;
+  float gx = L(uv+vec2(px.x,0)) - L(uv-vec2(px.x,0)), gy = L(uv+vec2(0,px.y)) - L(uv-vec2(0,px.y));
+  float edge = length(vec2(gx,gy));
+  float rim = pow(clamp(edge*4.0, 0.0, 1.0), uP[6])*uP[5];
+  // caustic web on the bright parts
+  vec2 wq = vUv*vec2(asp,1.0)*12.0/uP[4] + g*0.6;
+  float w = web(wq, t*1.5);
+  float wl = exp(-w*w*90.0) + 0.5*exp(-w*w*12.0);
+  float mask = smoothstep(uP[11], uP[11] + 0.35, l);
+  float caust = wl*mask*uP[3];
+  // grade: crushed darks, bright parts washed toward the tint, part of the original colour kept
+  vec3 tint = hsv2rgb(vec3(uP[7], 0.65*uCol.x, uCol.y));
+  float lc = pow(clamp(l, 0.0, 1.0), uP[9]);
+  vec3 base = mix(tint*lc*1.15, src*pow(max(l,1e-3), uP[9]-1.0), uP[8]);
+  base = mix(base, vec3(1.0), smoothstep(0.85, 1.0, lc)*0.3);
+  // inside the web the cells go dark like water drops, the borders stay lit
+  base *= 1.0 - mask*uP[3]*0.6*smoothstep(0.05, 0.3, w);
+  base += tint*0.05*(1.0 - lc);                          // dark teal haze instead of pure black
+  vec3 hot = mix(tint, vec3(1.0), 0.55);
+  vec3 o = base*uP[10] + hot*(rim*(0.4 + l) + caust*(0.6 + l));
+  // soft glow from a few blurred taps of the bright areas
+  vec3 gl = vec3(0.0);
+  for(int i=0;i<8;i++){ float a = float(i)*0.785 + 0.3; vec2 d = vec2(cos(a), sin(a))*(0.012 + 0.008*float(i&1));
+    gl += max(tx(uv + d).rgb - 0.5, 0.0); }
+  o += tint*luma(gl)/8.0*uP[13]*2.5;
+  // floating sparkles drifting through the bright parts
+  vec2 sp = vUv*uRes/6.0 + vec2(0.0, uTime*4.0);
+  float s = step(0.996, hash(floor(sp)))*smoothstep(0.5, 0.0, length(fract(sp)-0.5));
+  o += hot*s*uP[12]*(0.3 + mask)*(0.5 + 0.5*sin(uTime*7.0 + hash(floor(sp))*40.0));
+  o *= 1.0 + kk*0.3;
+  fragColor = vec4(clamp(o, 0.0, 1.0), 1.0); }`,
+  },
 ];

@@ -134,6 +134,8 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Clone / Crowd: „Hide clones with music“ + „Hide on“ (Kick, Tempo beat, Bass, Level, Drop, Random flicker) – dalis klonų dingsta pagal muziką: per kick / bitą kaskart dingsta vis kita grupė, o su Bass / Level / Drop kuo garsiau, tuo daugiau jų dingsta
 - Efektai ir generatoriai gali turėti iki 24 parametrų (anksčiau 16)
 - Naujas efektas „Contour Scan (glowing outlines)“: šviesios vaizdo vietos gauna plonus žėrinčius „schemos“ kontūrus pagal šviesumo lygius ir raudonus LED taškus prie kraštų; vaizdas pritemdomas, šiltas, švelniai švytintis, su vinjete, RGB poslinkiu ir šleifais. Tinka kamerai ir bet kokiam vaizdui; kontūrų skaičius, spalvos, taškų tinklelis, žėrėjimas, linijų slinkimas, kick blyksnis
+- Naujas efektas „Scan Lines (CRT displace)“: vaizdas virsta horizontaliomis (arba vertikaliomis) linijomis, kurias šviesumas iškelia aukštyn (Rutt-Etra stilius). Ryškios vietos storos ir švytinčios, tamsios ploni brūkšneliai. Yra spalva (arba vaizdo spalvos / balta), CRT mirgėjimas, slenkanti juosta, vinjetė, bass stumia linijas, kick blyksi
+- Naujas efektas „Liquid Caustics (wet glow)“: vaizdas atrodo lyg apšviestas po vandeniu. Jis teka ir lūžta, ryškiose vietose atsiranda švytintis kaustinis tinklas, kraštai virsta šlapiais švytinčiais apvadais, tamsios vietos nuslopinamos, žalsvai mėlynas atspalvis. Kick paleidžia ribulį, bass pagreitina tekėjimą
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**
