@@ -124,6 +124,10 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Spalvų parinkiklis (PICK) dabar visur turi kvadratą: kairėn–dešinėn = sodrumas, aukštyn–žemyn = šviesumas, o po juo atskira atspalvio juosta. Galima pasirinkti baltą, pilkas ir tamsias spalvas
 - Sodrumas ir šviesumas veikia ir 3D / dalelių generatoriuose (Human Body, Paper Figures, Face, Swarm, Foam...), taip pat node'uose ir efektuose Relief, Laser Lines, Sparks
 - Human Body: naujas parametras „Motion speed“ (0–4): judesiai lėtesni / greitesni; ritmo judesiai lieka ant bito (x0.25 … x4), 0 = sustingsta
+- Naujas generatorius „Hand of Light“: tikra 3D ranka su dilbiu (3D skenas „Hand-arm“, autorius Diana123456, Sketchfab, licencija CC-BY-4.0) ir iš delno bei pirštų galiukų kylantys šviesos dūmai. Dalelės (262 tūkst.) jungiasi į plonus siūlus ir skraistes, kuriuos neša sūkuriuojanti srovė
+- Ranka suriginta: dilbis, riešas, kiekvienas pirštas po 3 sąnarius, nykštys su delnakauliu (17 kaulų, sklandūs svoriai). Judesiai: Alive, Finger wave, Open / close, Spell cast, Claw, Counting, Piano fingers, Clench on kick, Wrist turn, Spread on beat
+- Rankos judesiams galima keisti amplitudę („Motion amplitude“), greitį („Motion speed“) ir sklandumą („Smoothness“: nuo staigių iki minkštų, inertiškų judesių)
+- Dalelių valdikliai: iš kur kyla, kiekis, kilimas, turbulencija, sūkurių dydis, uodegų ilgis, siūlai, dulkės, pliūpsnis per kick, spalva. Rankos spalvą (atspalvį, sodrumą, šviesumą) galima keisti atskirai; delno švytėjimas, bloom, kampas, pasukimas, dydis, padėtis
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**
