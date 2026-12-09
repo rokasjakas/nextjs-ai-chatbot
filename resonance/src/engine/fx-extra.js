@@ -31,6 +31,72 @@ export const EXTRA_EFFECTS = [
       fragColor = vec4(o, c.a); }`,
   },
   {
+    // Resolume-style trails: the picture leaves fading copies of itself behind (optionally drifting / zooming)
+    id: 'trails', name: 'Trails', feedback: true,
+    params: [P('length', 'Length', 0, 0.99, 0.88), OPT('mode', 'Blend', ['Lighten', 'Add', 'Behind']),
+      P('dx', 'Drift X', -0.02, 0.02, 0), P('dy', 'Drift Y', -0.02, 0.02, 0), P('zoom', 'Zoom', 0.95, 1.05, 1),
+      P('beat', 'Beat cut', 0, 1, 0), P('mix', 'Mix', 0, 1, 1)],
+    frag: `void main(){ vec4 c = tx(vUv);
+      vec2 p = (vUv - 0.5)/uP[4] + 0.5 - vec2(uP[2], uP[3]);
+      float inb = step(0.0,p.x)*step(p.x,1.0)*step(0.0,p.y)*step(p.y,1.0);
+      float decay = uP[0]*(1.0 - uP[5]*exp(-uKick*6.0));   // Beat cut: a kick shortens the trail
+      vec4 pr = texture(uPrev, p)*decay*inb;
+      int m = int(uP[1]+0.5); vec4 o;
+      if(m==0) o = max(c, pr);
+      else if(m==1) o = vec4(c.rgb + pr.rgb*0.6, max(c.a, pr.a));
+      else o = vec4(c.rgb*c.a + pr.rgb*(1.0-c.a), max(c.a, pr.a));
+      fragColor = clamp(mix(c, o, uP[6]), 0.0, 1.0); }`,
+  },
+  {
+    // motion blur: every frame is blended with the frames before it (frame accumulation), moving things smear
+    id: 'motionblur', name: 'Motion Blur', feedback: true,
+    params: [P('amount', 'Amount', 0, 0.97, 0.6), P('beat', 'Beat sharpen', 0, 1, 0), P('mix', 'Mix', 0, 1, 1)],
+    frag: `void main(){ vec4 c = tx(vUv);
+      float a = uP[0]*(1.0 - uP[1]*exp(-uKick*6.0));
+      vec4 o = mix(c, texture(uPrev, vUv), a);
+      fragColor = mix(c, o, uP[2]); }`,
+  },
+  {
+    // watercolor: soft wobbly edges, wet paint that bleeds and flows over the frames, pigment pooling at the
+    // edges and paper grain
+    id: 'aquarelle', name: 'Aquarelle', feedback: true,
+    params: [P('wet', 'Wet (bleed)', 0, 0.98, 0.82), P('flow', 'Flow', 0, 1, 0.45), P('scale', 'Brush scale', 1, 20, 6),
+      P('edge', 'Pigment edges', 0, 1, 0.55), P('grain', 'Paper grain', 0, 1, 0.35), P('sat', 'Saturation', 0, 2, 1.15),
+      P('beat', 'Beat splash', 0, 1, 0.3), P('mix', 'Mix', 0, 1, 1), P('washes', 'Washes', 2, 12, 5)],
+    frag: `void main(){
+      vec2 px = 1.0/uRes; vec2 q = vUv*uP[2]*vec2(uRes.x/uRes.y, 1.0);
+      vec2 wob = (vec2(vnoise(q + uTime*0.05), vnoise(q + 17.3 - uTime*0.04)) - 0.5)*px*7.0*(0.4 + uP[1]);
+      // the fresh paint: a soft, wobbly-edged copy of the picture
+      vec4 c = tx(vUv + wob)*0.5; vec4 s = vec4(0);
+      for(int i=0;i<8;i++){ float a = float(i)*0.785398; vec2 d = vec2(cos(a), sin(a));
+        s += tx(vUv + wob + d*px*3.0) + tx(vUv + wob + rot(0.39)*d*px*7.0); }
+      c = c*0.4 + s*0.6/16.0;
+      // the wet paint of the frames before flows along a slow noise field and diffuses
+      float fa = vnoise(q*0.6 + uTime*0.08)*TAU*2.0;
+      float splash = 1.0 + uP[6]*3.0*exp(-uKick*5.0);
+      vec2 fl = vec2(cos(fa), sin(fa))*px*uP[1]*2.5*splash;
+      vec2 pp = vUv - fl;
+      vec4 pr = (texture(uPrev, pp)*2.0 + texture(uPrev, pp + vec2(px.x,0)) + texture(uPrev, pp - vec2(px.x,0))
+        + texture(uPrev, pp + vec2(0,px.y)) + texture(uPrev, pp - vec2(0,px.y)))/6.0;
+      vec4 o = max(c, pr*uP[0]);
+      // pigment pools at the edges of a stroke: darker, richer rims
+      float l = luma(o.rgb);
+      float gx = luma(tx(vUv + wob + vec2(px.x*2.0,0)).rgb) - luma(tx(vUv + wob - vec2(px.x*2.0,0)).rgb);
+      float gy = luma(tx(vUv + wob + vec2(0,px.y*2.0)).rgb) - luma(tx(vUv + wob - vec2(0,px.y*2.0)).rgb);
+      float e = clamp(length(vec2(gx,gy))*3.0, 0.0, 1.0)*uP[3];
+      o.rgb = mix(o.rgb, o.rgb*o.rgb*1.7, e);
+      vec3 h = rgb2hsv(max(o.rgb, 0.0)); h.y = clamp(h.y*uP[5], 0.0, 1.0);
+      // flat washes of colour with a darker pigment rim where one wash meets the next
+      float L = uP[8], v = h.z*L, f = fract(v);
+      h.z = mix(h.z, (floor(v) + 0.4 + 0.6*smoothstep(0.75, 1.0, f))/L, 0.8);
+      h.z *= 1.0 - smoothstep(0.55, 0.97, f)*(1.0 - smoothstep(0.97, 1.0, f))*uP[3]*0.4;
+      o.rgb = hsv2rgb(h);
+      // paper grain
+      float paper = vnoise(vUv*uRes/3.0)*0.55 + vnoise(vUv*uRes/11.0)*0.45;
+      o.rgb *= 1.0 - uP[4]*(paper - 0.5)*0.7;
+      fragColor = clamp(mix(tx(vUv), o, uP[7]), 0.0, 1.0); }`,
+  },
+  {
     id: 'datamosh', name: 'Datamosh', feedback: true,
     params: [P('amount', 'Amount', 0, 1, 0.35), P('burst', 'Beat burst', 0, 1, 0.6), P('block', 'Block size (px)', 4, 64, 16),
       P('smear', 'Smear', 0, 4, 1.5), P('drift', 'Drift', 0, 1, 0.3), P('release', 'Release', 0, 1, 0.15)],
