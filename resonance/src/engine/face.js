@@ -92,7 +92,7 @@ function buildMesh(detail) {
 // ------------------------------------------------------------------ shaders
 const PIECE = `
 uniform mat4 uVP;
-uniform float uTime, uBreak, uScatter, uCycle, uSpin, uRough, uKick, uVox;
+uniform float uTime, uBreak, uScatter, uCycle, uSpin, uRough, uKick, uVox, uBoth;
 uniform vec3 uSide, uWind;
 mat3 rotA(vec3 a, float t){ a = normalize(a); float c = cos(t), s = sin(t), k = 1.0 - c;
   return mat3(c + a.x*a.x*k, a.y*a.x*k + a.z*s, a.z*a.x*k - a.y*s, a.x*a.y*k - a.z*s, c + a.y*a.y*k, a.z*a.y*k + a.x*s,
@@ -100,7 +100,9 @@ mat3 rotA(vec3 a, float t){ a = normalize(a); float c = cos(t), s = sin(t), k = 
 // how far a piece has flown (0 = in place) + its scale + its alpha
 vec3 pieceState(vec3 c, vec4 sd){
   // break front: across the head from the chosen side, with a ragged edge
-  float f = 0.5 - dot(c*vec3(0.75, 0.55, 0.3), uSide);
+  // both sides: the head breaks from the chosen side and the opposite one at the same time (the middle holds)
+  float d = dot(c*vec3(0.75, 0.55, 0.3), uSide);
+  float f = 0.5 - (uBoth > 0.5 ? abs(d) - 0.2 : d);
   f += (sd.x - 0.5)*uRough*0.5 + sin(c.y*7.0 + sd.y*3.0)*0.05*uRough;
   float br = smoothstep(f - 0.04, f + 0.04, uBreak*1.3 - 0.2);
   if(br <= 0.0) return vec3(0.0, 1.0, 1.0);
@@ -118,7 +120,9 @@ vec3 piecePos(vec3 p, vec3 c, vec3 n, vec4 sd, vec3 st){
   vec3 ax = normalize(vec3(sd.w - 0.5, sd.x - 0.5, sd.y - 0.3) + 1e-3);
   q = rotA(ax, t*uSpin*(3.0 + 6.0*sd.w)*(sd.z > 0.5 ? 1.0 : -1.0))*q;
   vec3 rnd = normalize(vec3(sd.y, sd.z, sd.w) - 0.5 + 1e-3);
-  vec3 fly = (uWind*1.6 + n*0.55 + rnd*0.45)*t*uScatter*(1.0 + 0.8*uKick);
+  vec3 wd = uWind;
+  if(uBoth > 0.5 && dot(c, uSide) < 0.0) wd.xz = -wd.xz;   // each side flies away on its own side
+  vec3 fly = (wd*1.6 + n*0.55 + rnd*0.45)*t*uScatter*(1.0 + 0.8*uKick);
   fly += vec3(sin(uTime*0.7 + sd.x*9.0), cos(uTime*0.5 + sd.y*9.0), sin(uTime*0.6 + sd.z*9.0))*0.08*t;
   fly.y += t*t*0.25*(sd.w - 0.3);
   return c + q + fly + n*0.03*uKick*(1.0 - t);
@@ -257,7 +261,7 @@ export class FaceShatter {
     const w = target.w, h = target.h;
     const T = this._target(w, h);
     // camera orbiting the head
-    const yaw = prm.orbit + prm.turn * Math.PI * 2, pitch = prm.tilt * 0.6, dist = 4.6 / Math.max(0.2, prm.zoom);
+    const yaw = (prm.autoRot >= 0.5 ? prm.orbit : 0) + prm.turn * Math.PI * 2, pitch = prm.tilt * 0.6, dist = 4.6 / Math.max(0.2, prm.zoom);
     const tgt = [0, 0, 0.1];
     const eye = [tgt[0] + Math.sin(yaw) * Math.cos(pitch) * dist, tgt[1] + Math.sin(pitch) * dist, tgt[2] + Math.cos(yaw) * Math.cos(pitch) * dist];
     const VP = mul(perspective(0.62, w / h, 0.1, 50), lookAt(eye, tgt, [0, 1, 0]));
@@ -282,7 +286,7 @@ export class FaceShatter {
     p.use();
     gl.uniformMatrix4fv(p.u('uVP'), false, VP);
     p.f1('uTime', time).f1('uBreak', Math.min(1, prm.break + kick * 0.08)).f1('uScatter', prm.scatter).f1('uCycle', prm.cycle).f1('uSpin', prm.spin)
-      .f1('uRough', prm.rough).f1('uKick', kick).f1('uVox', [0.06, 0.042, 0.03][this.detail])
+      .f1('uRough', prm.rough).f1('uBoth', prm.both ?? 0).f1('uKick', kick).f1('uVox', [0.06, 0.042, 0.03][this.detail])
       .v3('uSide', side).v3('uWind', wind).v3('uEye', eye).v3('uLight', L).v3('uTint', tint)
       .f1('uEdges', prm.edges).f1('uBright', (prm.bright ?? 1) * (1 + 0.25 * (a.bass || 0) * R)).f1('uVoxMode', vox ? 1 : 0).f1('uLevel', (a.level || 0) * R)
       .i1('uStyle', style);
@@ -321,11 +325,13 @@ export const FACE_GENERATOR = {
     O('style', 'Look', ['Low-poly', 'Wireframe', 'Glowing grid', 'Voxels'], 0),
     { key: 'break', label: 'Break amount', min: 0, max: 1, value: 0.3 },
     { key: 'side', label: 'Break side', min: 0, max: 1, value: 0.75, motion: true },
+    O('both', 'Break from', ['One side', 'Both sides'], 0),
     { key: 'scatter', label: 'Scatter distance', min: 0, max: 3, value: 1 },
     { key: 'cycle', label: 'Rebuild speed (pieces fly off, new ones grow)', min: 0, max: 2, value: 0.25, integrate: true },
     { key: 'spin', label: 'Piece tumble', min: 0, max: 2, value: 1 },
     { key: 'rough', label: 'Ragged break edge', min: 0, max: 1, value: 0.6 },
-    { key: 'orbit', label: 'Orbit speed', min: -1, max: 1, value: 0.03, integrate: true },
+    O('autoRot', 'Auto rotate', ['Off (head stays still)', 'On'], 0),
+    { key: 'orbit', label: 'Auto rotate speed', min: -1, max: 1, value: 0.03, integrate: true },
     { key: 'turn', label: 'Turn (camera angle)', min: 0, max: 1, value: 0.985, motion: true },
     { key: 'tilt', label: 'Camera tilt', min: -1, max: 1, value: 0.05 },
     { key: 'zoom', label: 'Zoom', min: 0.4, max: 2.5, value: 1 },

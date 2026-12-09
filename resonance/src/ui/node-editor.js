@@ -1,7 +1,7 @@
 // Node editor (TouchDesigner / Notch style) for the selected layer's node patch.
 import { NODE_DEFS, NODE_CATEGORIES, PATCH_PRESETS, CAT_COLORS } from '../engine/nodes.js';
 const catColor = (d) => CAT_COLORS[d.type === 'output' ? 'Output' : d.cat] || (d.kind === 'value' ? CAT_COLORS.Animate : '#9a9a9a');
-import { h, field, paramControl, openPopover, closePopover, askText } from './widgets.js';
+import { askConfirm, h, field, paramControl, openPopover, closePopover, askText } from './widgets.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -610,7 +610,7 @@ export class NodeEditor {
     if (!n) {
       box.append(sec(['PATCH', h('span', { class: 'dim' }, '· ' + (this.layer.clip.name || 'Patch'))],
         field('Name', h('input', { type: 'text', value: this.layer.clip.name || 'Patch', onchange: (e) => { this.layer.clip.name = e.target.value; this.app.renderLayers(); } })),
-        field('Load preset', h('select', { onchange: (e) => { if (e.target.value && confirm('Replace this patch with the preset?')) this.loadPreset(e.target.value); e.target.value = ''; } },
+        field('Load preset', h('select', { onchange: async (e) => { const v = e.target.value; e.target.value = ''; if (v && (await askConfirm('Replace this patch with the preset?', 'The nodes of this patch are replaced.', [{ label: 'Cancel', value: false }, { label: 'Replace', value: true, kind: 'danger' }]))) this.loadPreset(v); } },
           h('option', { value: '' }, 'Choose…'), ...Object.keys(PATCH_PRESETS).map((k) => h('option', { value: k }, k)))),
         paramControl(this.layer.sourceParams._speed, this.app),
         h('div', { class: 'hint' }, [

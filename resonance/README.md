@@ -99,6 +99,11 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Viršuje prie FPS rodomi PC resursai: CPU, RAM (naudojama / visa) ir GPU apkrova su vaizdo atmintimi (Windows); užvedus pele – kiek naudoja pati Resonance
 - Naujas logotipas (pikseliniai pjūviai, nauja O raidė): įžangoje, atnaujinimo ekrane, programos juostoje; nauja programos ikona ir diegimo programos paveikslėliai pagal naują O
 - **Show failai (.rshow)**: išsaugoma visa sesija – projektas, presetai, atidarytas skirtukas, pasirinktas sluoksnis, audio įėjimas, FPS riba ir kokybė. Failai laikomi Dokumentai/Resonance/Shows. **Open ▾**: New, Open file, Save, Save as, Shows folder, Autosave (30 s / 1 min / 5 min / išjungta) ir šone **Recent** bei Shows aplanko sąrašas – vienu paspaudimu atidaroma. Viršuje rodomas show pavadinimas (• = neišsaugoti pakeitimai). Ctrl+S, Ctrl+Shift+S, Ctrl+O. Dvigubas paspaudimas ant .rshow failo atidaro jį programoje (jei programa jau atidaryta – tame pačiame lange). Seni .json projektai atsidaro kaip anksčiau
+- Isolator nusuktas = vizualai tos juostos nebejaučia visai (BASS/MID/HIGH reikšmės, boso smūgiai, spektras), net su AGC
+- Visi patvirtinimai (trinti layerį, node'ą, presetą, dainą, perrašyti, Reset, neišsaugotas show) – programos stiliaus langu, ne Windows lentele; Enter = patvirtinti, Esc = atšaukti
+- Slankikliai: paspaudus / tempiant vertė eina ten, kur pelė (įprastai); tikslus reguliavimas – pelės ratukas (Shift = dar tiksliau) arba Shift+tempimas
+- Auto kokybė nebešokinėja: jei pakelta raiška netraukia, ji nebebandoma kurį laiką (GPU nebešoka iki 100 % kas kelias sekundes)
+- Shattering Face: „Auto rotate“ jungiklis (pagal nutylėjimą galva nesisuka) ir „Break from“: One side / Both sides
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

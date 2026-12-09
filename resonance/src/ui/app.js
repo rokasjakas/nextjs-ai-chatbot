@@ -7,7 +7,7 @@ import { EFFECTS } from '../engine/effects.js';
 import { makeParams, animateAll } from '../engine/params.js';
 import { makeSlice, resampleSlice } from '../engine/mapping.js';
 import { Midi } from '../engine/midi.js';
-import { isoKnob, h, select, field, paramControl, vFader, liveEl, updateLive, openPopover, closePopover, getPalettes, setPalettes, askFields, askText } from './widgets.js';
+import { isoKnob, h, select, field, paramControl, vFader, liveEl, updateLive, openPopover, closePopover, getPalettes, setPalettes, askFields, askText, askConfirm, askDelete } from './widgets.js';
 import { setupCollapse } from './collapse.js';
 import { renderKnobs } from './knobs.js';
 import { ControlMap } from './control-map.js';
@@ -270,13 +270,19 @@ class App {
     const goal = Math.min(q.refresh, this.fpsCap || 60, 60);
     const target = goal * 0.9;
     if (this.fps < target) { q.low++; q.high = 0; } else if (this.fps > goal * 0.96) { q.high++; q.low = 0; } else { q.low = 0; q.high = 0; }
+    // no hunting: a step up that has to be taken back within a few seconds becomes a ceiling for a while
+    // (60 s, then 2, 4, 8 min...). Every change re-allocates the render targets, so it must stay rare.
     if (q.low >= 2 && r.scale > 0.65) {
+      if (q.climbAt && now - q.climbAt < 10) { q.backoff = Math.min(960, (q.backoff || 30) * 2); q.ceil = r.scale; q.ceilUntil = now + q.backoff; }
       r.setScale(Math.max(0.65, Math.round((r.scale - 0.1) * 20) / 20));
-      q.low = 0; q.holdUntil = now + 8; // don't immediately climb back
+      q.low = 0; q.climbAt = 0; q.holdUntil = now + 8; // don't immediately climb back
     } else if (q.high >= 8 && r.scale < 1 && now > q.holdUntil) {
-      r.setScale(Math.min(1, Math.round((r.scale + 0.1) * 20) / 20)); // auto never supersamples
-      q.high = 0;
+      const next = Math.min(1, Math.round((r.scale + 0.1) * 20) / 20); // auto never supersamples
+      if (q.ceil && now < q.ceilUntil && next >= q.ceil - 0.001) { q.high = 0; return; }
+      r.setScale(next);
+      q.high = 0; q.climbAt = now;
     }
+    if (q.ceil && now > q.ceilUntil + 600) { q.ceil = 0; q.backoff = 30; } // a long calm period forgets it
   }
 
   // pixel size picker for a layer (deck) or a node (channel): presets + custom W x H
@@ -669,7 +675,10 @@ class App {
   async confirmLeave() {
     if (this._projHash() === this.savedHash) return true;
     if (this.show?.path) return this.saveProject();
-    return confirm(`"${this.showName}" is not saved. Discard it?\n(Cancel = keep it, then use Save)`);
+    const r = await askConfirm(`"${this.showName}" has unsaved changes`, 'Save it before you continue?',
+      [{ label: 'Cancel', value: null }, { label: "Don't save", value: 'discard', kind: 'danger' }, { label: 'Save…', value: 'save', kind: 'primary' }]);
+    if (r === 'save') return this.saveProject();
+    return r === 'discard';
   }
   async newShow() {
     if (!(await this.confirmLeave())) return;
@@ -913,9 +922,9 @@ class App {
         this.renderAll();
       };
       const del = h('button', { class: 'icon danger', title: 'Delete layer' }, '✕');
-      del.onclick = (e) => {
+      del.onclick = async (e) => {
         e.stopPropagation();
-        if (!confirm(`Delete "${D.name}" and its ${D.channels.length} node(s)?`)) return;
+        if (!(await askDelete(`Delete layer "${D.name}"?`, `Its ${D.channels.length} node(s) are deleted too.`))) return;
         layers.splice(idx, 1);
         this.renderer.releaseDeck(D);
         D.dispose();
@@ -970,8 +979,8 @@ class App {
       const vis = h('button', { class: 'icon small vis' + (ch.visible ? '' : ' off'), title: 'Mute / unmute node' }, 'M');
       vis.onclick = () => { ch.visible = !ch.visible; vis.classList.toggle('off', !ch.visible); this.renderLayers(); };
       const rm = h('button', { class: 'icon small danger', title: 'Remove node', disabled: D.channels.length <= 1 }, '✕');
-      rm.onclick = () => {
-        if (!confirm(`Remove node "${ch.name}"?`)) return;
+      rm.onclick = async () => {
+        if (!(await askDelete(`Remove node "${ch.name}"?`, '', 'Remove'))) return;
         const c = D.removeChannel(i);
         if (c) { this.renderer.releaseLayer(c.uid); c.dispose(); }
         this.renderLayers(); this.renderMixer(); this.renderInspector();
@@ -1211,19 +1220,19 @@ class App {
       if (!mine.length) pop.append(h('div', { class: 'hint' }, 'No presets yet.'));
       mine.forEach((pr, i) => {
         const del = h('button', { class: 'icon small danger', title: 'Delete preset' }, '✕');
-        del.onclick = (e) => { e.stopPropagation(); if (!confirm(`Delete preset "${pr.name}"?`)) return; mine.splice(i, 1); all[storeKey] = mine; saveFxPresets(all); closePopover(); };
+        del.onclick = async (e) => { e.stopPropagation(); if (!(await askDelete(`Delete preset "${pr.name}"?`))) return; mine.splice(i, 1); all[storeKey] = mine; saveFxPresets(all); closePopover(); };
         const it = h('div', { class: 'fx-item' }, h('span', { class: 'n' }, pr.name), del);
         it.onclick = () => { applyFxPreset({ params }, pr); closePopover(); rerender?.(); };
         pop.append(it);
       });
       const name = h('input', { type: 'text', placeholder: 'Preset name' });
-      const save = () => {
+      const save = async () => {
         const n = name.value.trim();
         if (!n) { name.focus(); return; }
         const ps = {};
         for (const k in params) { const p = params[k]; ps[k] = { value: p.value, ...(p.mod.src !== 'none' ? { mod: { ...p.mod } } : {}), ...(p.spd && p.spd.value ? { spd: p.spd.value } : {}) }; }
         const k = mine.findIndex((x) => x.name === n);
-        if (k >= 0) { if (!confirm(`Overwrite "${n}"?`)) return; mine[k] = { name: n, params: ps }; } else mine.push({ name: n, params: ps });
+        if (k >= 0) { if (!(await askConfirm(`Overwrite "${n}"?`, 'A preset with this name exists.', [{ label: 'Cancel', value: false }, { label: 'Overwrite', value: true, kind: 'danger' }]))) return; mine[k] = { name: n, params: ps }; } else mine.push({ name: n, params: ps });
         all[storeKey] = mine; saveFxPresets(all);
         closePopover(); this.toast(`Preset "${n}" saved (${title})`);
       };
@@ -1250,7 +1259,7 @@ class App {
         all.forEach((pr, i) => {
           if (q && !pr.name.toLowerCase().includes(q)) return;
           const del = h('button', { class: 'icon small danger', title: 'Delete preset' }, '✕');
-          del.onclick = (e) => { e.stopPropagation(); if (!confirm(`Delete node preset "${pr.name}"?`)) return; all.splice(i, 1); saveNodePresets(all); render(); };
+          del.onclick = async (e) => { e.stopPropagation(); if (!(await askDelete(`Delete node preset "${pr.name}"?`))) return; all.splice(i, 1); saveNodePresets(all); render(); };
           const it = h('div', { class: 'fx-item', title: 'Replace this node with the preset (its bump / MIDI / key mappings stay)' }, h('span', { class: 'n' }, pr.name), del);
           it.onclick = () => {
             closePopover();
@@ -1271,14 +1280,14 @@ class App {
       search.addEventListener('keydown', (e) => e.stopPropagation());
       render();
       const name = h('input', { type: 'text', placeholder: 'Preset name', value: ch.name });
-      const save = () => {
+      const save = async () => {
         const n = name.value.trim();
         if (!n) { name.focus(); return; }
         const data = JSON.parse(JSON.stringify(ch.toJSON()));
         delete data.bumpKey; delete data.bumpMidi; delete data.selKey; delete data.selMidi;
         data.name = n;
         const k = all.findIndex((x) => x.name === n);
-        if (k >= 0) { if (!confirm(`Overwrite "${n}"?`)) return; all[k] = { name: n, data }; } else all.push({ name: n, data });
+        if (k >= 0) { if (!(await askConfirm(`Overwrite "${n}"?`, 'A preset with this name exists.', [{ label: 'Cancel', value: false }, { label: 'Overwrite', value: true, kind: 'danger' }]))) return; all[k] = { name: n, data }; } else all.push({ name: n, data });
         saveNodePresets(all);
         closePopover(); this.toast(`Node preset "${n}" saved`);
       };
@@ -1383,7 +1392,7 @@ class App {
     const gdef = c.type === 'generator' ? GENERATORS.find((g) => g.id === c.genId) : null;
     if (gdef && gdef.mouseCamera) {
       srcBody.push(h('div', { class: 'group' },
-        h('button', { title: 'Every setting of this generator back to its default', onclick: () => { if (!confirm('Reset all ' + gdef.name + ' settings?')) return; for (const k in l.sourceParams) { const p = l.sourceParams[k]; p.value = p.default; p.mod = { ...p.mod, src: 'none' }; if (p.spd) p.spd.value = 0; } this.renderInspector(); } }, 'Reset'),
+        h('button', { title: 'Every setting of this generator back to its default', onclick: async () => { if (!(await askConfirm('Reset all ' + gdef.name + ' settings?', 'Every setting goes back to its default.', [{ label: 'Cancel', value: false }, { label: 'Reset', value: true, kind: 'danger' }]))) return; for (const k in l.sourceParams) { const p = l.sourceParams[k]; p.value = p.default; p.mod = { ...p.mod, src: 'none' }; if (p.spd) p.spd.value = 0; } this.renderInspector(); } }, 'Reset'),
         h('button', { title: 'Preview fullscreen (Esc to leave). For the show use OUTPUT WINDOW.', onclick: () => $('pane-output').requestFullscreen?.() }, 'Fullscreen'),
         h('span', { class: 'dim', style: 'font-size:10px' }, 'Drag the preview = rotate · wheel = zoom')));
     }

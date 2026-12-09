@@ -82,7 +82,7 @@ export function paramControl(p, app, opts = {}) {
   }
   const fill = h('div', { class: 'fill' });
   const cur = h('div', { class: 'cur' });
-  const track = h('div', { class: 'track', title: 'Drag left/right (Shift = fine) · wheel = small steps · double-click = reset · right-click = learn MIDI / key (Shift = clear)' }, fill, cur);
+  const track = h('div', { class: 'track', title: 'Click / drag = set · mouse wheel = fine steps (Shift = finer) · Shift+drag = fine · double-click = reset · right-click = learn MIDI / key (Shift = clear)' }, fill, cur);
   const val = h('span');
   const modBtn = h('button', { class: 'modbtn', title: 'Audio / LFO modulation' }, '~');
   const el = h('div', { class: 'param' }, h('span', { class: 'pl', title: p.label }, opts.label || p.label), h('span', { class: 'pv' }, val, opts.noMod ? null : modBtn), track);
@@ -104,21 +104,23 @@ export function paramControl(p, app, opts = {}) {
   live.add(w);
   w.update();
 
-  // relative drag: the value never jumps to where you click. Full range = ~3 track widths (Shift = 10x finer).
-  // Mouse wheel = 1 % steps (Shift = 0.1 %). Double-click the number to type a value.
-  let dragging = false, lastX = 0;
+  // ordinary slider: click / drag puts the value where the mouse is. Fine moves: mouse wheel (1 % steps,
+  // Shift = 0.1 %), or hold Shift while dragging (10x finer, relative). Double-click the number to type a value.
+  let dragging = false, fine = false, lastX = 0;
+  const setFromX = (x) => { const r = track.getBoundingClientRect(); p.setNormalized(Math.min(1, Math.max(0, (x - r.left) / Math.max(1, r.width)))); opts.onchange?.(); };
   track.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
     track.setPointerCapture(e.pointerId);
-    dragging = true; lastX = e.clientX;
+    dragging = true; fine = e.shiftKey; lastX = e.clientX;
+    if (!fine) setFromX(e.clientX);
   });
   track.addEventListener('pointermove', (e) => {
     if (!dragging) return;
+    if (!fine) { setFromX(e.clientX); return; }
     const r = track.getBoundingClientRect();
-    const k = e.shiftKey ? 0.03 : 0.33;
     const dx = e.clientX - lastX; lastX = e.clientX;
     if (!dx) return;
-    p.setNormalized(Math.min(1, Math.max(0, p.normalized + (dx / r.width) * k)));
+    p.setNormalized(Math.min(1, Math.max(0, p.normalized + (dx / r.width) * 0.1)));
     opts.onchange?.();
   });
   track.addEventListener('pointerup', () => { dragging = false; });
@@ -658,6 +660,26 @@ export function askFields(title, fields) {
     setTimeout(() => { inputs[0]?.focus(); inputs[0]?.select(); }, 0);
   });
 }
+// confirmation in the app's own look (window.confirm shows a Windows box). buttons: [{ label, value, kind }]
+// kind: 'danger' | 'primary'. Enter = the last button, Escape / click outside = null (cancel).
+export function askConfirm(title, message = '', buttons = null) {
+  buttons ||= [{ label: 'Cancel', value: false }, { label: 'OK', value: true, kind: 'primary' }];
+  return new Promise((resolve) => {
+    const back = h('div', { class: 'ask-back' });
+    const btns = buttons.map((b) => h('button', { class: b.kind === 'danger' ? 'ask-danger' : b.kind === 'primary' ? 'active' : '' }, b.label));
+    const box = h('div', { class: 'ask ask-confirm', tabindex: '-1' }, h('div', { class: 'ask-t' }, title), message ? h('div', { class: 'ask-m' }, message) : null, h('div', { class: 'ask-b' }, ...btns));
+    back.append(box);
+    document.body.append(back);
+    const close = (v) => { back.remove(); document.removeEventListener('keydown', onKey, true); resolve(v); };
+    btns.forEach((b, i) => { b.onclick = () => close(buttons[i].value); });
+    back.addEventListener('pointerdown', (e) => { if (e.target === back) close(null); });
+    const onKey = (e) => { e.stopPropagation(); e.preventDefault(); if (e.key === 'Enter') close(buttons[buttons.length - 1].value); if (e.key === 'Escape') close(null); };
+    document.addEventListener('keydown', onKey, true);
+    setTimeout(() => btns[btns.length - 1].focus(), 0);
+  });
+}
+export const askDelete = (title, message = '', label = 'Delete') => askConfirm(title, message, [{ label: 'Cancel', value: false }, { label, value: true, kind: 'danger' }]).then((v) => v === true);
+
 export async function askText(title, value = '') {
   const r = await askFields(title, [{ label: '', value }]);
   return r ? r[0] : null;

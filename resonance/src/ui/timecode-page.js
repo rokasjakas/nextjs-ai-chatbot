@@ -4,7 +4,7 @@
 // drag the bracket over a selection (in the ruler) to stretch / squeeze it in time. Alt = no snapping.
 import { TC_FPS, SOURCES, tcFormat, tcParse, loadSong, loadTrack, targetsFor, trackLabel, findDeck, resolveParam, keyValue, newId } from '../engine/timecode.js';
 import { Deck } from '../engine/layers.js';
-import { h, field, openPopover, closePopover } from './widgets.js';
+import { askDelete, h, field, openPopover, closePopover } from './widgets.js';
 
 const $ = (id) => document.getElementById(id);
 const HEAD = 230, ROW = 38, RULER = 24, WAVE = 96;
@@ -78,7 +78,7 @@ export class TimecodePage {
         h('div', { class: 'tc-sbtns' },
           h('button', { class: 'icon', title: 'Move up', disabled: i === 0, onclick: (e) => { e.stopPropagation(); [c.songs[i - 1], c.songs[i]] = [c.songs[i], c.songs[i - 1]]; this.build(); } }, '▲'),
           h('button', { class: 'icon', title: 'Move down', disabled: i === c.songs.length - 1, onclick: (e) => { e.stopPropagation(); [c.songs[i + 1], c.songs[i]] = [c.songs[i], c.songs[i + 1]]; this.build(); } }, '▼'),
-          h('button', { class: 'icon danger', title: 'Remove the song (its layer stays)', onclick: (e) => { e.stopPropagation(); if (confirm(`Remove "${s.name}" and its tracks?`)) { c.songs.splice(i, 1); if (c.sel === s.id) c.sel = c.songs[0]?.id || null; this.build(); } } }, '✕')));
+          h('button', { class: 'icon danger', title: 'Remove the song (its layer stays)', onclick: async (e) => { e.stopPropagation(); if (await askDelete(`Remove song "${s.name}"?`, 'Its tracks are removed too (its layer stays).', 'Remove')) { c.songs.splice(i, 1); if (c.sel === s.id) c.sel = c.songs[0]?.id || null; this.build(); } } }, '✕')));
       list.append(row);
     });
     if (!c.songs.length) list.append(h('div', { class: 'hint', style: 'padding:8px' }, 'No songs yet. "+ Add songs" loads audio files: each song gets its own timecode start, waveform, layer and tracks.'));

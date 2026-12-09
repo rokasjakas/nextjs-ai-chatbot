@@ -93,6 +93,8 @@ export class AudioEngine {
   // isolator knobs: -1 = band killed, 0 = unchanged, +1 = +6 dB
   setIsolator(iso) {
     this.iso = { ...iso };
+    const lin = (v) => { v = Math.max(-1, Math.min(1, v || 0)); return v < 0 ? Math.pow(1 + v, 2) : 1 + v; };
+    this.isoLin = { bass: lin(iso.bass), mid: lin(iso.mid), high: lin(iso.high) };
     if (!this.isoGain) return;
     for (const k of ['bass', 'mid', 'high']) {
       const v = Math.max(-1, Math.min(1, iso[k] || 0));
@@ -286,10 +288,20 @@ export class AudioEngine {
       return Math.max(0, (v - lo) / Math.max(1e-4, peaks[key] - lo));
     };
     const norm = (key, v) => (this.agc ? autoRange(key, v, this._peaks) : v);
-    const bass = Math.min(1, norm('bass', rb) * this.sensitivity.bass);
-    const mid = Math.min(1, norm('mid', rm) * this.sensitivity.mid);
-    const high = Math.min(1, norm('high', rh) * this.sensitivity.high);
-    const level = Math.min(1, norm('level', rl));
+    // the isolator also scales what the visuals get, after the auto gain (otherwise AGC would lift a killed
+    // band's leftovers straight back up): bass killed = the visuals feel no bass at all
+    const IL = this.isoLin || { bass: 1, mid: 1, high: 1 };
+    const isoAt = (f) => {
+      const x = Math.log2(Math.max(10, f));
+      const s1 = Math.min(1, Math.max(0, (x - Math.log2(250) + 0.35) / 0.7)), s2 = Math.min(1, Math.max(0, (x - Math.log2(2500) + 0.35) / 0.7));
+      return IL.bass * (1 - s1) + IL.mid * (s1 - s2) + IL.high * s2;
+    };
+    const isoBand = (lo, hi) => { let s = 0; for (let i = 0; i < 8; i++) s += isoAt(lo * Math.pow(hi / lo, (i + 0.5) / 8)); return s / 8; };
+    this.isoAt = isoAt;
+    const bass = Math.min(1, norm('bass', rb) * this.sensitivity.bass * isoBand(R.bass[0], R.bass[1]));
+    const mid = Math.min(1, norm('mid', rm) * this.sensitivity.mid * isoBand(R.mid[0], R.mid[1]));
+    const high = Math.min(1, norm('high', rh) * this.sensitivity.high * isoBand(R.high[0], R.high[1]));
+    const level = Math.min(1, norm('level', rl) * Math.min(1, (IL.bass + IL.mid + IL.high) / 3));
 
     const sm = this.smoothing;
     const attack = (prev, v) => (v > prev ? prev + (v - prev) * (1 - sm * 0.5) : prev + (v - prev) * (1 - sm));
@@ -301,7 +313,7 @@ export class AudioEngine {
     for (const [key, c] of this._custom) {
       if (t - c.used > 3) { this._custom.delete(key); delete this._peaks['c' + key]; continue; }
       const raw = band(c.lo, c.hi);
-      c.v = attack(c.v, Math.min(1, this.agc ? autoRange('c' + key, raw, this._peaks) : raw));
+      c.v = attack(c.v, Math.min(1, (this.agc ? autoRange('c' + key, raw, this._peaks) : raw) * isoBand(c.lo, c.hi)));
     }
     // slow envelopes: energy (growth of big shapes), tone (color by brightness of the sound)
     this.energy += (this.level - this.energy) * (1 - Math.exp(-dt / 1.5));
@@ -326,7 +338,9 @@ export class AudioEngine {
     const avg = h.reduce((x, y) => x + y, 0) / h.length;
     const rising = e > (this._prevE || 0);
     this._prevE = e;
-    if (rising && e > avg * this.beatThreshold && e > 1e-7 && t - this._lastBeatT > 60 / 200) this._fireBeat(t);
+    // no kicks from a killed (or nearly killed) bass
+    const kickIso = isoBand(kLo, kHi);
+    if (rising && kickIso > 0.2 && e > avg * this.beatThreshold && e > 1e-7 && t - this._lastBeatT > 60 / 200) this._fireBeat(t);
 
     // log-frequency spectrum (for shaders + UI)
     const fMin = 30, fMax = Math.min(16000, nyq);
@@ -336,7 +350,7 @@ export class AudioEngine {
       const a = Math.floor(f0 / binHz), b = Math.max(a, Math.floor(f1 / binHz));
       let m = 0;
       for (let k = a; k <= b && k < n; k++) m = Math.max(m, this.freq[k]);
-      this.spectrum[i] = Math.min(255, m * this.gain);
+      this.spectrum[i] = Math.min(255, m * this.gain * Math.min(1, isoAt(Math.sqrt(f0 * f1))));
     }
     const step = this.time.length / SPECTRUM_BINS;
     for (let i = 0; i < SPECTRUM_BINS; i++) this.wave[i] = this.time[Math.floor(i * step)];
