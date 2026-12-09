@@ -701,7 +701,13 @@ export class HumanBody {
     const BB = new Float32Array(256);
     for (let i = 0; i < 16; i++) BB.set(bones[i] || ident(), i * 16);
     void rest;
-    this.spin += dt * (prm.spin ?? 0) * Math.PI;
+    const spn = Math.abs(prm.spin ?? 0) < 0.04 ? 0 : (prm.spin ?? 0);
+    this.spin += dt * spn * Math.PI;
+    // turning stopped: come back to the chosen view angle (the shortest way round)
+    if (spn === 0 && this.spin) {
+      let ph = ((this.spin % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI); if (ph > Math.PI) ph -= 2 * Math.PI;
+      ph *= Math.exp(-dt / 0.3); this.spin = Math.abs(ph) < 1e-4 ? 0 : ph;
+    }
     const yaw = (prm.view ?? 0) * Math.PI + this.spin;
     const { VP, view } = this._camera(m, [{ bones, x: 0 }], yaw, prm.scale ?? 1, prm.x ?? 0, prm.y ?? 0, W / H, dt);
     const draw = (prog, l) => { gl.bindVertexArray(l.vao); gl.drawElements(l.type === 'tri' ? gl.TRIANGLES : gl.LINES, l.count, l.it, 0); };

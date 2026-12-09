@@ -52,6 +52,7 @@ export class Param {
     if (def.motion) {
       const turn = /angle|rotat|spin|phase/i.test(def.key + def.label);
       this.spd = new Param({ key: def.key + 'Spd', label: (turn ? '↻ ' : '⇢ ') + this.label + (turn ? ' – spin speed' : ' – move speed'), min: -1, max: 1, value: 0 });
+      this.spd.snap0 = true;
     }
     if (saved) this.load(saved);
     registry.set(this.id, this);
@@ -81,6 +82,8 @@ export class Param {
   set(v) {
     v = Math.min(this.max, Math.max(this.min, Number(v)));
     if (this.int) v = Math.round(v);
+    // speed sliders: near the middle = exactly stopped (a hand can't hit 0.000, and a tiny speed slowly drifts)
+    if (this.snap0 && Math.abs(v) < 0.04 * (this.max - this.min) / 2) v = 0;
     this.value = v;
   }
   setNormalized(n) { this.set(this.min + n * (this.max - this.min)); }
@@ -117,9 +120,17 @@ export class Param {
     this.current = v;
     if (this.integrate) { this._acc = (this._acc || 0) + v * dt; return this._acc; }
     if (this.spd) {
-      const r = this.max - this.min, sp = this.spd.evaluate(m);
+      const r = this.max - this.min;
+      let sp = this.spd.evaluate(m);
+      if (Math.abs(sp) < 0.04) sp = 0;
       // curved: the middle of the slider gives slow, fine motion; full = half the range per second
       this._ph = ((this._ph || 0) + sp * Math.abs(sp) * r * 0.5 * dt) % r;
+      // stopped: glide back to where it started (the shortest way round), so turning / moving always returns
+      if (sp === 0 && this._ph) {
+        let ph = ((this._ph % r) + r) % r; if (ph > r / 2) ph -= r;
+        ph *= Math.exp(-dt / 0.25);
+        this._ph = Math.abs(ph) < r * 1e-4 ? 0 : ph;
+      }
       if (this._ph) { v = this.min + ((((v - this.min + this._ph) % r) + r) % r); this.current = v; }
     }
     return v;

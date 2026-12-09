@@ -118,6 +118,8 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Pozos (stovėjimas, delnai į šonus, išskėstos / pakeltos rankos, T, rankos ant klubų, sukryžiuotos) ir judesiai: ėjimas, bėgimas, šokis pagal kick, plūduriavimas, mojavimas, rankos aukštyn, šuoliukai, head bang, siūbavimas, robotas pagal ritmą, rankų sukimas
 - Stiliai: siluetas su kontūro šviesa, šviečiančios venos (banga nuo širdies pagal kick), cyber plokštės, rentgenas, 3D šešėliai, balta su žvaigždėmis, pikselių byrėjimas; modelį galima sukti
 - Paper Figures dabar piešia 3D modelius stop-motion pozose
+- Greičio slankikliai (move / spin speed) prie vidurio sustoja tiksliai ties nuliu, tad vaizdas nebeslenka pats; sustabdžius sukimą ar judėjimą, vaizdas sklandžiai grįžta į pradinę padėtį
+- 3D kamera: dukart spustelėjus peržiūrą, sukimas, posvyris ir priartinimas grįžta į pradžią
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

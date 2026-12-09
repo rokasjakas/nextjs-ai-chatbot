@@ -161,7 +161,15 @@ class App {
       if (sp.pitch) sp.pitch.value = Math.max(-1, Math.min(1, sp.pitch.value + (dy / 300) * fine));
     });
     const up = () => { drag = null; };
-    cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+    // double-click the preview: the 3D camera goes back to its start (turn, tilt, zoom)
+    cv.addEventListener('dblclick', () => {
+      if (this.tab === 'map') return;
+      const ch = this.cameraTarget();
+      if (!ch) return;
+      for (const k of ['yaw', 'pitch', 'zoom']) { const p = ch.sourceParams[k]; if (p) { p.value = p.default; if (p.spd) p.spd.value = 0; } }
+      this.toast('3D camera reset');
+    });
+    cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up); cv.addEventListener('lostpointercapture', up);
     cv.addEventListener('wheel', (e) => {
       if (this.tab === 'map') return;
       const ch = this.cameraTarget();
@@ -1443,7 +1451,7 @@ class App {
       srcBody.push(h('div', { class: 'group' },
         h('button', { title: 'Every setting of this generator back to its default', onclick: async () => { if (!(await askConfirm('Reset all ' + gdef.name + ' settings?', 'Every setting goes back to its default.', [{ label: 'Cancel', value: false }, { label: 'Reset', value: true, kind: 'danger' }]))) return; for (const k in l.sourceParams) { const p = l.sourceParams[k]; p.value = p.default; p.mod = { ...p.mod, src: 'none' }; if (p.spd) p.spd.value = 0; } this.renderInspector(); } }, 'Reset'),
         h('button', { title: 'Preview fullscreen (Esc to leave). For the show use OUTPUT WINDOW.', onclick: () => $('pane-output').requestFullscreen?.() }, 'Fullscreen'),
-        h('span', { class: 'dim', style: 'font-size:10px' }, 'Drag the preview = rotate · wheel = zoom')));
+        h('span', { class: 'dim', style: 'font-size:10px' }, 'Drag the preview = rotate · wheel = zoom · double-click = reset')));
     }
     // long generator panels come in sections (click a title to fold it)
     let secBody = null;
