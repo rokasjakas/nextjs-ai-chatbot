@@ -93,6 +93,17 @@ class App {
     this.midi.init().then(() => { $('midi-status').textContent = 'MIDI: ' + this.midi.status; });
 
     setInterval(() => this.autosave(), 5000);
+    // the show: which file is open, unsaved marker, autosave into the file, a show double-clicked in Explorer
+    this.autosaveSec = +(localStorage.getItem('resonance.autosaveSec') ?? 60);
+    try { const sh = JSON.parse(localStorage.getItem('resonance.show') || 'null'); this.show = sh; } catch (_) { this.show = null; }
+    this.savedHash = localStorage.getItem('resonance.showHash') || this._projHash();
+    this.updateShowLabel(true);
+    setInterval(() => this.updateShowLabel(), 1500);
+    setInterval(() => { if (this.autosaveSec && (this._autoT = (this._autoT || 0) + 5) >= this.autosaveSec) { this._autoT = 0; this.autosaveShow(); } }, 5000);
+    if (native?.shows) {
+      native.shows.onOpenFile((p) => this.openShowPath(p));
+      native.shows.pending().then((p) => { if (p) this.openShowPath(p); });
+    }
     window.addEventListener('beforeunload', () => this.autosave());
     // the GPU driver can reset the WebGL context (too heavy a frame, driver update, sleep...). Without this the
     // picture stays black for good: save and restart the page, the project comes back from the autosave.
@@ -513,12 +524,12 @@ class App {
     $('btn-keymap').onclick = () => this.cmap.setMode('key');
     $('btn-resync').onclick = () => { this.audio.resync(); this.beatInt = Math.ceil(this.beatInt); };
     $('btn-autobpm').onclick = () => { this.audio.bpmSource = 'auto'; $('btn-autobpm').classList.add('on'); };
-    $('btn-new').onclick = () => { if (confirm('Start a new project? Unsaved changes will be lost.')) this.setProject(Project.demo()); };
+    $('btn-new').onclick = () => this.newShow();
     $('btn-save').onclick = () => this.saveProject();
-    $('btn-open').onclick = () => this.openProject();
+    $('btn-open').onclick = (e) => this.openShowsMenu(e.currentTarget);
     $('project-file').onchange = async (e) => {
       const f = e.target.files[0];
-      if (f) this.loadProjectText(await f.text());
+      if (f) this.loadProjectText(await f.text(), null, f.name.replace(/\.(rshow|json)$/i, ''));
       e.target.value = '';
     };
     $('btn-ndi').onclick = () => this.toggleNdi();
@@ -595,6 +606,7 @@ class App {
   // ---------------------------------------------------- project I/O
   autosave() {
     try { localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(this.project.toJSON())); } catch (_) {}
+    try { if (this.savedHash) localStorage.setItem('resonance.showHash', this.savedHash); } catch (_) {}
   }
   loadAutosave() {
     try {
@@ -605,30 +617,135 @@ class App {
       return null;
     }
   }
-  async saveProject() {
-    // the effect / node presets and favourites travel with the project file
+  // ---------------------------------------------------- shows: the whole session in one file
+  // A show = the project + presets + session state (open tab, selected layer, audio input, fps cap, quality).
+  // Desktop: .rshow files in Documents/Resonance/Shows, Recent list, Save / Save As, autosave into the show file.
+  showJSON(pretty = true) {
     const j = this.project.toJSON();
     j.presets = { fx: fxPresets(), favs: fxFavs(), nodes: nodePresets(), palettes: getPalettes() };
-    const json = JSON.stringify(j, null, 1);
-    if (native) {
-      const p = await native.saveJSON('resonance-project.json', json);
-      if (p) this.toast('Saved ' + p);
-    } else {
-      const a = h('a', { href: URL.createObjectURL(new Blob([json], { type: 'application/json' })), download: 'resonance-project.json' });
-      a.click();
+    j.session = {
+      tab: this.tab, layer: Math.max(0, this.project.layers.findIndex((d) => d.uid === this.selectedUid)),
+      audioInput: localStorage.getItem('resonance.audioInput') || '', fpsCap: this.fpsCap, quality: this.quality,
+    };
+    return JSON.stringify(j, null, pretty ? 1 : 0);
+  }
+  _projHash() { const t = JSON.stringify(this.project.toJSON()); let h = 0; for (let i = 0; i < t.length; i += 7) h = (h * 31 + t.charCodeAt(i)) | 0; return t.length + ':' + h; }
+  get showName() { return this.show?.name || 'Untitled show'; }
+  setShow(path, name) {
+    this.show = path || name ? { path: path || null, name: name || (path ? path.split(/[\\/]/).pop().replace(/\.(rshow|json)$/i, '') : 'Untitled show') } : null;
+    this.savedHash = this._projHash();
+    localStorage.setItem('resonance.show', JSON.stringify(this.show));
+    this.updateShowLabel(true);
+  }
+  updateShowLabel(force) {
+    const dirty = this._projHash() !== this.savedHash;
+    if (!force && dirty === this._dirty) return;
+    this._dirty = dirty;
+    const el = $('show-name');
+    if (el) { el.textContent = this.showName + (dirty ? ' •' : ''); el.title = (this.show?.path || 'Not saved yet') + (dirty ? '\nUnsaved changes' : '\nAll changes saved'); el.classList.toggle('dirty', dirty); }
+    document.title = this.showName + (dirty ? ' •' : '') + ' — Resonance';
+  }
+  async saveProject(as = false) {
+    const json = this.showJSON();
+    if (!native?.shows) {
+      const a = h('a', { href: URL.createObjectURL(new Blob([json], { type: 'application/json' })), download: this.showName.replace(/[\\/:*?"<>|]/g, '_') + '.rshow' });
+      a.click(); this.setShow(null, this.showName); return true;
     }
+    try {
+      let p = !as && this.show?.path;
+      if (p) await native.shows.write(p, json);
+      else { p = await native.shows.saveAs(this.show?.name || 'My show', json); if (!p) return false; }
+      this.setShow(p);
+      this.toast('Saved: ' + this.showName);
+      return true;
+    } catch (e) { this.toast('Save failed: ' + e.message, 6000); return false; }
+  }
+  // autosave into the show file (only when it has one and something changed)
+  async autosaveShow() {
+    if (!native?.shows || !this.show?.path || this.autosaveSec === 0) return;
+    if (this._projHash() === this.savedHash) return;
+    try { await native.shows.write(this.show.path, this.showJSON()); this.savedHash = this._projHash(); this.updateShowLabel(true); } catch (e) { console.warn('autosave', e); }
+  }
+  async confirmLeave() {
+    if (this._projHash() === this.savedHash) return true;
+    if (this.show?.path) return this.saveProject();
+    return confirm(`"${this.showName}" is not saved. Discard it?\n(Cancel = keep it, then use Save)`);
+  }
+  async newShow() {
+    if (!(await this.confirmLeave())) return;
+    this.setProject(Project.demo());
+    this.setShow(null);
+    this.toast('New show');
   }
   async openProject() {
-    if (native) { const t = await native.openJSON(); if (t) this.loadProjectText(t); }
+    if (native?.shows) { if (!(await this.confirmLeave())) return; const r = await native.shows.openDialog(); if (r) this.loadProjectText(r.text, r.path); }
     else $('project-file').click();
   }
-  loadProjectText(t) {
+  async openShowPath(p) {
+    if (!(await this.confirmLeave())) return;
+    try { const r = await native.shows.read(p); this.loadProjectText(r.text, r.path); } catch (e) { this.toast('Cannot open ' + p + ': ' + e.message, 7000); }
+  }
+  loadProjectText(t, path = null, name = null) {
+    let j;
+    try { j = JSON.parse(t); } catch (e) { this.toast('Cannot open: the file is not valid (' + e.message + ')', 7000); return false; }
     try {
-      const j = JSON.parse(t);
       this.setProject(Project.fromJSON(j));
       const n = mergePresets(j.presets);
-      this.toast('Project loaded' + (n ? ` · ${n} preset(s) added` : ''));
-    } catch (e) { this.toast('Cannot open: ' + e.message); }
+      this.applySession(j.session);
+      this.setShow(path, name);
+      this.toast('Opened: ' + this.showName + (n ? ` · ${n} preset(s) added` : ''));
+      return true;
+    } catch (e) { console.error(e); this.toast('Cannot open: ' + e.message, 7000); return false; }
+  }
+  applySession(s) {
+    if (!s) return;
+    if (s.fpsCap !== undefined) { this.fpsCap = s.fpsCap; localStorage.setItem('resonance.fpsCap', String(s.fpsCap)); }
+    if (s.quality && s.quality !== this.quality && this.setQuality) this.setQuality(s.quality);
+    const d = this.project.layers[s.layer || 0];
+    if (d) { this.selectedUid = d.uid; this.renderAll(); }
+    if (s.tab) document.querySelector(`.tab[data-tab="${s.tab}"]`)?.click();
+    if (s.audioInput && s.audioInput !== localStorage.getItem('resonance.audioInput')) {
+      const sel = $('audio-input');
+      if (sel && [...sel.options].some((o) => o.value === s.audioInput)) { sel.value = s.audioInput; sel.dispatchEvent(new Event('change')); }
+    }
+  }
+  // Open ▾: actions on the left, Recent shows and the Shows folder on the right
+  async openShowsMenu(anchor) {
+    const data = native?.shows ? await native.shows.list().catch(() => null) : null;
+    const when = (t) => { if (!t) return ''; const d = new Date(t), now = new Date(); return d.toDateString() === now.toDateString() ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString(); };
+    openPopover(anchor, (pop) => {
+      pop.classList.add('shows-pop');
+      const act = (label, key, fn, title) => h('button', { class: 'sp-act', title, onclick: () => { closePopover(); fn(); } }, h('span', {}, label), key ? h('span', { class: 'dim' }, key) : null);
+      const auto = select([['30', 'every 30 s'], ['60', 'every 1 min'], ['300', 'every 5 min'], ['0', 'off']], String(this.autosaveSec), (v) => { this.autosaveSec = +v; localStorage.setItem('resonance.autosaveSec', v); });
+      const left = h('div', { class: 'sp-left' },
+        act('New show', '', () => this.newShow()),
+        act('Open file…', 'Ctrl+O', () => this.openProject()),
+        act('Save', 'Ctrl+S', () => this.saveProject()),
+        act('Save as…', 'Ctrl+Shift+S', () => this.saveProject(true)),
+        native?.shows ? act('Shows folder', '', () => native.shows.reveal(null), data?.dir || '') : null,
+        native?.shows ? h('div', { class: 'sp-auto', title: 'Saves the open show into its file by itself (after the first Save)' }, h('span', { class: 'dim' }, 'Autosave'), auto) : null,
+        h('div', { class: 'hint' }, this.show?.path ? 'Open: ' + this.show.path : 'This show is not saved to a file yet.'));
+      const item = (r, canForget) => {
+        const cur = this.show?.path && r.path === this.show.path;
+        const x = canForget ? h('button', { class: 'icon small', title: 'Remove from Recent' }, '✕') : null;
+        if (x) x.onclick = async (e) => { e.stopPropagation(); await native.shows.forget(r.path); it.remove(); };
+        const it = h('div', { class: 'sp-item' + (cur ? ' cur' : '') + (r.exists === false ? ' missing' : ''), title: r.path + (r.exists === false ? '\n(file not found)' : '') },
+          h('span', { class: 'sp-n' }, r.name), h('span', { class: 'sp-t dim' }, r.exists === false ? 'missing' : when(r.mtime || r.time)), x);
+        it.onclick = () => { if (r.exists === false) return; closePopover(); this.openShowPath(r.path); };
+        return it;
+      };
+      const right = h('div', { class: 'sp-right' });
+      if (!data) right.append(h('div', { class: 'hint' }, 'Recent shows are available in the desktop app.'));
+      else {
+        right.append(h('div', { class: 'sp-h' }, 'Recent'));
+        if (!data.recent.length) right.append(h('div', { class: 'hint' }, 'Nothing yet – saved and opened shows appear here.'));
+        data.recent.slice(0, 12).forEach((r) => right.append(item(r, true)));
+        const rec = new Set(data.recent.map((r) => r.path));
+        const more = data.files.filter((f) => !rec.has(f.path));
+        if (more.length) { right.append(h('div', { class: 'sp-h' }, 'Shows folder')); more.slice(0, 30).forEach((r) => right.append(item(r, false))); }
+      }
+      pop.append(h('div', { class: 'sp-wrap' }, left, right));
+    });
   }
   setProject(p) {
     this.cmap.releaseAll();
@@ -687,7 +804,7 @@ class App {
     window.addEventListener('keydown', (e) => {
       if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) return;
       if (!e.ctrlKey && !e.metaKey && !e.altKey && this.cmap.onKey(e, true)) return;
-      if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); this.saveProject(); return; }
+      if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) { e.preventDefault(); this.saveProject(e.shiftKey); return; }
       if ((e.ctrlKey || e.metaKey) && e.key === 'o') { e.preventDefault(); this.openProject(); return; }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === 't' || e.key === 'T') this.audio.tap();

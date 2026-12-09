@@ -98,6 +98,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Audio juostoje **Isolator** rankenėlės BASS / MID / HIGH (kaip DJ pulte, 24 dB/okt. ties 250 Hz ir 2,5 kHz): kairėn – juosta užgesinama (KILL), viduryje 0 dB, dešinėn iki +6 dB. Veikia ir vizualų analizei, ir girdimam failo garsui; dvigubas spaudimas = 0 dB, dešinys = MIDI/klavišo priskyrimas; išsaugoma projekte
 - Viršuje prie FPS rodomi PC resursai: CPU, RAM (naudojama / visa) ir GPU apkrova su vaizdo atmintimi (Windows); užvedus pele – kiek naudoja pati Resonance
 - Naujas logotipas (pikseliniai pjūviai, nauja O raidė): įžangoje, atnaujinimo ekrane, programos juostoje; nauja programos ikona ir diegimo programos paveikslėliai pagal naują O
+- **Show failai (.rshow)**: išsaugoma visa sesija – projektas, presetai, atidarytas skirtukas, pasirinktas sluoksnis, audio įėjimas, FPS riba ir kokybė. Failai laikomi Dokumentai/Resonance/Shows. **Open ▾**: New, Open file, Save, Save as, Shows folder, Autosave (30 s / 1 min / 5 min / išjungta) ir šone **Recent** bei Shows aplanko sąrašas – vienu paspaudimu atidaroma. Viršuje rodomas show pavadinimas (• = neišsaugoti pakeitimai). Ctrl+S, Ctrl+Shift+S, Ctrl+O. Dvigubas paspaudimas ant .rshow failo atidaro jį programoje (jei programa jau atidaryta – tame pačiame lange). Seni .json projektai atsidaro kaip anksčiau
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

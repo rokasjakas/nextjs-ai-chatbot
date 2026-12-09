@@ -56,7 +56,7 @@ export function openPopover(anchor, build) {
   build(popover);
   popover.classList.remove('hidden');
   const r = anchor.getBoundingClientRect();
-  const pw = 240, ph = popover.offsetHeight;
+  const pw = Math.max(240, popover.offsetWidth), ph = popover.offsetHeight;
   let x = Math.min(window.innerWidth - pw - 8, r.left);
   let y = r.bottom + 4;
   if (y + ph > window.innerHeight - 8) y = r.top - ph - 4;

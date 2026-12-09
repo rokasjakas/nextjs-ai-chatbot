@@ -179,6 +179,65 @@ ipcMain.handle('file:open-json', async () => {
   return fs.readFileSync(r.filePaths[0], 'utf8');
 });
 
+// ----------------------------------------------------- shows (whole sessions) ---
+// Shows live in Documents/Resonance/Shows as .rshow files (JSON). Recent shows are remembered in the app's data
+// folder. Writes go to a temp file first and are then renamed, so a crash never leaves half a show behind.
+const SHOW_EXT = '.rshow';
+const showsDir = () => { const d = path.join(app.getPath('documents'), 'Resonance', 'Shows'); fs.mkdirSync(d, { recursive: true }); return d; };
+const recentFile = () => path.join(app.getPath('userData'), 'recent-shows.json');
+function readRecent() { try { return JSON.parse(fs.readFileSync(recentFile(), 'utf8')).filter((r) => r && r.path); } catch (_) { return []; } }
+function addRecent(p) {
+  const list = readRecent().filter((r) => path.resolve(r.path) !== path.resolve(p));
+  list.unshift({ path: p, name: path.basename(p).replace(/\.(rshow|json)$/i, ''), time: Date.now() });
+  try { fs.writeFileSync(recentFile(), JSON.stringify(list.slice(0, 20), null, 1)); } catch (_) {}
+  try { app.addRecentDocument(p); } catch (_) {}
+}
+function writeAtomic(p, text) {
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  const tmp = p + '.tmp';
+  fs.writeFileSync(tmp, text, 'utf8');
+  try { if (fs.existsSync(p)) fs.copyFileSync(p, p + '.bak'); } catch (_) {}
+  fs.renameSync(tmp, p);
+}
+const statOf = (p) => { try { const st = fs.statSync(p); return { exists: true, mtime: st.mtimeMs, size: st.size }; } catch (_) { return { exists: false }; } };
+ipcMain.handle('show:list', () => {
+  const dir = showsDir();
+  let files = [];
+  try {
+    files = fs.readdirSync(dir).filter((f) => /\.(rshow|json)$/i.test(f)).map((f) => { const p = path.join(dir, f); return { path: p, name: f.replace(/\.(rshow|json)$/i, ''), ...statOf(p) }; })
+      .sort((a, b) => b.mtime - a.mtime);
+  } catch (_) {}
+  return { dir, recent: readRecent().map((r) => ({ ...r, ...statOf(r.path) })), files };
+});
+ipcMain.handle('show:read', (_e, p) => { const text = fs.readFileSync(p, 'utf8'); addRecent(p); return { path: p, text }; });
+ipcMain.handle('show:write', (_e, { path: p, json }) => { writeAtomic(p, json); addRecent(p); return p; });
+ipcMain.handle('show:save-as', async (_e, { name, json }) => {
+  const r = await dialog.showSaveDialog(mainWin, {
+    defaultPath: path.join(showsDir(), (name || 'My show').replace(/[\\/:*?"<>|]/g, '_') + SHOW_EXT),
+    filters: [{ name: 'Resonance show', extensions: ['rshow'] }, { name: 'Resonance project (old)', extensions: ['json'] }],
+  });
+  if (r.canceled || !r.filePath) return null;
+  writeAtomic(r.filePath, json); addRecent(r.filePath);
+  return r.filePath;
+});
+ipcMain.handle('show:open-dialog', async () => {
+  const r = await dialog.showOpenDialog(mainWin, { defaultPath: showsDir(), properties: ['openFile'], filters: [{ name: 'Resonance show', extensions: ['rshow', 'json'] }] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const p = r.filePaths[0];
+  const text = fs.readFileSync(p, 'utf8'); addRecent(p);
+  return { path: p, text };
+});
+ipcMain.handle('show:forget', (_e, p) => {
+  const list = readRecent().filter((r) => path.resolve(r.path) !== path.resolve(p));
+  try { fs.writeFileSync(recentFile(), JSON.stringify(list, null, 1)); } catch (_) {}
+  return true;
+});
+ipcMain.handle('show:reveal', (_e, p) => { if (p && fs.existsSync(p)) shell.showItemInFolder(p); else shell.openPath(showsDir()); return true; });
+// a show double-clicked in Explorer: the path arrives on the command line (first start) or via second-instance
+const showFromArgs = (argv) => argv.slice(1).find((a) => /\.(rshow)$/i.test(a) && fs.existsSync(a)) || null;
+let pendingShow = showFromArgs(process.argv);
+ipcMain.handle('show:pending', () => { const p = pendingShow; pendingShow = null; return p; });
+
 // ---------------------------------------------------------- updates -----
 let updater = null;
 function setupUpdater() {
@@ -350,6 +409,13 @@ app.commandLine.appendSwitch('enable-zero-copy');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+
+// one Resonance at a time: a second start (e.g. double-clicking a show) hands its file to the running window
+if (!app.requestSingleInstanceLock()) app.quit();
+app.on('second-instance', (_e, argv) => {
+  const p = showFromArgs(argv);
+  if (mainWin) { if (mainWin.isMinimized()) mainWin.restore(); mainWin.focus(); if (p) mainWin.webContents.send('show:open-file', p); }
+});
 
 app.whenReady().then(() => {
   registerAppProtocol();

@@ -41,6 +41,17 @@ contextBridge.exposeInMainWorld('resonanceNative', {
   openJSON: () => ipcRenderer.invoke('file:open-json'),
   version: () => ipcRenderer.invoke('app:version'),
   sysStats: () => ipcRenderer.invoke('sys:stats'),
+  shows: {
+    list: () => ipcRenderer.invoke('show:list'),
+    read: (p) => ipcRenderer.invoke('show:read', p),
+    write: (p, json) => ipcRenderer.invoke('show:write', { path: p, json }),
+    saveAs: (name, json) => ipcRenderer.invoke('show:save-as', { name, json }),
+    openDialog: () => ipcRenderer.invoke('show:open-dialog'),
+    forget: (p) => ipcRenderer.invoke('show:forget', p),
+    reveal: (p) => ipcRenderer.invoke('show:reveal', p),
+    pending: () => ipcRenderer.invoke('show:pending'),
+    onOpenFile: (fn) => ipcRenderer.on('show:open-file', (_e, p) => fn(p)),
+  },
   timecode: {
     artnetStart: (port) => ipcRenderer.invoke('tc:artnet-start', port),
     artnetStop: () => ipcRenderer.invoke('tc:artnet-stop'),
