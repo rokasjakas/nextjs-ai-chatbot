@@ -8,7 +8,7 @@ uniform sampler2D uTex, uPrev;
 uniform vec2 uRes;
 uniform float uTime, uBass, uMid, uHigh, uLevel, uBeat;
 uniform float uKick, uKickN, uBeats, uEnergy, uTone, uDrop;
-uniform float uP[16];
+uniform float uP[24];
 uniform vec2 uCol; // saturation x brightness of the effect's hue-only colour (1, 1 = full colour)
 #define PI 3.14159265
 #define TAU 6.2831853

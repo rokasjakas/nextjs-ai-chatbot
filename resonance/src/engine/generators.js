@@ -17,7 +17,7 @@ uniform float uTime, uBass, uMid, uHigh, uLevel, uBeat, uPhase;
 // uEnergy: slow loudness, uTone: 0 bassy .. 1 bright sound, uDrop: 1 right after a drop then decays
 uniform float uKick, uKickN, uBeats, uEnergy, uTone, uDrop;
 uniform sampler2D uSpec, uWave;
-uniform float uP[16];
+uniform float uP[24];
 #define PI 3.14159265
 #define TAU 6.2831853
 float hash(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }

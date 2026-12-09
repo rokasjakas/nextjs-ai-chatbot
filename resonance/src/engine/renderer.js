@@ -330,7 +330,7 @@ export class Renderer {
     this.accA.clear(0, 0, 0, 1);
     let acc = this.accA, accNext = this.accB;
     const anySolo = layers.some((l) => l.solo);
-    const uP = this._uP || (this._uP = new Float32Array(16));
+    const uP = this._uP || (this._uP = new Float32Array(24));
     const gspeed = master.speed.evaluate(m);
     const baseW = this.sw, baseH = this.sh;
 
@@ -662,7 +662,7 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
     const need = layer.patchPreviews ? null : P.upstream(out.id);
     // the composition view's node squares: render the nodes they show too
     if (need && layer.compPreviews) for (const id of layer.compPreviews.keys()) if (!need.has(id) && P.nodes.has(id)) for (const u of P.upstream(id)) need.add(u);
-    const uP = this._nodeP || (this._nodeP = new Float32Array(16));
+    const uP = this._nodeP || (this._nodeP = new Float32Array(24));
     const uC = this._nodeC || (this._nodeC = new Float32Array(12));
     layer.nodeErrors = null;
     // patch faders + bump buttons (hold = 100 %, release fades out)
@@ -694,7 +694,7 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
       try { p = this.getProgram('node:' + def.type, () => def.fs); } catch (e) { (layer.nodeErrors ||= {})[n.id] = e.message; continue; }
       if (!p) continue;
       uP.fill(0);
-      def.params.forEach((d, i) => { if (i < 16) uP[i] = P.paramValue(n, d.key, m); });
+      def.params.forEach((d, i) => { if (i < 24) uP[i] = P.paramValue(n, d.key, m); });
       let camTex = null;
       if (def.camera) {
         camTex = this.cameraFrame(ns, Math.round(uP[0]) - 1, layer, n.id);

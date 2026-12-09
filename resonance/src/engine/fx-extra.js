@@ -320,14 +320,42 @@ void main(){
       OPT('react', 'Clone reaction', ['Light up', 'Colour shift', 'Size pump', 'Blink off', 'Brightness']),
       OPT('trig', 'Reacts to', ['Kick', 'Snare / tempo beat', 'Level', 'Bass', 'Random flicker']),
       P('chance', 'Clones that react', 0, 1, 0.25), P('decay', 'Reaction decay (s)', 0.05, 1.5, 0.35), P('hue', 'Light / shift colour', 0, 1, 0.0),
-      OPT('cut', 'Cut-out by', ['Alpha', 'Brightness']), P('bob', 'Clone bob', 0, 1, 0.2), P('zoom', 'Zoom into the picture', 1, 4, 2.2)],
+      OPT('cut', 'Cut-out by', ['Alpha', 'Brightness']), P('bob', 'Clone bob', 0, 1, 0.2), P('zoom', 'Zoom into the picture', 1, 4, 2.2),
+      P('count', 'Clones shown', 0, 72, 72, { int: true }), P('hide', 'Hide clones with music', 0, 1, 0),
+      OPT('hideBy', 'Hide on', ['Kick', 'Tempo beat', 'Bass', 'Level', 'Drop', 'Random flicker'])],
     frag: `
+// order in which clones appear when "Clones shown" goes up: a fixed random order, the inner ones first,
+// the half-visible ones at the left / right edge last
+float cloneRank(int r, int c, int rows, int cols){
+  bool edge = c < 0 || c >= cols;
+  float h = hash1(float(r*16 + c + 1)*3.17), rk = 0.0;
+  for(int r2 = 0; r2 < 6; r2++){
+    if(r2 >= rows) break;
+    for(int c2 = -1; c2 < 11; c2++){
+      if(c2 > cols) break;
+      bool e2 = c2 < 0 || c2 >= cols;
+      if(e2 && !edge) continue;
+      if((!e2 && edge) || hash1(float(r2*16 + c2 + 1)*3.17) < h) rk += 1.0;
+    }
+  }
+  return rk;
+}
 float cut(vec4 c){ return int(uP[11]+0.5) == 1 ? clamp(luma(c.rgb)*3.0, 0.0, 1.0) : c.a; }
 void main(){
   int cols = int(uP[0]+0.5), rows = int(uP[1]+0.5), react = int(uP[6]+0.5), trig = int(uP[7]+0.5);
   float W = uP[2]/float(cols);                 // clone box width (uv), height = W (same aspect as the picture)
   vec3 rgb = vec3(0.0); float al = 0.0;
   vec3 hc = hsv2rgb(vec3(uP[10], 0.75, 1.0));
+  bool counted = uP[14] < float(rows*(cols + 2)) - 0.5;
+  int hb = int(uP[16] + 0.5);
+  // how strong the music hides clones right now, and which clones (a new choice on every hit)
+  float hs = 0.0, hseed = 0.0;
+  if(hb == 0){ hs = exp(-uKick/uP[9]); hseed = floor(uKickN); }
+  else if(hb == 1){ hs = exp(-fract(uBeats)*0.5/uP[9]); hseed = floor(uBeats); }
+  else if(hb == 2) hs = smoothstep(0.05, 0.8, uBass);
+  else if(hb == 3) hs = smoothstep(0.03, 0.6, uLevel);
+  else if(hb == 4) hs = uDrop;
+  else { hs = 1.0; hseed = floor(uTime*8.0); }
   for(int r = 0; r < 6; r++){
     if(r >= rows) break;
     float back = rows > 1 ? float(rows - 1 - r)/float(rows - 1) : 0.0;  // 1 = back row
@@ -351,8 +379,14 @@ void main(){
       float bob = sin(uTime*(1.1 + hash1(id)*0.8) + id)*0.006*uP[12];
       vec2 luv = (vUv - vec2(xc, yc + bob))/(ws*uP[13]) + 0.5;
       if(luv.x < 0.0 || luv.x > 1.0 || luv.y < 0.0 || luv.y > 1.0) continue;
+      if(counted && cloneRank(r, c, rows, cols) >= uP[14] - 0.5) continue;
       vec4 s = tx(luv);
       float a = cut(s);
+      if(uP[15] > 0.001){
+        float pick = hash1(id*4.71 + hseed*5.37);
+        if(hb >= 2 && hb <= 4) a *= 1.0 - smoothstep(0.0, 0.08, uP[15]*hs - pick);     // louder = more clones gone
+        else a *= 1.0 - step(pick, uP[15])*hs;                                          // a new set vanishes on each hit
+      }
       vec3 cc = s.rgb*(1.0 - back*uP[4]*0.35);
       if(react == 0) cc = mix(cc, mix(hc, vec3(1.0), 0.85), min(1.0, e*1.15));
       else if(react == 1){ vec3 hh = rgb2hsv(max(cc, 0.0)); hh.x = fract(hh.x + uP[10] + 0.5*e*hash1(id*5.3)); cc = mix(cc, hsv2rgb(hh), min(1.0, e*1.5)); }
