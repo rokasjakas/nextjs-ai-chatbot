@@ -1,6 +1,7 @@
 // Generators added in 0.4: lightning, iridescent gradient, neon fur, chrome crown, chrome liquid, liquid rings, HUD.
 // Same contract as generators.js: PRELUDE + frag, params -> uP[0..7].
 // Extra audio uniforms: uKick (s since beat), uKickN (beat counter), uBeats (tempo clock), uEnergy, uTone, uDrop.
+import { HUMAN_GLSL, poseTable } from './human-shape.js';
 const P = (key, label, min, max, value, extra = {}) => ({ key, label, min, max, value, ...extra });
 const OPT = (key, label, options, value = 0) => ({ key, label, min: 0, max: options.length - 1, value, int: true, options: options.map((o, i) => [i, o]) });
 
@@ -1077,77 +1078,166 @@ void main(){
   },
   // ------------------------------------------------------------------ Human Silhouette
   {
-    // a bald human bust facing the camera: dark body with a coloured rim light, glowing eyes, outer glow;
-    // "Light up" fills the body bright (kick / bass / level can do it). Its alpha is the body, so the
-    // Clone / Crowd effect can stack it into rows that hide each other.
+    // anatomical human figures (smooth outlines, jointed limbs): athletic / slim / mannequin torso / side profile /
+    // robot, in a few poses, drawn in different looks (rim-lit solid, glowing veins, cyber plating, starry white,
+    // pixel dissolve). "Light up" fills the body bright on kick / bass / level / drop. Its alpha is the body, so
+    // the Clone / Crowd effect can stack it into rows.
     id: 'silhouette', name: 'Human Silhouette',
     params: [
       P('scale', 'Size', 0.3, 2.5, 1), P('x', 'Position X', -1, 1, 0, { motion: true }), P('y', 'Position Y', -1, 1, 0, { motion: true }),
-      P('body', 'Body brightness', 0, 1, 0.03), P('rimHue', 'Light colour', 0, 1, 0.0), P('rim', 'Rim light', 0, 3, 1.2),
-      P('glow', 'Outer glow', 0, 3, 1), P('eyes', 'Eye glow', 0, 3, 1.4), P('eyeHue', 'Eye colour', 0, 1, 0.0),
+      P('body', 'Body brightness', 0, 1, 0.03), P('rimHue', 'Light colour', 0, 1, 0.0), P('rim', 'Rim light / lines', 0, 3, 1.2),
+      P('glow', 'Outer glow', 0, 3, 1), P('eyes', 'Eye glow', 0, 3, 0), P('eyeHue', 'Eye colour', 0, 1, 0.0),
       P('lit', 'Light up', 0, 1, 0), OPT('litOn', 'Light up on', ['Off', 'Kick', 'Bass', 'Level', 'Drop']),
-      P('decay', 'Light-up decay (s)', 0.05, 1.5, 0.35), P('sway', 'Breathing / sway', 0, 2, 0.6), P('arms', 'Arm pose', 0, 1, 0.5),
+      P('decay', 'Light-up decay (s)', 0.05, 1.5, 0.35), P('sway', 'Breathing / sway', 0, 2, 0.6),
+      OPT('pose', 'Pose', ['Standing', 'Palms out', 'Arms open (floating)', 'Arms raised', 'Walking'], 1),
+      OPT('figure', 'Figure', ['Athletic', 'Slim', 'Mannequin torso', 'Side profile', 'Robot (side)']),
+      OPT('look', 'Look', ['Solid + rim light', 'Light veins', 'Cyber plating', 'Starry white', 'Pixel dissolve']),
     ],
     frag: LIB + `
 float smin(float a, float b, float k){ float h = clamp(0.5 + 0.5*(b - a)/k, 0.0, 1.0); return mix(b, a, h) - k*h*(1.0 - h); }
-float cap(vec2 p, vec2 a, vec2 b, float r){ vec2 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba)/dot(ba, ba), 0.0, 1.0); return length(pa - ba*h) - r; }
-float ell(vec2 p, vec2 r){ float k0 = length(p/r), k1 = length(p/(r*r)); return k0*(k0 - 1.0)/max(k1, 1e-5); }
-// torso and arms apart: the arm edges are drawn as rim lines across the body
-float rcone(vec2 p, vec2 a, vec2 b, float r1, float r2){ vec2 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba)/dot(ba, ba), 0.0, 1.0); return length(pa - ba*h) - mix(r1, r2, h); }
-void body(vec2 p, float pose, out float torso, out float arms){
-  float head = ell(p - vec2(0.0, 0.66), vec2(0.13, 0.165));
-  float jaw = ell(p - vec2(0.0, 0.58), vec2(0.095, 0.105));
-  float neck = rcone(p, vec2(0.0, 0.52), vec2(0.0, 0.36), 0.064, 0.085);
-  vec2 ap = vec2(abs(p.x), p.y);
-  // sloped shoulders (trapezius) into round deltoids, a chest that narrows a little to the waist
-  float trap = rcone(ap, vec2(0.06, 0.37), vec2(0.3, 0.25), 0.05, 0.075);
-  float delt = length(ap - vec2(0.33, 0.17)) - 0.1;
-  float chest = rcone(p, vec2(0.0, 0.2), vec2(0.0, -0.35), 0.29, 0.25);
-  float waist = rcone(p, vec2(0.0, -0.35), vec2(0.0, -1.3), 0.25, 0.27);
-  float t = smin(smin(head, jaw, 0.05), neck, 0.04);
-  t = smin(t, smin(trap, delt, 0.06), 0.05);
-  t = smin(t, smin(chest, waist, 0.06), 0.07);
-  // arms hang close to the body; Arm pose brings the hands to the front
-  vec2 S = vec2(0.345, 0.12), E = vec2(mix(0.39, 0.37, pose), -0.36), H = mix(vec2(0.4, -0.82), vec2(0.17, -0.66), pose);
-  float a = smin(rcone(ap, S, E, 0.09, 0.07), rcone(ap, E, H, 0.068, 0.05), 0.02);
-  torso = t; arms = a;
+` + HUMAN_GLSL + poseTable('SP', ['stand', 'palms', 'open', 'raised', 'walk']) + `
+int FIG, POSE;
+float U; vec2 C0; vec4 AR, AL; float WF;
+// body at screen point p: distance (body units) of the whole figure, the trunk and the arms; b = body coords
+float bodyAt(vec2 p, out float core, out float arms, out vec2 b){
+  b = p/U + C0;
+  if(FIG >= 3){
+    float wf = FIG == 4 ? 0.8 : 1.0;
+    vec2 q = vec2(b.x/wf, b.y);
+    core = hSide(q)*wf; arms = hSideArm(q)*wf;
+    if(FIG == 4){
+      // robot: a thin neck rod, segments cut apart at the joints
+      core = max(core, -max(abs(b.y - 6.72) - 0.2, -(abs(b.x - 0.02) - 0.08)));
+      core = min(core, length(vec2(b.x - 0.02, (b.y - 6.72)*0.35)) - 0.075);
+      for(int i = 0; i < 4; i++){ float g = i == 0 ? 3.92 : i == 1 ? 2.12 : i == 2 ? 0.42 : 5.0; core = max(core, -(abs(b.y - g) - 0.03)); }
+      arms = max(arms, -(abs(b.y - 4.78) - 0.03)); arms = max(arms, -(abs(b.y - 3.72) - 0.025));
+    }
+  } else {
+    hFront(b, AR, AL, WF, core, arms);
+    if(FIG == 2){ core = smin(core, length(max(abs(b - vec2(0.0, 3.62)) - vec2(0.42, 0.3), 0.0)) - 0.05, 0.15); core = max(core, 3.3 - b.y); arms = 1e5; }    // mannequin: no arms, legs cut off
+  }
+  return smin(core, arms, 0.03);
 }
 void main(){
   vec2 uv = vUv; float asp = uRes.x/uRes.y;
+  FIG = int(uP[14] + 0.5); POSE = int(uP[13] + 0.5);
+  int look = int(uP[15] + 0.5);
   vec2 p = (uv - 0.5)*2.0; p.x *= asp;
   p -= vec2(uP[1], uP[2]);
-  // breathing / sway
   float sw = uP[12];
   p.x += sin(uTime*0.7)*0.012*sw*(p.y + 1.0);
   p.y -= sin(uTime*1.6)*0.006*sw;
-  p /= uP[0];
-  p.y += 0.25;
-  float torso, arms; body(p, uP[13], torso, arms);
-  float d = min(torso, arms);
-  float px = 2.0/uRes.y/uP[0];
-  float inside = 1.0 - smoothstep(-px, px, d);
-  vec3 lc = hsv(uP[4], 0.92, 1.0), ec = hsv(uP[8], 0.85, 1.0);
+  // framing: the whole figure fits the height
+  U = 1.8/8.0; C0 = vec2(0.0, 4.0);
+  if(FIG == 2){ U = 1.8/5.0; C0 = vec2(0.0, 5.55); }
+  else if(FIG < 2 && POSE == 3){ U = 1.8/10.0; C0 = vec2(0.0, 5.0); }
+  if(FIG >= 3) C0.x = 0.05;
+  U *= uP[0];
+  WF = FIG == 1 ? 0.84 : 1.0;
+  AR = SPR[POSE]; AL = SPL[POSE];
+  float br = sin(uTime*1.6)*0.03*sw;
+  AR.x += br; AL.x += br;
   // light up: a manual amount or a hit of the chosen audio, fading over Decay
   int on = int(uP[10] + 0.5);
   float e = on == 1 ? exp(-uKick/uP[11]) : on == 2 ? uBass : on == 3 ? uLevel : on == 4 ? uDrop : 0.0;
   float lit = clamp(uP[9] + e, 0.0, 1.0);
-  // rim light: thin bright edge inside the outline + the arm edges across the body
-  float rim = exp(-abs(d)/(px*2.5))*0.9 + exp(-max(-d, 0.0)/0.025)*0.35;
-  float armLine = exp(-abs(arms)/(px*1.8))*(1.0 - smoothstep(-px, px, torso))*0.7;
-  vec3 col = vec3(uP[3])*inside + lc*(rim + armLine)*uP[5]*inside;
+  // pixel dissolve: the picture is made of square cells; cells on the right drift away to the right
+  float cellA = 1.0, cellShade = 1.0;
+  vec2 ps = p;
+  if(look == 4){
+    float cs = 0.022*uP[0];
+    vec2 cid = floor(p/cs), cc = (cid + 0.5)*cs;
+    float h = hash(cid), h2 = hash(cid + 7.3), tq = floor(uTime*12.0);
+    float side = smoothstep(-0.15*uP[0], 0.45*uP[0], cc.x + (h2 - 0.5)*0.2);   // how far into the dissolving side
+    float drift = side*pow(h, 2.0)*(0.55 + 0.5*e)*uP[0];
+    ps = cc - vec2(drift, 0.0);
+    cellA = step(h2*0.9, 1.0 - side*0.8)*(1.0 - step(0.985, hash(cid + tq)));
+    cellShade = 0.15 + 0.85*hash(cid + 3.1);
+    // thin gaps between cells
+    vec2 f = abs(fract(p/cs) - 0.5);
+    cellA *= 1.0 - step(0.44, max(f.x, f.y))*step(0.6, h2);
+  }
+  float core, arms; vec2 b;
+  float dU = bodyAt(ps, core, arms, b);
+  float d = dU*U, torso = core*U, armS = arms*U;
+  float px = 2.0/uRes.y;
+  float inside = 1.0 - smoothstep(-px, px, d);
+  if(look == 4) inside = step(d, 0.0)*cellA;
+  vec3 lc = hsv(uP[4], 0.92, 1.0), ec = hsv(uP[8], 0.85, 1.0);
+  float din = max(-d, 0.0);
+  vec3 col; float extraA = 0.0;
+  float rim = exp(-abs(d)/(px*2.5))*0.9 + exp(-din/0.02)*0.3;
+  float armLine = exp(-abs(armS)/(px*1.8))*(1.0 - smoothstep(-px, px, torso))*0.7;
+  if(look == 0){
+    col = vec3(uP[3]) + lc*(rim + armLine)*uP[5];
+  } else if(look == 1){
+    // glowing veins: a burst at the base of the neck, cracks running out of it and long streaks down the body
+    vec2 q = b - vec2(0.0, 6.3);
+    float r = length(q), an = atan(q.x, q.y);
+    float n1v = noise(vec2(an*4.0 + fbm(b*1.3)*1.5, log(r + 0.2)*2.5 - uTime*0.15));
+    float rad = smoothstep(0.9, 0.985, 1.0 - abs(2.0*n1v - 1.0))*exp(-r*0.55);
+    float n2v = noise(vec2(b.x*2.6 + (fbm(b*0.7 + 3.0) - 0.5)*3.0, b.y*0.45));
+    float str = smoothstep(0.94, 0.995, 1.0 - abs(2.0*n2v - 1.0))*smoothstep(0.0, 0.15, din/U)*0.8;
+    float burst = exp(-r/0.32)*1.4 + exp(-r/1.1)*0.25;
+    float v = (rad + str + burst)*(0.75 + 0.6*e);
+    col = vec3(uP[3]) + mix(vec3(1.0), lc, 0.25)*v*uP[5] + lc*rim*0.35*uP[5];
+  } else if(look == 2){
+    // cyber plating: white bands that follow the outline, broken into panels, rings at the joints
+    float f = fract(-dU*2.4 + 0.18*sin(b.y*2.2 + b.x*4.0));
+    float band = smoothstep(0.09, 0.03, abs(f - 0.5) - 0.05)*step(0.42, noise(b*vec2(1.2, 2.2) + 5.0));
+    band *= smoothstep(0.03, 0.08, -dU);
+    float ring = 0.0;
+    if(FIG < 3){
+      for(int k = 0; k < 4; k++){
+        for(int sd = 0; sd < 2; sd++){
+          vec4 a = sd == 0 ? AR : AL; float sg = sd == 0 ? 1.0 : -1.0;
+          vec2 J = hJoint(k, sg, a, WF);
+          float rr = length(b - J);
+          ring = max(ring, smoothstep(0.035, 0.0, abs(rr - 0.13) - 0.025) + smoothstep(0.05, 0.0, rr - 0.04)*0.8);
+        }
+      }
+    } else {
+      for(int k = 0; k < 4; k++){
+        vec2 J = k == 0 ? vec2(0.0, 5.92) : k == 1 ? vec2(0.08, 4.78) : k == 2 ? vec2(0.02, 2.12) : vec2(0.38, 7.45);
+        ring = max(ring, smoothstep(0.035, 0.0, abs(length(b - J) - 0.13) - 0.022));
+      }
+    }
+    // chest plate and the face visor
+    float visor = FIG < 3 ? smoothstep(0.04, 0.0, abs(length((b - vec2(0.0, 7.55))*vec2(1.0, 0.7)) - 0.24) - 0.02)*step(b.y, 7.62) : 0.0;
+    float plate = smoothstep(0.04, 0.0, abs(length((vec2(abs(b.x), b.y) - vec2(0.45, 5.6))*vec2(1.0, 1.4)) - 0.34) - 0.025)*step(b.y, 5.75);
+    float v = max(max(band, ring), max(visor, plate*step(float(FIG), 2.5)));
+    col = vec3(uP[3]) + mix(vec3(1.0), lc, 0.2)*v*uP[5]*(0.8 + 0.5*e) + lc*rim*0.5*uP[5];
+  } else if(look == 3){
+    // starry white: a pale body with dark speckles (denser on the chest and legs), stars around it
+    float sp = step(0.975, hash(floor(b*26.0)))*smoothstep(0.6, 0.2, abs(b.x)*0.5 + noise(b*1.7)*0.6);
+    float sp2 = step(0.992, hash(floor(b*40.0) + 3.0));
+    vec3 white = mix(vec3(0.95), lc, 0.12 + 0.2*e);
+    col = white*(1.0 - 0.85*max(sp, sp2));
+    vec2 sc = floor(uv*uRes/3.0);
+    float star = step(0.9965, hash(sc))*(0.5 + 0.5*sin(uTime*2.0 + hash(sc + 1.0)*20.0));
+    extraA = star*(1.0 - inside);
+    col = mix(vec3(1.0)*star, col, inside);
+  } else {
+    col = vec3(mix(0.02, 0.38, 1.0 - cellShade)*(0.4 + uP[3]*10.0)) + lc*rim*0.25*uP[5];
+  }
   // lit body: bright, slightly pink-white with a coloured edge
   vec3 litc = mix(lc, vec3(1.0), 0.82);
-  col = mix(col, litc*(0.9 + 0.1*exp(-max(-d, 0.0)/0.05)) + lc*exp(-max(-d,0.0)/0.03)*0.4, lit*inside);
-  // eyes: two horizontal slits
-  vec2 ep = vec2(abs(p.x) - 0.052, p.y - 0.615);
-  float eye = exp(-(ep.x*ep.x/0.0006 + ep.y*ep.y/0.00004));
-  float eyeG = exp(-length(ep*vec2(0.8, 1.6))/0.03)*0.35;
-  col += (ec*0.6 + 0.4)*eye*uP[7]*(1.0 - lit*0.7) + ec*eyeG*uP[7]*(1.0 - lit*0.5);
+  col = mix(col, litc*(0.9 + 0.1*exp(-din/0.05)) + lc*exp(-din/0.03)*0.4, lit*inside*(look == 3 ? 0.4 : 1.0));
+  col *= inside;
+  // eyes
+  float eyeG = 0.0;
+  if(uP[7] > 0.001 && FIG != 2){
+    vec2 ep = FIG >= 3 ? b - vec2(0.42, 7.44) : vec2(abs(b.x) - 0.13*WF, b.y - 7.43);
+    float eye = exp(-(ep.x*ep.x/0.004 + ep.y*ep.y/0.0005));
+    eyeG = exp(-length(ep*vec2(0.8, 1.6))/0.14)*0.35;
+    col += (ec*0.6 + 0.4)*eye*uP[7]*(1.0 - lit*0.7) + ec*eyeG*uP[7]*(1.0 - lit*0.5);
+  }
   // outer glow around the body (stronger when lit)
   float og = exp(-max(d, 0.0)/(0.05 + 0.08*lit))*(1.0 - inside);
-  float glow = og*(0.8 + 0.9*lit)*uP[6];
-  col += lc*glow;
-  float al = max(inside, clamp(glow*1.2 + eyeG*uP[7], 0.0, 1.0));
+  float glow = og*(0.8 + 0.9*lit)*uP[6]*(look == 4 ? 0.3 : 1.0);
+  vec3 gc = look == 3 ? mix(vec3(1.0), lc, 0.3) : lc;
+  col += gc*glow;
+  float al = max(max(inside, extraA), clamp(glow*1.2 + eyeG*uP[7], 0.0, 1.0));
   fragColor = vec4(clamp(col, 0.0, 1.0), al); }`,
   },
   // ------------------------------------------------------------------ Paper Figures
