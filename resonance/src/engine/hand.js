@@ -565,7 +565,7 @@ export class HandOfLight {
     if (this.error) throw new Error(this.error);
     if (!this.ready) { target.bind(); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); return; }
     // model choice: the hand, or another model in its place (loaded once, swapped in when ready)
-    const mi = Math.max(0, Math.min(6, Math.round(prm.model ?? 6)));
+    const mi = Math.max(0, Math.min(MODEL_NAMES.length - 1, Math.round(prm.model ?? 6)));
     if (mi !== this.modelIdx && !this.switching) {
       this.switching = true;
       (mi === 6 ? loadAsset() : this._standIn(mi)).then((as) => { this._freeMesh(); this._setup(as); this.modelIdx = mi; this.switching = false; })

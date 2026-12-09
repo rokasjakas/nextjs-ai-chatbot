@@ -1,12 +1,12 @@
 // Shared 3D model library: every 3D generator can pick any of the models the app ships with.
-// loadModel(i) -> Promise<{ V, F, N }>: positions normalised to height 2 (y -1..1), centred on x / z, facing +z;
+// loadModel(i) -> Promise<{ V, F, N, C? }> (C: rgba bytes per vertex, for the models that carry colours): positions normalised to height 2 (y -1..1), centred on x / z, facing +z;
 // F triangle indices (Uint32Array), N smooth vertex normals. decimate() thins a mesh down to a triangle budget.
 import { FACE_V, FACE_F } from './face-mesh.js';
 import { MODEL_V, MODEL_F } from './dface-model.js';
 
-export const MODEL_NAMES = ['Man (anatomy)', 'Man (mannequin)', 'Woman (wooden mannequin)', 'Man (wooden mannequin)', 'Head (digital face)', 'Face mask', 'Hand'];
+export const MODEL_NAMES = ['Man (anatomy)', 'Man (mannequin)', 'Woman (wooden mannequin)', 'Man (wooden mannequin)', 'Head (digital face)', 'Face mask', 'Hand', 'Robot (woman)'];
 export const MODEL_BODY = 4;            // the first four are the rigged bodies of body.bin
-export const MODEL_HEAD = 4, MODEL_FACE = 5, MODEL_HAND = 6;
+export const MODEL_HEAD = 4, MODEL_FACE = 5, MODEL_HAND = 6, MODEL_ROBOT = 7;
 const BODY_KEYS = ['anatomy', 'mannequin', 'woodF', 'woodM'];
 
 export function normalise(pos, scale = 1) {
@@ -37,16 +37,21 @@ export function vertexNormals(V, F) {
 }
 
 // vertex clustering on a grid: cells of size `cell` merge their vertices into one (the average)
-function cluster(V, F, cell) {
-  const n = V.length / 3, map = new Map(), rep = new Int32Array(n), acc = [];
+function cluster(V, F, cell, C) {
+  const n = V.length / 3, map = new Map(), rep = new Int32Array(n), acc = [], cacc = [];
   for (let i = 0; i < n; i++) {
     const key = Math.floor(V[i * 3] / cell + 4096) * 67108864 + Math.floor(V[i * 3 + 1] / cell + 4096) * 8192 + Math.floor(V[i * 3 + 2] / cell + 4096);
     let id = map.get(key);
-    if (id === undefined) { id = acc.length / 4; map.set(key, id); acc.push(0, 0, 0, 0); }
+    if (id === undefined) { id = acc.length / 4; map.set(key, id); acc.push(0, 0, 0, 0); if (C) cacc.push(0, 0, 0); }
     rep[i] = id; acc[id * 4] += V[i * 3]; acc[id * 4 + 1] += V[i * 3 + 1]; acc[id * 4 + 2] += V[i * 3 + 2]; acc[id * 4 + 3]++;
+    if (C) { cacc[id * 3] += C[i * 4]; cacc[id * 3 + 1] += C[i * 4 + 1]; cacc[id * 3 + 2] += C[i * 4 + 2]; }
   }
   const m = acc.length / 4, NV = new Float32Array(m * 3);
-  for (let i = 0; i < m; i++) { const c = acc[i * 4 + 3]; NV[i * 3] = acc[i * 4] / c; NV[i * 3 + 1] = acc[i * 4 + 1] / c; NV[i * 3 + 2] = acc[i * 4 + 2] / c; }
+  const NC = C ? new Uint8Array(m * 4) : null;
+  for (let i = 0; i < m; i++) {
+    const c = acc[i * 4 + 3]; NV[i * 3] = acc[i * 4] / c; NV[i * 3 + 1] = acc[i * 4 + 1] / c; NV[i * 3 + 2] = acc[i * 4 + 2] / c;
+    if (NC) { NC[i * 4] = cacc[i * 3] / c; NC[i * 4 + 1] = cacc[i * 3 + 1] / c; NC[i * 4 + 2] = cacc[i * 3 + 2] / c; NC[i * 4 + 3] = 255; }
+  }
   const seen = new Set(), NF = [];
   for (let t = 0; t < F.length; t += 3) {
     const a = rep[F[t]], b = rep[F[t + 1]], c = rep[F[t + 2]];
@@ -55,17 +60,34 @@ function cluster(V, F, cell) {
     if (seen.has(key)) continue;
     seen.add(key); NF.push(a, b, c);
   }
-  return { V: NV, F: Uint32Array.from(NF) };
+  return { V: NV, F: Uint32Array.from(NF), C: NC };
 }
 export function decimate(mesh, maxTris) {
   if (mesh.F.length / 3 <= maxTris) return mesh;
   let lo = 0.002, hi = 0.5, best = null;
   for (let it = 0; it < 14; it++) {
-    const c = Math.sqrt(lo * hi), r = cluster(mesh.V, mesh.F, c);
+    const c = Math.sqrt(lo * hi), r = cluster(mesh.V, mesh.F, c, mesh.C);
     if (r.F.length / 3 > maxTris) lo = c; else { hi = c; best = r; }
   }
-  best ||= cluster(mesh.V, mesh.F, hi);
-  return { V: best.V, F: best.F, N: vertexNormals(best.V, best.F) };
+  best ||= cluster(mesh.V, mesh.F, hi, mesh.C);
+  return { V: best.V, F: best.F, N: vertexNormals(best.V, best.F), C: best.C };
+}
+
+// the robot (a static textured model; its texture is baked into vertex colours): see assets/robot.bin
+let ROBOT_P = null;
+export function loadRobot() {
+  ROBOT_P ||= fetch(new URL('../assets/robot.bin', import.meta.url)).then((r) => { if (!r.ok) throw new Error('robot.bin missing'); return r.arrayBuffer(); }).then((buf) => {
+    const hl = new DataView(buf).getUint32(0, true);
+    const hdr = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, hl)));
+    let o = 4 + hl;
+    const n = hdr.verts;
+    const pos = new Int16Array(buf, o, n * 3); o += n * 6; o += (n * 6) % 4 ? 2 : 0;
+    const nrm = new Int8Array(buf, o, n * 4); o += n * 4;
+    const col = new Uint8Array(buf, o, n * 4); o += n * 4;
+    const idx = new Uint32Array(buf, o, hdr.tris * 3);
+    return { hdr, pos, nrm, col, idx };
+  });
+  return ROBOT_P;
 }
 
 const CACHE = new Map();
@@ -81,6 +103,7 @@ export function loadModel(i) {
     });
   } else if (i === MODEL_HEAD) p = Promise.resolve({ V: normalise(MODEL_V), F: Uint32Array.from(MODEL_F) });
   else if (i === MODEL_FACE) p = Promise.resolve({ V: normalise(FACE_V), F: Uint32Array.from(FACE_F) });
+  else if (i === MODEL_ROBOT) p = loadRobot().then((r) => ({ V: normalise(r.pos), F: r.idx, C: r.col }));
   else p = import('./hand.js').then((h) => h.loadHandAsset()).then((a) => ({ V: normalise(a.pos), F: Uint32Array.from(a.idx) }));
   p = p.then((m) => ({ ...m, N: vertexNormals(m.V, m.F) }));
   CACHE.set(i, p);

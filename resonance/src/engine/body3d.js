@@ -9,9 +9,9 @@ import { Program, FULLSCREEN_VS, createTexture } from './gl.js';
 const P = (key, label, min, max, value, extra = {}) => ({ key, label, min, max, value, ...extra });
 const OPT = (key, label, options, value = 0) => ({ key, label, min: 0, max: options.length - 1, value, int: true, options: options.map((o, i) => [i, o]) });
 
-export const BODY_MODELS = ['Man (anatomy)', 'Mannequin (male)', 'Wooden mannequin (female)', 'Wooden mannequin (male)', 'Head (digital face)', 'Face mask', 'Hand'];
-const MODEL_KEYS = ['anatomy', 'mannequin', 'woodF', 'woodM', 'head', 'face', 'hand'];
-export const BODY_LOOKS = ['Solid + rim light', 'Light veins', 'Cyber plating', 'X-ray', 'Shaded 3D', 'Starry white', 'Pixel dissolve'];
+export const BODY_MODELS = ['Man (anatomy)', 'Mannequin (male)', 'Wooden mannequin (female)', 'Wooden mannequin (male)', 'Head (digital face)', 'Face mask', 'Hand', 'Robot (woman)'];
+const MODEL_KEYS = ['anatomy', 'mannequin', 'woodF', 'woodM', 'head', 'face', 'hand', 'robot'];
+export const BODY_LOOKS = ['Solid + rim light', 'Light veins', 'Cyber plating', 'X-ray', 'Shaded 3D', 'Starry white', 'Pixel dissolve', 'Model colours (robot)'];
 
 // ---------------------------------------------------------------- poses
 // every limb segment is a direction in the body frame: [abduction (sideways, away from the body), forward] degrees;
@@ -168,6 +168,13 @@ void main(){
   float dif = clamp(dot(n, normalize(vec3(-0.4, 0.6, 0.7))), 0.0, 1.0);
   o = vec4(1.0, rim, dif, uEye > 0.5 ? 1.0 : vId/255.0);
 }`;
+// model colours (the robot's texture, baked per vertex); other models are a plain light grey
+const VS_COL = VS.replace('layout(location=2) in vec3 aN;', 'layout(location=2) in vec3 aN; layout(location=3) in vec4 aCol;')
+  .replace('flat out float vId;', 'flat out float vId; out vec3 vCol;').replace('vId = aBW.w;', 'vId = aBW.w; vCol = aCol.rgb;');
+const FS_COL = `#version 300 es
+precision highp float;
+in vec3 vN; in vec3 vW; flat in float vId; in vec3 vCol; out vec4 o;
+void main(){ o = vec4(vCol, 1.0); }`;
 // inner layers: muscles (id + light), bones (rim)
 const FS_INNER = `#version 300 es
 precision highp float;
@@ -260,6 +267,9 @@ void main(){
   } else if(look == 4){
     vec3 base = uAnat > 0.5 && g1.g > 0.0 ? mix(vec3(0.55, 0.12, 0.1), lc, 0.3)*(0.35 + 0.9*g1.g) : mix(vec3(0.75), lc, 0.15)*(0.25 + 0.85*g0.b);
     col = base*(0.4 + uBody*1.5) + lc*rim*0.4*uLines + (uAnat > 0.5 ? (g2.r*vec3(0.5, 0.6, 1.0) + g2.g*vec3(1.0, 0.3, 0.25))*0.5 : vec3(0.0));
+  } else if(look == 7){
+    // the model's own colours, lit, with a little rim
+    col = g2.rgb*(0.3 + 0.85*g0.b)*(0.75 + uBody*3.0) + lc*rim*0.3*uLines;
   } else if(look == 5){
     float sp = step(0.972, hash(floor(vUv*uRes/3.0)))*(0.5 + 0.5*noise(vUv*7.0));
     col = mix(vec3(0.96), lc, 0.12 + 0.2*uKick)*(1.0 - 0.85*sp) - mx*0.3;
@@ -419,7 +429,7 @@ export { loadAsset as loadBodyAsset };
 const STATIC_P = {};
 function loadStatic(key) {
   if (STATIC_P[key]) return STATIC_P[key];
-  const idx = { head: 4, face: 5, hand: 6 }[key];
+  const idx = { head: 4, face: 5, hand: 6, robot: 7 }[key];
   STATIC_P[key] = Promise.all([loadAsset(), import('./models3d.js').then((M) => M.loadModel(idx))]).then(([hdr, mesh]) => {
     const ref = hdr.models.find((x) => x.name === 'mannequin');
     const n = mesh.V.length / 3, posA = new Int16Array(n * 3), bwA = new Uint8Array(n * 4);
@@ -427,12 +437,85 @@ function loadStatic(key) {
       posA[i * 3] = Math.round(mesh.V[i * 3] * 85 * 100); posA[i * 3 + 1] = Math.round((mesh.V[i * 3 + 1] + 1) * 85 * 100); posA[i * 3 + 2] = Math.round(mesh.V[i * 3 + 2] * 85 * 100);
       bwA[i * 4 + 3] = 1;
     }
+    if (key === 'robot') return robotModel(hdr, mesh);
     const m = { name: key, joints: ref.joints, rest: ref.rest, y0: 0, y1: 170, static: true,
       layers: [{ name: 'skin', type: 'tri', posA, idxA: mesh.F, bwA, verts: n, count: mesh.F.length, u32: true }] };
     hdr.models.push(m);
     return m;
   });
   return STATIC_P[key];
+}
+
+// the robot: a standing figure without a skeleton, rigged here onto the body rig (joints measured on the model,
+// cm, feet at 0): every vertex goes to the nearest limb (distance in units of that limb's thickness, so the
+// thick torso does not steal the arms), blended with the neighbouring bone near a joint. It carries its colours.
+const ROBOT_J = {
+  root: [0, 86, -2], waist: [0, 100, -2], chest: [0, 114, -2], neck: [0, 142, -2],
+  shL: [14, 132, -5], elL: [17, 108, -7.5], wrL: [19.3, 84, -2.5], tipL: [18, 70, -1.5],
+  shR: [-14, 132, -5], elR: [-17, 108, -7.5], wrR: [-19.3, 84, -2.5], tipR: [-18, 70, -1.5],
+  hipL: [7.5, 86, -3], knL: [6.5, 47, -5.5], anL: [6.5, 9, -7], toeL: [6.5, 1, 7],
+  hipR: [-7.5, 86, -3], knR: [-6.5, 47, -5.5], anR: [-6.5, 9, -7], toeR: [-6.5, 1, 7],
+};
+function robotModel(hdr, mesh) {
+  const J = ROBOT_J, top = [0, 168, -2];
+  // bone: [from, to, radius, parent]
+  const B = [[J.root, J.waist, 12, -1], [J.waist, J.chest, 10, 0], [J.chest, J.neck, 11, 1], [J.neck, top, 7, 2],
+    [J.shL, J.elL, 4.2, 2], [J.elL, J.wrL, 4, 4], [J.wrL, J.tipL, 4.5, 5], [J.shR, J.elR, 4.2, 2], [J.elR, J.wrR, 4, 7], [J.wrR, J.tipR, 4.5, 8],
+    [J.hipL, J.knL, 7.5, 0], [J.knL, J.anL, 5, 10], [J.anL, J.toeL, 4, 11], [J.hipR, J.knR, 7.5, 0], [J.knR, J.anR, 5, 13], [J.anR, J.toeR, 4, 14]];
+  const segD = (p, a, b) => {
+    const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], ap = [p[0] - a[0], p[1] - a[1], p[2] - a[2]];
+    const t = Math.max(0, Math.min(1, (ab[0] * ap[0] + ab[1] * ap[1] + ab[2] * ap[2]) / (ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2])));
+    return Math.hypot(ap[0] - ab[0] * t, ap[1] - ab[1] * t, ap[2] - ab[2] * t);
+  };
+  const n = mesh.V.length / 3, posA = new Int16Array(n * 3), bwA = new Uint8Array(n * 4), col = new Uint8Array(n * 4);
+  const lab = new Uint8Array(n), dist = new Float32Array(n * 16);
+  for (let i = 0; i < n; i++) {
+    const p = [mesh.V[i * 3] * 84, (mesh.V[i * 3 + 1] + 1) * 84, mesh.V[i * 3 + 2] * 84];
+    posA[i * 3] = Math.round(p[0] * 100); posA[i * 3 + 1] = Math.round(p[1] * 100); posA[i * 3 + 2] = Math.round(p[2] * 100);
+    let b0 = 0, d0 = 1e9;
+    for (let k = 0; k < 16; k++) { const d = segD(p, B[k][0], B[k][1]) / B[k][2]; dist[i * 16 + k] = d; if (d < d0) { d0 = d; b0 = k; } }
+    lab[i] = b0;
+    if (mesh.C) col.set(mesh.C.subarray(i * 4, i * 4 + 4), i * 4);
+  }
+  // clean the labels: a vertex follows the majority of its neighbours (removes stray islands, e.g. the inside of
+  // a hand that touches the thigh)
+  const F = mesh.F, nb = Array.from({ length: n }, () => []);
+  for (let t = 0; t < F.length; t += 3) for (let k = 0; k < 3; k++) { nb[F[t + k]].push(F[t + (k + 1) % 3], F[t + (k + 2) % 3]); }
+  const cnt = new Uint16Array(16);
+  for (let it = 0; it < 4; it++) {
+    const nl = lab.slice();
+    for (let i = 0; i < n; i++) {
+      if (!nb[i].length) continue;
+      cnt.fill(0); for (const j of nb[i]) cnt[lab[j]]++;
+      let best = lab[i], bc = cnt[lab[i]];
+      for (let k = 0; k < 16; k++) if (cnt[k] > bc) { bc = cnt[k]; best = k; }
+      if (bc > nb[i].length * 0.6) nl[i] = best;
+    }
+    lab.set(nl);
+  }
+  for (let i = 0; i < n; i++) {
+    const b0 = lab[i];
+    // the neighbour (parent or child) it bends with
+    let b1 = b0, d1 = 1e9;
+    for (let k = 0; k < 16; k++) if (k !== b0 && (B[k][3] === b0 || B[b0][3] === k) && dist[i * 16 + k] < d1) { d1 = dist[i * 16 + k]; b1 = k; }
+    // blend only around the joint itself (not along the side of the torso next to a hanging arm)
+    let w = 1;
+    if (b1 !== b0) {
+      const child = B[b1][3] === b0 ? b1 : b0, jp = B[child][0], r = B[child][2] * 1.8;
+      const dj = Math.hypot(posA[i * 3] / 100 - jp[0], posA[i * 3 + 1] / 100 - jp[1], posA[i * 3 + 2] / 100 - jp[2]);
+      if (dj < r) w = Math.max(0.5, Math.min(1, 0.5 + (d1 - dist[i * 16 + b0]) * 1.2));
+    }
+    bwA[i * 4] = b0; bwA[i * 4 + 1] = b1; bwA[i * 4 + 2] = Math.round((1 - w) * 255); bwA[i * 4 + 3] = b0 + 1;
+  }
+  // triangles that join limbs that are not next to each other (a hand resting on the thigh) would stretch: drop them
+  const rel = (a, b) => a === b || B[a][3] === b || B[b][3] === a || B[a][3] === B[b][3];
+  const keep = [];
+  for (let t = 0; t < F.length; t += 3) { const a = lab[F[t]], b = lab[F[t + 1]], c = lab[F[t + 2]]; if (rel(a, b) && rel(b, c) && rel(a, c)) keep.push(F[t], F[t + 1], F[t + 2]); }
+  const idxA = Uint32Array.from(keep);
+  const m = { name: 'robot', joints: J, rest: restVec(J), y0: 0, y1: 168,
+    layers: [{ name: 'skin', type: 'tri', posA, idxA, bwA, colA: col, verts: n, count: idxA.length, u32: true }] };
+  hdr.models.push(m);
+  return m;
 }
 
 function smoothNormals(pos, idx, n) {
@@ -455,7 +538,7 @@ export class HumanBody {
     this.progs = {
       skin: new Program(gl, VS, FS_SKIN, 'body-skin'), inner: new Program(gl, VS, FS_INNER, 'body-inner'),
       line: new Program(gl, VS, FS_LINE, 'body-line'), comp: new Program(gl, FULLSCREEN_VS, COMP, 'body-comp'),
-      paper: new Program(gl, FULLSCREEN_VS, PAPER, 'body-paper'),
+      paper: new Program(gl, FULLSCREEN_VS, PAPER, 'body-paper'), col: new Program(gl, VS_COL, FS_COL, 'body-col'),
     };
     this.w = 0; this.h = 0;
     this.cur = null; this.from = null; this.blendT = 1; this.lastKick = -1; this.danceIdx = 0;
@@ -480,6 +563,8 @@ export class HumanBody {
           const bn = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bn); gl.bufferData(gl.ARRAY_BUFFER, smoothNormals(e.posA, e.idxA, e.verts), gl.STATIC_DRAW);
           gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0); bufs.push(bn);
         } else { gl.disableVertexAttribArray(2); gl.vertexAttrib3f(2, 0, 0, 1); }
+        if (e.colA) { const bc = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bc); gl.bufferData(gl.ARRAY_BUFFER, e.colA, gl.STATIC_DRAW);
+          gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.UNSIGNED_BYTE, true, 0, 0); bufs.push(bc); }
         const bi = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bi); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, e.idxA, gl.STATIC_DRAW);
         bufs.push(bi);
         gl.bindVertexArray(null);
@@ -830,6 +915,13 @@ export class HumanBody {
         draw(lp, l);
       }
       gl.disable(gl.BLEND);
+    }
+    // model colours -> g2 (front-most surface only)
+    if (look === 7) {
+      gl.enable(gl.DEPTH_TEST); gl.clear(gl.DEPTH_BUFFER_BIT);
+      const cp = setup(this.progs.col);
+      gl.vertexAttrib4f(3, 0.78, 0.78, 0.8, 1);
+      for (const l of layers) if (l.name === 'skin') draw(cp, l);
     }
     gl.bindVertexArray(null);
     gl.disable(gl.DEPTH_TEST);

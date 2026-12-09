@@ -442,7 +442,7 @@ export class DigitalFace {
   step(prm, a, dt, time, quad, target, hsv) {
     const gl = this.gl;
     if (this.error) throw new Error(this.error);
-    this._mesh(0, Math.max(0, Math.min(6, Math.round(prm.model ?? 4))));
+    this._mesh(0, Math.max(0, Math.min(MODEL_NAMES.length - 1, Math.round(prm.model ?? 4))));
     this._zone(prm);
     const simDt = prm.freeze >= 0.5 ? 0 : Math.min(dt, 0.1);
     this.t += simDt;

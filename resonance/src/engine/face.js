@@ -64,7 +64,7 @@ export function closeHoles(V, F) {
 function standIn(m) {
   let zMax = -1e9; for (let i = 2; i < m.V.length; i += 3) zMax = Math.max(zMax, m.V[i]);
   const V = Array.from(m.V); for (let i = 2; i < V.length; i += 3) V[i] += 0.55 - zMax;
-  return { V, F: Array.from(m.F), zc: 0.55 - zMax };
+  return { V, F: Array.from(m.F), zc: 0.55 - zMax, C: m.C };
 }
 function buildMesh(detail, other) {
   let V, F;
@@ -80,8 +80,10 @@ function buildMesh(detail, other) {
   const P = (i) => [V[i * 3], V[i * 3 + 1], V[i * 3 + 2]];
   const tris = [];
   for (let i = 0; i < F.length; i += 3) tris.push([P(F[i]), P(F[i + 1]), P(F[i + 2])]);
-  // per vertex: position(3) centroid(3) normal(3) seed(4) bary(3) = 16 floats
-  const out = new Float32Array(tris.length * 3 * 16);
+  // per vertex: position(3) centroid(3) normal(3) seed(4) bary(3) colour(3) = 19 floats
+  const out = new Float32Array(tris.length * 3 * 19);
+  const C = other?.C;
+  let ti = 0;
   let o = 0;
   for (const t of tris) {
     const c = [0, 1, 2].map((k) => (t[0][k] + t[1][k] + t[2][k]) / 3);
@@ -93,8 +95,11 @@ function buildMesh(detail, other) {
     for (let k = 0; k < 3; k++) {
       out.set(t[k], o); out.set(c, o + 3); out.set(n, o + 6); out.set(s, o + 9);
       out[o + 13] = k === 0 ? 1 : 0; out[o + 14] = k === 1 ? 1 : 0; out[o + 15] = k === 2 ? 1 : 0;
-      o += 16;
+      // the model's own colour (the piece's average), white for models without colours
+      for (let q = 0; q < 3; q++) out[o + 16 + q] = C ? (C[F[ti * 3] * 4 + q] + C[F[ti * 3 + 1] * 4 + q] + C[F[ti * 3 + 2] * 4 + q]) / 765 : 1;
+      o += 19;
     }
+    ti++;
   }
   return { data: out, count: tris.length * 3, tris: tris.length };
 }
@@ -139,20 +144,20 @@ vec3 piecePos(vec3 p, vec3 c, vec3 n, vec4 sd, vec3 st){
 }
 `;
 const VS = `#version 300 es
-layout(location=0) in vec3 aPos; layout(location=1) in vec3 aC; layout(location=2) in vec3 aN; layout(location=3) in vec4 aS; layout(location=4) in vec3 aB;
+layout(location=0) in vec3 aPos; layout(location=1) in vec3 aC; layout(location=2) in vec3 aN; layout(location=3) in vec4 aS; layout(location=4) in vec3 aB; layout(location=5) in vec3 aCol;
 ${PIECE}
-out vec3 vW; out vec3 vB; out float vA; out float vT; out vec4 vS;
+out vec3 vW; out vec3 vB; out float vA; out float vT; out vec4 vS; out vec3 vCol;
 void main(){
   vec3 st = pieceState(aC, aS);
   vec3 w = piecePos(aPos, aC, aN, aS, st);
-  vW = w; vB = aB; vA = st.z; vT = st.x; vS = aS;
+  vW = w; vB = aB; vA = st.z; vT = st.x; vS = aS; vCol = aCol;
   gl_Position = uVP*vec4(w, 1.0);
 }`;
 // voxels: one small cube per triangle, snapped to a grid; gl_VertexID 0..35 builds the cube
 const VOX_VS = `#version 300 es
-layout(location=1) in vec3 aC; layout(location=2) in vec3 aN; layout(location=3) in vec4 aS;
+layout(location=1) in vec3 aC; layout(location=2) in vec3 aN; layout(location=3) in vec4 aS; layout(location=5) in vec3 aCol;
 ${PIECE}
-out vec3 vW; out vec3 vB; out float vA; out float vT; out vec4 vS; out vec3 vCN;
+out vec3 vW; out vec3 vB; out float vA; out float vT; out vec4 vS; out vec3 vCN; out vec3 vCol;
 const vec3 CN[6] = vec3[6](vec3(1,0,0), vec3(-1,0,0), vec3(0,1,0), vec3(0,-1,0), vec3(0,0,1), vec3(0,0,-1));
 void main(){
   int f = gl_VertexID/6, k = gl_VertexID - f*6;
@@ -166,15 +171,16 @@ void main(){
   vec3 p = c + lp*uVox*0.92;
   vec3 w = piecePos(p, c, aN, aS, st);
   vW = w; vB = vec3(abs(cr.x), abs(cr.y), 0.0); vA = st.z; vT = st.x; vS = aS;
-  vCN = n;
+  vCN = n; vCol = aCol;
   gl_Position = uVP*vec4(w, 1.0);
 }`;
 const FS = `#version 300 es
 precision highp float;
-in vec3 vW; in vec3 vB; in float vA; in float vT; in vec4 vS;
+in vec3 vW; in vec3 vB; in float vA; in float vT; in vec4 vS; in vec3 vCol;
 out vec4 fragColor;
-uniform int uStyle; uniform vec3 uEye, uLight, uTint; uniform float uEdges, uBright, uVoxMode, uLevel;
+uniform int uStyle; uniform vec3 uEye, uLight, uTint0; uniform float uEdges, uBright, uVoxMode, uLevel;
 void main(){
+  vec3 uTint = uTint0*vCol;
   if(vA < 0.01) discard;
   vec3 n = normalize(cross(dFdx(vW), dFdy(vW)));
   vec3 V = normalize(uEye - vW);
@@ -242,16 +248,16 @@ export class FaceShatter {
     gl.bindVertexArray(this.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
     gl.bufferData(gl.ARRAY_BUFFER, m.data, gl.STATIC_DRAW);
-    const S = 16 * 4;
+    const S = 19 * 4;
     const at = (loc, n, off, div = 0) => { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, n, gl.FLOAT, false, S, off * 4); gl.vertexAttribDivisor(loc, div); };
-    at(0, 3, 0); at(1, 3, 3); at(2, 3, 6); at(3, 4, 9); at(4, 3, 13);
+    at(0, 3, 0); at(1, 3, 3); at(2, 3, 6); at(3, 4, 9); at(4, 3, 13); at(5, 3, 16);
     gl.bindVertexArray(null);
     // voxel instances: one per triangle (its first vertex carries centroid / normal / seed) -> stride of 3 vertices
     if (!this.vvao) { this.vvao = gl.createVertexArray(); }
     gl.bindVertexArray(this.vvao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
     const S3 = S * 3;
-    for (const [loc, n, off] of [[1, 3, 3], [2, 3, 6], [3, 4, 9]]) { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, n, gl.FLOAT, false, S3, off * 4); gl.vertexAttribDivisor(loc, 1); }
+    for (const [loc, n, off] of [[1, 3, 3], [2, 3, 6], [3, 4, 9], [5, 3, 16]]) { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, n, gl.FLOAT, false, S3, off * 4); gl.vertexAttribDivisor(loc, 1); }
     gl.bindVertexArray(null);
   }
   _target(w, h) {
@@ -308,7 +314,7 @@ export class FaceShatter {
     gl.uniformMatrix4fv(p.u('uVP'), false, VP);
     p.f1('uTime', time).f1('uBreak', Math.min(1, prm.break + kick * 0.08)).f1('uScatter', prm.scatter).f1('uCycle', prm.cycle).f1('uSpin', prm.spin)
       .f1('uRough', prm.rough).f1('uBoth', prm.both ?? 0).f1('uKick', kick).f1('uVox', [0.06, 0.042, 0.03][this.detail])
-      .v3('uSide', side).v3('uWind', wind).v3('uEye', eye).v3('uLight', L).v3('uTint', tint)
+      .v3('uSide', side).v3('uWind', wind).v3('uEye', eye).v3('uLight', L).v3('uTint0', tint)
       .f1('uEdges', prm.edges).f1('uBright', (prm.bright ?? 1) * (1 + 0.25 * (a.bass || 0) * R)).f1('uVoxMode', vox ? 1 : 0).f1('uLevel', (a.level || 0) * R)
       .i1('uStyle', style);
     if (vox) { gl.bindVertexArray(this.vvao); gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, this.tris); }
