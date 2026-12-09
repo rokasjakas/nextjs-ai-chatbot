@@ -114,6 +114,10 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Naujas generatorius Liquid Ink: skysčio simuliacija (švytintis dažas, įkaitęs baltas centras, tamsios srovės) su container funkcija (ekrano kraštai, apskritimas, dėžė, rombas; Open plyšys, Drop susprogdina sieną); kick = sprogimas, bosas = stūmimas, snare / clap = tamsios srovės, hi-hat = smulkūs blyksniai
 - Nauji generatoriai: Human Silhouette (siluetas su spalvotu kontūru, švytinčiomis akimis, Light up pagal muziką) ir Paper Figures (ranka pieštos figūros ant popieriaus: 8 pozos, pora / trys, stop-motion, spygliuota karūna ir žiedas, noise deformacija, abstrakčios formos, kraštų glitch)
 - Nauji efektai: Clone / Crowd (klonų minia eilėmis; per-klono reakcija į muziką: užsidega, keičia spalvą, pulsuoja, užgęsta), Chroma Key, Luma Key (linear), Auto Mask
+- Human Body (3D silhouette): tikri 3D modeliai (anatomijos vyras su raumenimis, skeletu, venomis ir nervais; drabužių manekenas; medinis moters ir vyro manekenai) su skaitmeniniu rigu (16 kaulų)
+- Pozos (stovėjimas, delnai į šonus, išskėstos / pakeltos rankos, T, rankos ant klubų, sukryžiuotos) ir judesiai: ėjimas, bėgimas, šokis pagal kick, plūduriavimas, mojavimas, rankos aukštyn, šuoliukai, head bang, siūbavimas, robotas pagal ritmą, rankų sukimas
+- Stiliai: siluetas su kontūro šviesa, šviečiančios venos (banga nuo širdies pagal kick), cyber plokštės, rentgenas, 3D šešėliai, balta su žvaigždėmis, pikselių byrėjimas; modelį galima sukti
+- Paper Figures dabar piešia 3D modelius stop-motion pozose
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**
