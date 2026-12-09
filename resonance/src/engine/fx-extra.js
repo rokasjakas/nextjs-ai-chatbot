@@ -1,5 +1,25 @@
 import { FRAMES_GLSL } from './frames.js';
 // Effects added in 0.4. Same contract as effects.js (FX_PRELUDE + frag, uTex = input, uPrev = own history if feedback).
+// tiny 3x5 pixel digits for HUD readouts: digit(p, d) with p in character cells (0..3 x 0..5), d = 0..9, 10 = '.', 11 = '-', 12 = ':'
+const DIGITS_GLSL = `
+float digitBits(int d){
+  return d==0?31599.0:d==1?11415.0:d==2?29671.0:d==3?29647.0:d==4?23497.0:d==5?31183.0:d==6?31215.0:d==7?29257.0:d==8?31727.0:d==9?31695.0:d==10?2.0:d==11?448.0:d==12?1040.0:0.0; }
+float digit(vec2 p, int d){   // p: pixel offset inside the char in units of one font pixel, origin bottom-left
+  if(p.x < 0.0 || p.y < 0.0 || p.x >= 3.0 || p.y >= 5.0) return 0.0;
+  int bit = 14 - (int(4.0 - floor(p.y))*3 + int(floor(p.x)));
+  return mod(floor(digitBits(d)/exp2(float(bit))), 2.0); }
+// a number like 0.219 (decimals digits after the point), drawn at pixel position o with font pixel size sz
+float numText(vec2 px, vec2 o, float v, int decimals, float sz){
+  vec2 p = (px - o)/sz;
+  if(p.y < 0.0 || p.y >= 5.0 || p.x < 0.0) return 0.0;
+  int ci = int(floor(p.x/4.0)); vec2 q = vec2(mod(p.x, 4.0), p.y);
+  float iv = floor(abs(v)); float fr = abs(v) - iv;
+  int nInt = iv >= 100.0 ? 3 : iv >= 10.0 ? 2 : 1;
+  if(ci < nInt) return digit(q, int(mod(floor(iv/exp2(0.0)/pow(10.0, float(nInt - 1 - ci))), 10.0)));
+  if(ci == nInt) return digit(q, 10);
+  int k = ci - nInt - 1; if(k >= decimals) return 0.0;
+  return digit(q, int(mod(floor(fr*pow(10.0, float(k + 1))), 10.0))); }
+`;
 const P = (key, label, min, max, value, extra = {}) => ({ key, label, min, max, value, ...extra });
 const OPT = (key, label, options, value = 0) => ({ key, label, min: 0, max: options.length - 1, value, int: true, options: options.map((o, i) => [i, o]) });
 
@@ -744,5 +764,267 @@ void main(){
     o = mix(mix(cur, acc, step(0.001, length(acc))), cur, m*uP[11]); }
   else o = acc + cur*uP[11]*0.3;
   fragColor = vec4(clamp(o, 0.0, 1.0), 1.0); }`,
+  },
+  {
+    // blob track: the picture is cut into a coarse grid, cells where something moves (or is bright / dark / colourful)
+    // light up as blocky blobs: dark scanline glitch inside with rainbow fringes, a thin light outline around each
+    // merged blob, long thin lines joining blobs, and a horizontal pixel stretch that smears the picture sideways
+    id: 'blobtrack', frames: true, name: 'Blob Track (boxes, lines, stretch)',
+    params: [P('cell', 'Cell size (px)', 6, 80, 22), OPT('track', 'Track', ['Motion', 'Bright', 'Dark', 'Colourful', 'Random']),
+      P('thr', 'Threshold', 0, 1, 0.35), P('amount', 'Amount', 0, 1, 0.45), P('rate', 'Updates per second', 1, 30, 10),
+      OPT('fill', 'Inside boxes', ['Scan glitch', 'Invert', 'Dark', 'Edges', 'Clear']), P('rainbow', 'Rainbow fringe', 0, 2, 1),
+      P('outline', 'Outline', 0, 2, 1), P('lines', 'Lines', 0, 16, 6, { int: true }), P('lineOp', 'Line brightness', 0, 1, 0.7),
+      P('stretch', 'Pixel stretch', 0, 1, 0), P('keepW', 'Stretch: sharp strip width', 0, 1, 0.25), OPT('stretchOn', 'Stretch on', ['Always', 'Kick', 'Drop', 'Random']),
+      P('kick', 'Kick: more boxes', 0, 1, 0.5), P('big', 'Merge into bigger blocks', 0, 1, 0.4)],
+    frag: FRAMES_GLSL + `
+float TQ;   // quantised time (the tracker updates a few times per second)
+float act(vec2 c){   // activity of grid cell c (0..1)
+  vec2 cs = uP[0]/uRes;
+  // bigger blocks: some cells take the value of their 2x2 parent
+  if(hash(floor(c/2.0) + TQ*0.37) < uP[14]) c = floor(c/2.0)*2.0 + 0.5;
+  vec2 uv = (c + 0.5)*cs;
+  int tm = int(uP[1] + 0.5);
+  float a = 0.0;
+  for(int j = 0; j < 4; j++){
+    vec2 o = (vec2(hash1(float(j)*3.1), hash1(float(j)*7.7)) - 0.5)*cs*0.8;
+    vec3 c0 = tx(uv + o).rgb, c1 = frameAt(uv + o, 3.0).rgb;
+    float v = tm == 0 ? length(c0 - c1)*3.0 : tm == 1 ? luma(c0) : tm == 2 ? 1.0 - luma(c0) :
+      tm == 3 ? (max(c0.r, max(c0.g, c0.b)) - min(c0.r, min(c0.g, c0.b)))*1.6 : hash(c + TQ);
+    a += v*0.25; }
+  float jit = (hash(c + TQ*1.3) - 0.5)*0.5;         // per-cell jitter makes the blobs ragged
+  float th = mix(0.9, 0.05, uP[3]) + uP[2]*0.5 - 0.25 - uP[13]*0.3*exp(-uKick*5.0);
+  return step(th, a + jit*0.4); }
+float seg(vec2 p, vec2 a, vec2 b){ vec2 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba)/dot(ba, ba), 0.0, 1.0); return length(pa - ba*h); }
+void main(){
+  TQ = floor(uTime*uP[4]);
+  vec2 px = vUv*uRes;
+  // pixel stretch: outside a sharp vertical strip each row repeats the pixel at the strip's edge
+  vec2 uv = vUv;
+  int so = int(uP[12] + 0.5);
+  float sOn = so == 0 ? 1.0 : so == 1 ? step(uKick, 0.25) : so == 2 ? step(0.5, uDrop) : step(0.6, hash1(TQ*0.71));
+  float sAmt = uP[10]*sOn;
+  if(sAmt > 0.0){
+    float c0 = 0.2 + 0.6*hash1(floor(uTime*uP[4]*0.25) + 3.0), w = uP[11]*0.5;
+    float band = hash(vec2(floor(px.y/(4.0 + 40.0*hash1(floor(px.y/60.0)))), TQ));   // ragged row bands
+    if(band < sAmt*1.2) uv.x = clamp(uv.x, c0 - w, c0 + w); }
+  vec3 src = tx(uv).rgb;
+  vec2 cell = floor(px/uP[0]);
+  float a = act(cell);
+  vec3 o = src;
+  if(a > 0.5){
+    int fm = int(uP[5] + 0.5);
+    vec2 e1 = vec2(2.0/uRes.x, 0.0);
+    vec3 edge = abs(tx(uv + e1).rgb - tx(uv - e1).rgb) + abs(tx(uv + e1.yx*uRes.x/uRes.y).rgb - tx(uv - e1.yx*uRes.x/uRes.y).rgb);
+    vec3 g;
+    if(fm == 0){
+      // scan glitch: dark, greenish, horizontal scan lines, each channel slipped sideways
+      float sh = (hash(vec2(floor(px.y/3.0), TQ)) - 0.5)*6.0/uRes.x;
+      vec3 sl = vec3(tx(uv + vec2(sh + 3.0/uRes.x, 0.0)).r, tx(uv).g, tx(uv - vec2(sh + 3.0/uRes.x, 0.0)).b);
+      g = sl*0.35 + edge*1.2;
+      g *= vec3(0.75, 1.1, 0.7);
+      g *= 0.55 + 0.45*step(1.0, mod(px.y, 3.0));
+    } else if(fm == 1) g = 1.0 - src;
+    else if(fm == 2) g = src*0.2;
+    else if(fm == 3) g = edge*2.0;
+    else g = src;
+    // rainbow fringe where things move or change fast
+    float mv = length(src - frameAt(uv, 2.0).rgb);
+    float rb = smoothstep(0.08, 0.4, mv + luma(edge)*0.6)*uP[6];
+    g += hsv2rgb(vec3(fract(px.x*0.004 - px.y*0.006 + uTime*0.3), 0.9, 1.0))*rb*0.5*step(0.7, hash(floor(cell/3.0) + TQ*0.9))*smoothstep(0.3, 0.6, luma(edge)*2.0);
+    o = g;
+  }
+  // outline on blob borders (where the neighbouring cell is off)
+  vec2 f = fract(px/uP[0])*uP[0];
+  float lw = 1.0;
+  if(a > 0.5 && uP[7] > 0.0){
+    float bL = step(act(cell - vec2(1, 0)), 0.5)*step(f.x, lw), bR = step(act(cell + vec2(1, 0)), 0.5)*step(uP[0] - lw, f.x);
+    float bD = step(act(cell - vec2(0, 1)), 0.5)*step(f.y, lw), bU = step(act(cell + vec2(0, 1)), 0.5)*step(uP[0] - lw, f.y);
+    o = mix(o, vec3(0.85, 0.9, 0.88), clamp(max(max(bL, bR), max(bD, bU))*uP[7], 0.0, 1.0)); }
+  // long thin lines joining active cells (candidates picked at random each update)
+  float ln = 0.0; vec2 prev = vec2(-1.0); int nl = int(uP[8] + 0.5);
+  vec2 gridN = floor(uRes/uP[0]);
+  for(int i = 0; i < 24; i++){
+    if(i >= nl*2) break;
+    vec2 c = floor(vec2(hash1(float(i)*1.7 + TQ*0.13), hash1(float(i)*2.9 + TQ*0.29))*gridN);
+    if(act(c) < 0.5) continue;
+    vec2 p = (c + vec2(step(0.5, hash1(float(i) + TQ)), step(0.5, hash1(float(i)*5.0 + TQ))))*uP[0];   // a corner of the cell
+    if(prev.x >= 0.0) ln = max(ln, smoothstep(1.2, 0.2, seg(px, prev, p)));
+    prev = p; }
+  o = mix(o, vec3(0.92), ln*uP[9]);
+  fragColor = vec4(clamp(o, 0.0, 1.0), 1.0); }`,
+  },
+  {
+    // tracking HUD: the picture crushed almost to black, feature points on its bright spots get small boxes with a
+    // crosshair and a readout (0.219), thin lines join them, big thin circles with tick marks, dotted rulers across
+    id: 'trackhud', name: 'Tracking HUD (readouts)',
+    params: [P('contrast', 'Contrast', 0, 1, 0.46), P('gamma', 'Gamma', 0, 1, 0.44), P('bright', 'Brightness', 0, 2, 0.5),
+      P('density', 'Node density', 0, 1, 0.9), P('thr', 'Track threshold', 0, 1, 0.3), P('opacity', 'Overlay opacity', 0, 1, 1),
+      P('rate', 'Overlay FPS', 1, 30, 8), P('readouts', 'Readouts', 0, 1, 1), P('box', 'Box size (px)', 10, 120, 46),
+      P('circles', 'Circles', 0, 4, 2, { int: true }), P('lines', 'Lines', 0, 1, 1), P('rulers', 'Dotted rulers', 0, 1, 1),
+      P('push', 'Audio push', 0, 1, 0.3), P('glitch', 'Kick glitch bars', 0, 1, 0.3), P('hue', 'Overlay tint', 0, 1, 0.1), P('tintS', 'Tint amount', 0, 1, 0)],
+    frag: DIGITS_GLSL + `
+float seg(vec2 p, vec2 a, vec2 b){ vec2 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba)/dot(ba, ba), 0.0, 1.0); return length(pa - ba*h); }
+float TQ;
+vec2 nodePos(int i){ return vec2(hash1(float(i)*1.31 + TQ*0.173), hash1(float(i)*2.77 + TQ*0.291 + 5.0))*uRes; }
+void main(){
+  TQ = floor(uTime*uP[6]);
+  vec2 px = vUv*uRes;
+  vec2 uv = vUv;
+  // kick glitch: a few rows slide sideways / stretch
+  float gk = uP[13]*step(uKick, 0.2);
+  float row = floor(px.y/(6.0 + 30.0*hash1(floor(px.y/50.0) + TQ)));
+  if(hash(vec2(row, TQ)) < gk*0.25) uv.x = clamp(uv.x + (hash(vec2(row, TQ + 1.0)) - 0.5)*0.2, 0.0, 1.0);
+  vec3 src = tx(uv).rgb;
+  // grade: contrast + gamma crush, only the highlights survive
+  vec3 g = pow(src, vec3(1.2 + uP[1]*5.5))*(0.4 + uP[0]*2.4)*uP[2]*2.0;
+  g = mix(vec3(luma(g)), g, 0.8);
+  vec3 o = g;
+  // overlay
+  vec3 oc = mix(vec3(0.82), hsv2rgb(vec3(uP[14], 0.8, 1.0)), uP[15]);
+  float ov = 0.0;
+  int N = int(4.0 + uP[3]*28.0);
+  float bs = uP[8];
+  vec2 prev = vec2(-1.0); int circles = int(uP[9] + 0.5), nc = 0;
+  float push = uP[12]*uBass*12.0;
+  for(int i = 0; i < 32; i++){
+    if(i >= N) break;
+    vec2 p = nodePos(i);
+    // keep only nodes on bright (tracked) spots; jitter them with the bass
+    float l = luma(tx(p/uRes).rgb);
+    if(l < uP[4]) continue;
+    p += (vec2(hash1(float(i) + uTime*7.0), hash1(float(i)*3.0 + uTime*7.0)) - 0.5)*push;
+    vec2 d = abs(px - p);
+    float h = hash1(float(i)*9.1 + TQ);
+    // box (some nodes only), with crosshair at the node
+    if(h < 0.7){
+      vec2 hb = vec2(bs*(0.7 + 0.6*hash1(float(i)*4.3)), bs*(0.8 + 0.6*hash1(float(i)*6.1)))*0.5;
+      float edge = max(step(abs(d.x - hb.x), 0.5)*step(d.y, hb.y), step(abs(d.y - hb.y), 0.5)*step(d.x, hb.x));
+      ov = max(ov, edge*0.55);
+      // readout above-right inside the box
+      ov = max(ov, numText(px, p + vec2(hb.x - 26.0, hb.y - 9.0), fract(l*7.31 + h)*0.999, 3, 1.4)*uP[7]*0.9); }
+    float cross = max(step(d.x, 0.5)*step(d.y, 3.5), step(d.y, 0.5)*step(d.x, 3.5));
+    ov = max(ov, cross*0.9);
+    // three-line coordinates on one node
+    if(i == 1 && uP[7] > 0.0){
+      for(int k = 0; k < 3; k++) ov = max(ov, numText(px, p + vec2(8.0, 4.0 - float(k)*9.0), 100.0 + hash1(float(k) + TQ)*800.0, 3, 1.4)*uP[7]); }
+    // lines joining consecutive nodes, and the odd long line out
+    if(prev.x >= 0.0) ov = max(ov, smoothstep(1.1, 0.2, seg(px, prev, p))*0.6*uP[10]);
+    if(h > 0.85) ov = max(ov, smoothstep(1.1, 0.2, seg(px, p, p + vec2(uRes.x*0.35*(h - 0.9)*20.0, (hash1(h*10.0) - 0.5)*uRes.y*0.4)))*0.45*uP[10]);
+    prev = p;
+    // big circles with outward ticks
+    if(nc < circles && h > 0.3){
+      nc++;
+      float R = uRes.y*(0.18 + 0.2*hash1(float(i)*11.0 + floor(TQ/8.0)));
+      float r = length(px - p), a = atan(px.y - p.y, px.x - p.x);
+      float arc = step(0.25, fract(a/TAU + hash1(float(i)) ));   // part of the circle missing
+      ov = max(ov, smoothstep(1.2, 0.2, abs(r - R))*0.5*arc);
+      float tk = step(fract(a/TAU*90.0), 0.12)*step(R, r)*step(r, R + 5.0 + 4.0*step(fract(a/TAU*9.0), 0.012));
+      ov = max(ov, tk*0.5*arc); }
+  }
+  // dotted rulers across the screen with ticks
+  for(int k = 0; k < 3; k++){
+    float y = floor(hash1(float(k)*5.3 + floor(TQ/6.0))*uRes.y);
+    float on = step(abs(px.y - y), 0.5)*step(mod(px.x, 6.0), 2.0);
+    float tick = step(abs(px.y - y), 4.0)*step(mod(px.x, 64.0), 1.0);
+    ov = max(ov, (on*0.35 + tick*0.4)*uP[11]); }
+  o = mix(o, oc, clamp(ov*uP[5], 0.0, 1.0));
+  fragColor = vec4(clamp(o, 0.0, 1.0), 1.0); }`,
+  },
+  {
+    // stipple poster: the picture becomes two-tone ink (cream on black) made of fine stipple dots, framed by a poster
+    // layout: thin border with a ruler, big vertical title in a side column, checker strip, crosshair target,
+    // caption block with a highlighted first line and a running timecode, barcode, twinkling four-point stars
+    id: 'poster', vcol: true, name: 'Stipple Poster (layout)',
+    params: [P('contrast', 'Contrast', 0, 1, 0.55), P('level', 'Ink level', 0, 1, 0.5), P('grain', 'Dot size (px)', 1, 4, 1.4),
+      P('soft', 'Dot spread', 0, 1, 0.45), P('grainFps', 'Dot shimmer (fps)', 0, 30, 12), P('hue', 'Ink colour', 0, 1, 0.12),
+      P('paper', 'Background', 0, 0.3, 0.04), P('layout', 'Layout', 0, 1, 1), P('stars', 'Stars', 0, 6, 3, { int: true }),
+      P('kick', 'Kick punch', 0, 1, 0.4), OPT('fit', 'Poster', ['Full frame', 'Square (centred)']), P('margin', 'Margin', 0, 0.15, 0.035),
+      P('colW', 'Title column', 0.04, 0.2, 0.085)],
+    texts: [{ key: 'title', label: 'Title', value: 'UNIVERSE' }, { key: 'l1', label: 'Line 1', value: 'BP / RESTRICTED VISUAL' },
+      { key: 'l2', label: 'Line 2', value: 'BURROWS PRODUCTION' }, { key: 'l3', label: 'Line 3', value: 'LOOK STIPPLE / GOLD' }],
+    overlay(g, w, h, v, t, time, a) {
+      if (v.layout < 0.01) return;
+      const sq = v.fit > 0.5;
+      const S = sq ? h : w, x0 = sq ? (w - h) / 2 : 0;
+      const m = Math.round(v.margin * h), L = x0 + m, T = m, R = x0 + S - m, B = h - m;
+      // same ink as the stipple: hsv(hue, 0.36, 0.97)
+      const hh = v.hue * 6, f = hh - Math.floor(hh), V = 0.97, p0 = V * (1 - 0.36), q = V * (1 - 0.36 * f), t0 = V * (1 - 0.36 * (1 - f));
+      const rgb = [[V, t0, p0], [q, V, p0], [p0, V, t0], [p0, q, V], [t0, p0, V], [V, p0, q]][Math.floor(hh) % 6];
+      const ink = `rgb(${rgb.map((c) => Math.round(c * 255)).join(',')})`;
+      g.globalAlpha = v.layout; g.strokeStyle = ink; g.fillStyle = ink; g.lineWidth = Math.max(1, h / 900);
+      const px = h / 1080;
+      g.strokeRect(L + 0.5, T + 0.5, R - L, B - T);
+      // title column on the right
+      const cw = Math.round(v.colW * S), cx = R - cw;
+      g.beginPath(); g.moveTo(cx + 0.5, T); g.lineTo(cx + 0.5, B); g.stroke();
+      const title = (t.title || '').toUpperCase();
+      if (title) {
+        g.save(); g.translate(cx + cw / 2, (T + B) / 2); g.rotate(-Math.PI / 2);
+        let fs = cw * 0.86;
+        g.font = `bold ${fs}px Impact, "Arial Narrow", "Haettenschweiler", sans-serif`;
+        const tw = g.measureText(title).width, maxW = (B - T) * 0.62;
+        if (tw > maxW) { fs *= maxW / tw; g.font = `bold ${fs}px Impact, "Arial Narrow", "Haettenschweiler", sans-serif`; }
+        g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(title, 0, fs * 0.04); g.restore();
+      }
+      // ruler ticks down the left border
+      for (let y = T + 20 * px, i = 0; y < B - 100 * px; y += 18 * px, i++) { g.fillRect(L, Math.round(y), (i % 5 ? 6 : 11) * px, Math.max(1, px)); }
+      // checker strip top-left
+      const cs = 7 * px;
+      for (let i = 0; i < 10; i++) for (let j = 0; j < 2; j++) if ((i + j) % 2 === 0) g.fillRect(L + 16 * px + i * cs, T + 14 * px + j * cs, cs, cs);
+      // crosshair target top-right of the picture area
+      const tx = cx - 28 * px, ty = T + 34 * px, tr = 9 * px;
+      g.beginPath(); g.arc(tx, ty, tr, 0, Math.PI * 2); g.moveTo(tx - tr * 1.7, ty); g.lineTo(tx + tr * 1.7, ty); g.moveTo(tx, ty - tr * 1.7); g.lineTo(tx, ty + tr * 1.7); g.stroke();
+      // caption block bottom-left: first line highlighted, then two lines, then the running timecode
+      const fs = Math.round(17 * px);
+      g.font = `${fs}px Consolas, "Courier New", monospace`; g.textBaseline = 'top';
+      const fr = Math.floor(time * 30), tc = 'TC ' + [Math.floor(fr / 108000) % 24, Math.floor(fr / 1800) % 60, Math.floor(fr / 30) % 60, fr % 30].map((n) => String(n).padStart(2, '0')).join(':');
+      const lines = [t.l1 || '', t.l2 || '', t.l3 || '', tc];
+      let ly = B - 16 * px - lines.length * fs * 1.3;
+      lines.forEach((ln, i) => {
+        if (i === 0 && ln) { const lw = Math.max(g.measureText(ln).width + 8 * px, 360 * px); g.fillRect(L + 14 * px, ly - 2 * px, lw, fs * 1.2); g.fillStyle = '#0b0a08'; g.fillText(ln, L + 18 * px, ly); g.fillStyle = ink; }
+        else g.fillText(ln, L + 18 * px, ly);
+        ly += fs * 1.3; });
+      // barcode bottom-right of the picture area
+      let bx = cx - 70 * px; const by = B - 46 * px, bh = 30 * px;
+      for (let i = 0; i < 26; i++) { const bw = (1 + ((i * 7919) % 3)) * px; if ((i * 31) % 5 !== 0) g.fillRect(Math.round(bx), by, Math.max(1, Math.round(bw)), bh); bx += bw + 1.6 * px; }
+      // small cross at bottom centre of the picture
+      const mx = (L + cx) / 2; g.fillRect(mx - 5 * px, B - 24 * px, 10 * px, Math.max(1, px)); g.fillRect(mx - px / 2, B - 29 * px, Math.max(1, px), 10 * px);
+      // twinkling four-point stars
+      const n = Math.round(v.stars);
+      for (let i = 0; i < n; i++) {
+        const seed = Math.floor(time / 4 + i * 0.37);
+        const rnd = (k) => { const x = Math.sin((seed * 12.9898 + i * 78.233 + k * 37.719)) * 43758.5453; return x - Math.floor(x); };
+        const sx = L + (0.08 + 0.8 * rnd(1)) * (cx - L), sy = T + (0.1 + 0.8 * rnd(2)) * (B - T);
+        const tw = 0.5 + 0.5 * Math.sin(time * (2 + rnd(3) * 3) + i * 2), r = (10 + 10 * rnd(4)) * px * (0.6 + 0.6 * tw);
+        g.beginPath(); g.moveTo(sx, sy - r); g.quadraticCurveTo(sx, sy, sx + r * 0.75, sy); g.quadraticCurveTo(sx, sy, sx, sy + r);
+        g.quadraticCurveTo(sx, sy, sx - r * 0.75, sy); g.quadraticCurveTo(sx, sy, sx, sy - r); g.fill();
+      }
+      g.globalAlpha = 1;
+    },
+    frag: `
+uniform sampler2D uOvl;
+void main(){
+  vec2 px = gl_FragCoord.xy;
+  float gs = uP[2];
+  vec2 cell = floor(px/gs);
+  vec2 uv = (cell + 0.5)*gs/uRes;
+  float l = luma(tx(uv).rgb);
+  // tone curve: contrast around the ink level, the kick punches it up
+  float k = uP[9]*exp(-uKick*5.0);
+  float c = 1.0 + uP[0]*3.0 + k*1.5;
+  float tone = clamp((l + (uP[1] - 0.5)*0.8 + k*0.1 - 0.5)*c + 0.5, 0.0, 1.0);
+  // stipple: a dot is inked where the tone beats a random threshold; spread curves the grey zone
+  float seed = floor(uTime*uP[4]);
+  float r = hash(cell + seed*17.0);
+  tone = pow(tone, mix(2.0, 0.6, uP[3]));
+  float ink = step(r, tone)*step(0.002, tone);
+  vec3 inkC = hsv2rgb(vec3(uP[5], 0.36*uCol.x, 0.97*uCol.y));
+  vec3 paper = vec3(uP[6]*1.1, uP[6], uP[6]*0.8);
+  vec3 o = mix(paper, inkC, ink);
+  // poster mode: outside the square stays paper
+  if(uP[10] > 0.5 && abs(px.x - uRes.x*0.5) > uRes.y*0.5) o = paper;
+  vec4 ov = texture(uOvl, vUv);
+  o = mix(o, ov.rgb, ov.a);
+  fragColor = vec4(o, 1.0); }`,
   },
 ];

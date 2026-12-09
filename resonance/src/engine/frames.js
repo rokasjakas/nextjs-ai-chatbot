@@ -61,3 +61,38 @@ export class FrameRing {
     this.tex = this.fb = null;
   }
 }
+
+// A 2D canvas the effect draws its layout on (def.overlay(g, w, h, v, texts, time, audio)), uploaded as a texture.
+// v holds the effect's knob values by key.
+export class CanvasLayer {
+  constructor(gl) {
+    this.gl = gl;
+    this.cv = document.createElement('canvas');
+    this.g = this.cv.getContext('2d');
+    this.tex = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE15);
+    gl.bindTexture(gl.TEXTURE_2D, this.tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+    this.v = {};
+  }
+  resize() {}
+  draw(def, w, h, uP, texts, time, audio) {
+    const { cv, g, gl } = this;
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    def.params.forEach((d, i) => { this.v[d.key] = uP[i]; });
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, w, h);
+    def.overlay(g, w, h, this.v, texts || {}, time, audio || {});
+    gl.activeTexture(gl.TEXTURE15);   // a spare unit, so no texture the effect already bound is replaced
+    gl.bindTexture(gl.TEXTURE_2D, this.tex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cv);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  }
+  dispose() { if (this.tex) this.gl.deleteTexture(this.tex); this.tex = null; }
+}

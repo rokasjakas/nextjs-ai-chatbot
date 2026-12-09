@@ -98,8 +98,11 @@ export class Effect {
     this.audioDepth = saved.audioDepth ?? 1;
     this.audioRel = saved.audioRel ?? 0.3;
     this.audioLevel = 0;
+    // text fields of effects that draw a layout (title, captions …)
+    this.texts = {};
+    for (const t of this.def.texts || []) this.texts[t.key] = saved.texts?.[t.key] ?? t.value;
   }
-  toJSON() { return { id: this.id, fxId: this.fxId, enabled: this.enabled, params: paramsToJSON(this.params), audio: this.audio || undefined, audioDepth: this.audio ? this.audioDepth : undefined, audioRel: this.audio ? this.audioRel : undefined }; }
+  toJSON() { return { id: this.id, fxId: this.fxId, enabled: this.enabled, params: paramsToJSON(this.params), texts: this.def.texts ? { ...this.texts } : undefined, audio: this.audio || undefined, audioDepth: this.audio ? this.audioDepth : undefined, audioRel: this.audio ? this.audioRel : undefined }; }
   dispose() { disposeParams(this.params); }
 }
 

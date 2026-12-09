@@ -11,7 +11,7 @@ import { FaceShatter } from './face.js';
 import { FoamBox, FOAM_GENERATOR } from './foam.js';
 import { HumanBody } from './body3d.js';
 import { HandOfLight } from './hand.js';
-import { FrameRing } from './frames.js';
+import { FrameRing, CanvasLayer } from './frames.js';
 import { LiquidInk } from './fluid.js';
 
 const COPY_FS = `#version 300 es
@@ -96,6 +96,8 @@ function stepBump(B, m, dt) {
   }
   B.bumpLevel = lvl;
 }
+
+function disposeCustom(h) { if (h.custom) { for (const k in h.custom) h.custom[k].dispose?.(); h.custom = null; } }
 
 export class Renderer {
   constructor(canvas, app) {
@@ -214,7 +216,7 @@ export class Renderer {
     if (st) {
       st.a.dispose(); st.b.dispose();
       for (const f of st.hist.values()) f.dispose();
-      if (st.nodes) for (const ns of st.nodes.values()) { ns.fbo.dispose(); ns.hist?.dispose(); ns.ring?.dispose(); ns.foam?.dispose(); ns.swarm?.dispose(); ns.face?.dispose(); ns.dface?.dispose(); ns.fluid?.dispose(); ns.body?.dispose(); ns.hand?.dispose(); this.stopCamera(ns); }
+      if (st.nodes) for (const ns of st.nodes.values()) { ns.fbo.dispose(); ns.hist?.dispose(); ns.ring?.dispose(); ns.ovl?.dispose(); ns.foam?.dispose(); ns.swarm?.dispose(); ns.face?.dispose(); ns.dface?.dispose(); ns.fluid?.dispose(); ns.body?.dispose(); ns.hand?.dispose(); disposeCustom(ns); this.stopCamera(ns); }
       if (st.tex) this.gl.deleteTexture(st.tex);
       if (st.swarm) st.swarm.dispose();
       if (st.face) st.face.dispose();
@@ -223,6 +225,7 @@ export class Renderer {
       if (st.fluid) st.fluid.dispose();
       if (st.body) st.body.dispose();
       if (st.hand) st.hand.dispose();
+      disposeCustom(st);
       this.layerState.delete(uid);
     }
     this.teardownMedia(uid);
@@ -516,6 +519,12 @@ export class Renderer {
         hist.resize(this.sw, this.sh);
         p.tex('uPrev', 1, hist.tex);
       } else p.tex('uPrev', 1, this.blackTex);
+      if (def.overlay) {   // effects that draw a layout (text, barcodes …) on a 2D canvas, sampled as uOvl
+        let ov = histMap.get('o' + fx.uid);
+        if (!ov) { ov = new CanvasLayer(gl); histMap.set('o' + fx.uid, ov); }
+        ov.draw(def, this.sw, this.sh, uP, fx.texts, now, a);
+        dst.bind(); p.use(); p.tex('uOvl', 4, ov.tex);
+      }
       if (def.frames) {   // effects that look back in time: a ring of past input frames
         let ring = histMap.get('f' + fx.uid);
         if (!ring) { ring = new FrameRing(gl, this.sw, this.sh); histMap.set('f' + fx.uid, ring); }
@@ -539,7 +548,7 @@ export class Renderer {
       [src, dst] = [dst, src];
     }
     // drop history buffers of removed effects
-    for (const [uid, f] of histMap) if (!effects.some((e) => e.uid === uid || 'f' + e.uid === uid)) { f.dispose(); histMap.delete(uid); }
+    for (const [uid, f] of histMap) if (!effects.some((e) => e.uid === uid || 'f' + e.uid === uid || 'o' + e.uid === uid)) { f.dispose(); histMap.delete(uid); }
     return [src, dst];
   }
 
@@ -615,6 +624,15 @@ export class Renderer {
       if (!holder.hand) { try { holder.hand = new HandOfLight(this.gl); } catch (e) { return e.message; } }
       prm.speed = (prm.speed ?? 1) * speedMul;
       try { holder.hand.step(prm, a, dt, time, this.quad, target, hsvToRgb); } catch (e) { return e.message; }
+      return null;
+    }
+    // generators that bring their own simulation: def.create(gl) -> { step(prm, a, dt, time, quad, target, hsv), dispose() }
+    const gdef = GENERATOR_MAP[genId];
+    if (gdef?.create) {
+      const cs = (holder.custom ||= {});
+      if (!cs[genId]) { try { cs[genId] = gdef.create(this.gl); } catch (e) { return e.message; } }
+      prm.speed = (prm.speed ?? 1) * speedMul;
+      try { cs[genId].step(prm, a, dt, time, this.quad, target, hsvToRgb); } catch (e) { return e.message; }
       return null;
     }
     if (genId === 'foambox') {
@@ -732,6 +750,12 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
         if (!ns.hist) ns.hist = new FBO(gl, this.sw, this.sh);
         p.tex('uPrev', 10, ns.hist.tex);
       } else if (def.fx) p.tex('uPrev', 10, this.blackTex);
+      if (def.overlay) {
+        if (!ns.ovl) ns.ovl = new CanvasLayer(gl);
+        const tx = {}; for (const t of def.texts || []) tx[t.key] = t.value;
+        ns.ovl.draw(def, this.sw, this.sh, uP, tx, layer.time, a);
+        ns.fbo.bind(); p.use(); p.tex('uOvl', 12, ns.ovl.tex);
+      }
       if (def.frames) {
         if (!ns.ring) ns.ring = new FrameRing(gl, this.sw, this.sh);
         ns.ring.resize(this.sw, this.sh);
@@ -784,7 +808,7 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
       }
       this.quad.draw();
     }
-    for (const [id, ns] of st.nodes) if (!P.nodes.has(id)) { ns.fbo.dispose(); ns.hist?.dispose(); ns.ring?.dispose(); ns.foam?.dispose(); ns.swarm?.dispose(); ns.face?.dispose(); ns.dface?.dispose(); ns.fluid?.dispose(); ns.body?.dispose(); ns.hand?.dispose(); this.stopCamera(ns); st.nodes.delete(id); }
+    for (const [id, ns] of st.nodes) if (!P.nodes.has(id)) { ns.fbo.dispose(); ns.hist?.dispose(); ns.ring?.dispose(); ns.ovl?.dispose(); ns.foam?.dispose(); ns.swarm?.dispose(); ns.face?.dispose(); ns.dface?.dispose(); ns.fluid?.dispose(); ns.body?.dispose(); ns.hand?.dispose(); disposeCustom(ns); this.stopCamera(ns); st.nodes.delete(id); }
     if (layer.patchPreviews) this.drawPatchPreviews(layer, st, layer.patchPreviews);
     else if (layer.compPreviews) this.drawPatchPreviews(layer, st, layer.compPreviews);
   }

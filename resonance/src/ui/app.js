@@ -1215,7 +1215,9 @@ class App {
       card = h('div', { class: 'fx' + (fx.enabled ? '' : ' off') },
         h('div', { class: 'fx-head' }, en, h('span', { class: 't' }, fx.def.name), aud, this.fxPresetButton(fx, rerender), up, dn, rm),
         audRow,
-        h('div', { class: 'fx-body' }, ...Object.values(fx.params).map((p) => paramControl(p, this))));
+        h('div', { class: 'fx-body' }, ...Object.values(fx.params).map((p) => paramControl(p, this)),
+          ...(fx.def.texts || []).map((t) => h('label', { class: 'fx-text' }, h('span', {}, t.label),
+            h('input', { type: 'text', value: fx.texts[t.key] ?? '', onkeydown: (e) => e.stopPropagation(), oninput: (e) => { fx.texts[t.key] = e.target.value; } })))));
       out.push(card);
     });
     if (!list.length && hint) out.push(h('div', { class: 'hint' }, hint));
