@@ -506,9 +506,17 @@ export class HumanBody {
   _animate(prm, a, dt, mdl) {
     const base = PV[POSE_KEYS[Math.round(prm.pose ?? 1)]] || PV.palms;
     const mo = Math.round(prm.motion ?? 1);
-    const t = this.t;
+    // motion speed: free motions (walk, run, wave...) run faster / slower; beat motions stay on the beat and
+    // move twice / half as often (the speed is snapped to x0.25 .. x4); 0 = frozen in place
+    const ms = Math.max(0, prm.mspeed ?? 1);
+    this.mt = (this.mt || 0) + dt * ms;
+    const t = this.mt;
+    const bm = ms < 0.05 ? 0 : Math.pow(2, Math.round(Math.log2(Math.min(4, Math.max(0.25, ms)))));
+    // (on a speed change the beat count continues from where it was, whole beats only, so it stays on the beat)
+    if (this.bmLast !== bm) { this.btOff = this.btPrev === undefined ? 0 : Math.round(this.btPrev - (a.clock || 0) * bm); this.bmLast = bm; }
     // beat clock: the tempo of the music (beats), or 2 beats a second without audio
-    const bt = a.clock ? a.clock : t * 2;
+    const bt = a.clock ? a.clock * bm + this.btOff : t * 2;
+    this.btPrev = bt;
     const bf = bt - Math.floor(bt), hit = Math.exp(-bf * 3.2) * (1 - Math.exp(-bf * 40));
     let v = base.slice(), off = [0, 0, 0];
     const L = 0, R = 9, SP = 18, HD = 21;   // pose vector: side blocks [Ua Uf Fa Ff Ta Tf Sa Sf foot], spine, head
@@ -608,7 +616,8 @@ export class HumanBody {
     if (!this.sv || this.sv.length !== v.length || mo === 0 && this.lastMo !== 0) { this.sv = v.slice(); this.svv = v.map(() => 0); }
     this.lastMo = mo;
     const K = [80, 80, 48, 48, 160, 160, 140, 140, 90];
-    const stiff = (i) => (i < 18 ? K[i % 9] : i < 21 ? 60 : 38) * (mo === 2 || mo === 3 ? 4 : mo === 11 ? 2.2 : mo >= 7 && mo <= 10 ? 2.6 : 1);
+    const fast = Math.max(1, ms) ** 2;   // faster motions need quicker muscles
+    const stiff = (i) => (i < 18 ? K[i % 9] : i < 21 ? 60 : 38) * (mo === 2 || mo === 3 ? 4 : mo === 11 ? 2.2 : mo >= 7 && mo <= 10 ? 2.6 : 1) * fast;
     const steps = Math.max(1, Math.ceil(dt / (1 / 240)));
     const h = Math.min(dt, 0.1) / steps;
     for (let k = 0; k < steps; k++) {
@@ -819,6 +828,7 @@ export const BODY_GENERATOR = {
     OPT('model', 'Model', BODY_MODELS, 1),
     OPT('pose', 'Pose', ['Standing', 'Palms out', 'Arms open (floating)', 'Arms raised', 'T-pose', 'Hands on hips', 'Arms crossed'], 1),
     OPT('motion', 'Motion', ['Still', 'Breathing', 'Walk cycle', 'Run', 'Dance on kick', 'Floating', 'Wave hand', 'Arms up on beat', 'Jumping jacks (beat)', 'Head bang (beat)', 'Side sway (beat)', 'Robot (beat)', 'Arm circles'], 1),
+    P('mspeed', 'Motion speed', 0, 4, 1),
     OPT('look', 'Look', BODY_LOOKS, 0),
     P('view', 'View angle', -1, 1, 0, { motion: true }), P('spin', 'Turn speed', -1, 1, 0),
     P('rimHue', 'Light colour', 0, 1, 0), P('rim', 'Rim / lines', 0, 3, 1.2), P('glow', 'Outer glow', 0, 3, 1),

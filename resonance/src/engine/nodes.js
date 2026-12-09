@@ -228,7 +228,7 @@ for (const g of GENERATORS) {
   IMAGE_NODES.push({ type: 'gen:' + g.id, cat: 'Generators', label: g.name, inputs: [], params: g.params, fs: PRELUDE + g.frag, genFrag: true });
 }
 for (const e of EFFECTS) {
-  IMAGE_NODES.push({ type: 'fx:' + e.id, cat: 'Filter', label: e.name, inputs: ['in'], params: e.params, fs: FX_PRELUDE + e.frag, fx: true, feedback: !!e.feedback });
+  IMAGE_NODES.push({ type: 'fx:' + e.id, cat: 'Filter', label: e.name, inputs: ['in'], params: e.params, fs: FX_PRELUDE + e.frag, fx: true, vcol: !!e.vcol, feedback: !!e.feedback });
 }
 IMAGE_NODES.push({
   type: 'output', cat: null, label: 'Output', inputs: ['in'], params: [], multi: { min: 1, max: 8 },
@@ -397,7 +397,7 @@ export class PatchNode {
     this.id = saved.id || 'n' + Date.now().toString(36) + (nodeSeq++).toString(36);
     this.x = saved.x ?? 0;
     this.y = saved.y ?? 0;
-    this.params = makeParams(def.params, saved.params || {}, { virtualColor: !!def.genFrag });
+    this.params = makeParams(def.params, saved.params || {}, { virtualColor: !!(def.genFrag || def.particles || def.vcol) });
     this.inputCount = def.multi ? Math.min(def.multi.max, Math.max(def.multi.min, saved.inputs ?? def.inputs.length)) : def.inputs.length;
     this.colors = {};
     for (const [k, , dflt] of def.colors) this.colors[k] = (saved.colors && saved.colors[k]) || dflt;

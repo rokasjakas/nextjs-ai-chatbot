@@ -139,7 +139,7 @@ export const EXTRA_EFFECTS = [
       fragColor = vec4(mix(c.rgb, o, uP[7]), c.a); }`,
   },
   {
-    id: 'relief', name: 'Relief / Chrome',
+    id: 'relief', vcol: true, name: 'Relief / Chrome',
     params: [P('height', 'Height', 0, 20, 6), P('angle', 'Light angle', 0, 1, 0.15, { motion: true }), P('spec', 'Specular', 0, 2, 0.8), P('metal', 'Chrome stripes', 0, 1, 0.4),
       P('hue', 'Tint hue', 0, 1, 0.6), P('tint', 'Tint', 0, 1, 0.1), P('mix', 'Mix', 0, 1, 1)],
     frag: `void main(){ vec2 e = 1.5/uRes; vec4 c = tx(vUv);
@@ -153,7 +153,7 @@ export const EXTRA_EFFECTS = [
       float l = luma(c.rgb);
       vec3 base = vec3(l)*(0.35 + 0.8*dif) + spec;
       base = mix(base, base*(0.4 + 0.9*stripes), uP[3]);
-      base = mix(base, base*hsv2rgb(vec3(uP[4], 0.8, 1.0))*1.4, uP[5]);
+      base = mix(base, base*hsv2rgb(vec3(uP[4], 0.8*uCol.x, uCol.y))*1.4, uP[5]);
       fragColor = vec4(mix(c.rgb, base, uP[6]), c.a); }`,
   },
   {
@@ -178,7 +178,7 @@ export const EXTRA_EFFECTS = [
       fragColor = vec4(c.rgb*(led + glow)*uP[4], c.a); }`,
   },
   {
-    id: 'lasers', name: 'Laser Lines',
+    id: 'lasers', vcol: true, name: 'Laser Lines',
     params: [P('count', 'Lasers', 1, 12, 5, { int: true }), P('width', 'Width', 0.5, 6, 1.5), P('speed', 'Speed', 0, 2, 0.4), P('hue', 'Hue', 0, 1, 0.78),
       P('beat', 'Flash on beat', 0, 1, 0.8), P('spread', 'Angle spread', 0, 1, 0.6)],
     frag: `void main(){ vec4 c = tx(vUv); vec2 p = vUv - 0.5; p.x *= uRes.x/uRes.y; vec3 add = vec3(0);
@@ -188,11 +188,11 @@ export const EXTRA_EFFECTS = [
         vec2 dir = vec2(cos(a), sin(a)); vec2 o = vec2(hash1(fi+1.7)-0.5, hash1(fi+4.1)-0.5)*0.6;
         float d = abs(dot(p - o, vec2(-dir.y, dir.x)))*uRes.y;
         float on = mix(1.0, step(0.35, hash1(fi + floor(uKickN))), uP[4]) * (0.4 + 0.6*mix(1.0, exp(-uKick*4.0), uP[4]));
-        add += hsv2rgb(vec3(uP[3] + fi*0.02, 0.7, 1.0))*(smoothstep(uP[1], 0.0, d)*1.5 + 0.6*uP[1]/(d + 2.0))*on; }
+        add += hsv2rgb(vec3(uP[3] + fi*0.02, 0.7*uCol.x, uCol.y))*(smoothstep(uP[1], 0.0, d)*1.5 + 0.6*uP[1]/(d + 2.0))*on; }
       fragColor = vec4(c.rgb + add, max(c.a, min(1.0, luma(add)))); }`,
   },
   {
-    id: 'sparks', name: 'Sparks / Dust',
+    id: 'sparks', vcol: true, name: 'Sparks / Dust',
     params: [P('amount', 'Amount', 0, 1, 0.5), P('speed', 'Speed', 0, 3, 1, { integrate: true }), OPT('dir', 'Direction', ['Falling', 'Rising', 'Floating']), P('hue', 'Hue', 0, 1, 0.08), P('size', 'Size', 0.5, 4, 1.2), P('streak', 'Streak', 0, 1, 0.6)],
     frag: `void main(){ vec4 c = tx(vUv); vec3 add = vec3(0); int d = int(uP[2]+0.5);
       for(int l=0;l<3;l++){ float fl = float(l); float sc = 40.0 + fl*35.0;
@@ -204,7 +204,7 @@ export const EXTRA_EFFECTS = [
         if(h > 1.0 - uP[0]*0.25){ vec2 o = vec2(hash(id+3.1), hash(id+5.7)) - 0.5; vec2 q = (f - o*0.7);
           q.y /= 1.0 + uP[5]*6.0*float(d < 2);
           float s = smoothstep(0.06*uP[4], 0.0, length(q));
-          add += hsv2rgb(vec3(uP[3] + h*0.1, 0.6, 1.0))*s*(0.6 + 0.8*uLevel); } }
+          add += hsv2rgb(vec3(uP[3] + h*0.1, 0.6*uCol.x, uCol.y))*s*(0.6 + 0.8*uLevel); } }
       fragColor = vec4(c.rgb + add, max(c.a, min(1.0, luma(add)))); }`,
   },
   {

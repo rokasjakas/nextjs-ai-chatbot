@@ -89,7 +89,7 @@ export class Effect {
     this.fxId = fxId;
     this.def = EFFECT_MAP[fxId];
     this.enabled = saved.enabled ?? true;
-    this.params = makeParams(this.def.params, saved.params || {});
+    this.params = makeParams(this.def.params, saved.params || {}, { virtualColor: !!this.def.vcol });
     // audio react: the music sets how strong the effect is (null = always full)
     // source 'beat' | 'bass' | 'mid' | 'high' | 'level'; depth 0..1 (how far it drops between hits); release in s
     this.audio = saved.audio || null;

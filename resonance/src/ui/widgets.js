@@ -610,28 +610,38 @@ function colorControl(p, app, opts) {
       names.forEach((n, i) => body.append(gradSlider(n, () => rgb()[i], setC(i), () => { const c0 = rgb(), c1 = rgb(); c0[i] = 0; c1[i] = 1; return `linear-gradient(90deg,${css(c0)},${css(c1)})`; }, (v) => String(Math.round(v * 255)))));
       if (!sat || !bright) body.append(h('div', { class: 'hint' }, 'This parameter only has ' + ['hue', sat && 'saturation', bright && 'brightness'].filter(Boolean).join(' + ') + ': the colour is matched as closely as possible.'));
     } else {
-      const hueOnly = !sat && !bright;            // an effect's tint: only the hue can change
-      const cv = h('canvas', { class: 'cc-pick' + (hueOnly ? ' hue-only' : ''), width: 256, height: hueOnly ? 24 : 96 });
-      const g = cv.getContext('2d');
-      const gr = g.createLinearGradient(0, 0, 256, 0);
-      ['#f00', '#ff0', '#0f0', '#0ff', '#00f', '#f0f', '#f00'].forEach((c, i) => gr.addColorStop(i / 6, c));
-      g.fillStyle = gr; g.fillRect(0, 0, 256, 96);
-      const v1 = g.createLinearGradient(0, 0, 0, 96);
-      v1.addColorStop(0, 'rgba(255,255,255,1)'); v1.addColorStop(0.5, 'rgba(255,255,255,0)'); v1.addColorStop(0.5, 'rgba(0,0,0,0)'); v1.addColorStop(1, 'rgba(0,0,0,1)');
-      if (!hueOnly) { g.fillStyle = v1; g.fillRect(0, 0, 256, 96); }
-      const mark = h('i', { class: 'cc-mark' });
-      const wrap = h('div', { class: 'cc-pickwrap' }, cv, mark);
-      liveEl(mark, () => { const [a, b2, v] = getHSV(false); const y = b2 < 0.999 ? (b2 * 0.5) : 0.5 + (1 - v) * 0.5; mark.style.left = (a * 100) + '%'; mark.style.top = (y * 100) + '%'; });
-      let drag = false;
-      const at = (e) => {
-        const r = cv.getBoundingClientRect();
-        const x = Math.min(0.9999, Math.max(0, (e.clientX - r.left) / r.width)), y = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
-        setHSV(x, y < 0.5 ? y * 2 : 1, y < 0.5 ? 1 : 1 - (y - 0.5) * 2);
+      // classic picker: a square (left -> right = saturation, top -> bottom = brightness) + a hue bar under it.
+      // Every colour is reachable: white = top left, greys = the left edge, black = the bottom.
+      const hasSq = !!(sat || bright);
+      const drag2 = (elm, fn) => {
+        let on = false;
+        const at = (e) => { const r = elm.getBoundingClientRect(); fn(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))); };
+        elm.addEventListener('pointerdown', (e) => { if (e.button) return; e.preventDefault(); elm.setPointerCapture(e.pointerId); on = true; at(e); });
+        elm.addEventListener('pointermove', (e) => { if (on) at(e); });
+        elm.addEventListener('pointerup', () => { on = false; });
+        elm.addEventListener('lostpointercapture', () => { on = false; });
       };
-      cv.addEventListener('pointerdown', (e) => { cv.setPointerCapture(e.pointerId); drag = true; at(e); });
-      cv.addEventListener('pointermove', (e) => { if (drag) at(e); });
-      cv.addEventListener('pointerup', () => { drag = false; });
-      body.append(h('div', { class: 'param' }, h('span', { class: 'pl' }, 'Picker'), h('span'), wrap));
+      const rows = [];
+      if (hasSq) {
+        const sq = h('div', { class: 'cc-sq' }, h('div', { class: 'cc-sq-s' }), h('div', { class: 'cc-sq-v' }));
+        const mk = h('i', { class: 'cc-mark' });
+        const wrap = h('div', { class: 'cc-pickwrap' }, sq, mk);
+        let lh = -1;
+        liveEl(mk, () => {
+          const [a, b2, v] = getHSV(false);
+          if (a !== lh) { sq.style.background = css(hsv2rgb(a, 1, 1)); lh = a; }
+          mk.style.left = ((sat ? b2 : 1) * 100) + '%'; mk.style.top = ((1 - (bright ? v : 1)) * 100) + '%';
+          mk.style.background = css(hsv2rgb(a, b2, v));
+        });
+        drag2(sq, (x, y) => setHSV(p.value, sat ? x : null, bright ? 1 - y : null));
+        rows.push(h('div', { class: 'param' }, h('span', { class: 'pl' }, sat && bright ? 'Saturation ↔ · Brightness ↕' : sat ? 'Saturation ↔' : 'Brightness ↕'), h('span'), wrap));
+      }
+      const hb = h('div', { class: 'cc-hue' });
+      const hm = h('i', { class: 'cc-mark' });
+      liveEl(hm, () => { const [a, b2, v] = getHSV(false); hm.style.left = (a * 100) + '%'; hm.style.top = '50%'; hm.style.background = css(hsv2rgb(a, 1, 1)); });
+      drag2(hb, (x) => { p.set(Math.min(0.9999, x)); opts.onchange?.(); });
+      rows.push(h('div', { class: 'param' }, h('span', { class: 'pl' }, 'Hue'), h('span'), h('div', { class: 'cc-pickwrap' }, hb, hm)));
+      body.append(...rows);
     }
   };
   renderPal();

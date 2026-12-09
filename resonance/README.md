@@ -121,6 +121,9 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Greičio slankikliai (move / spin speed) prie vidurio sustoja tiksliai ties nuliu, tad vaizdas nebeslenka pats; sustabdžius sukimą ar judėjimą, vaizdas sklandžiai grįžta į pradinę padėtį
 - 3D kamera: dukart spustelėjus peržiūrą, sukimas, posvyris ir priartinimas grįžta į pradžią
 - 3D modelių judesiai natūralesni: sąnariai juda kaip raumenys (įsibėgėja ir nusistovi, rankos ir galva šiek tiek atsilieka), visuose judesiuose yra kvėpavimas ir lengvas svorio perkėlimas, ėjimas ir bėgimas su klubų / pečių pasisukimu ir minkštu kelių lenkimu, šokyje keliai spyruokliuoja į ritmą
+- Spalvų parinkiklis (PICK) dabar visur turi kvadratą: kairėn–dešinėn = sodrumas, aukštyn–žemyn = šviesumas, o po juo atskira atspalvio juosta. Galima pasirinkti baltą, pilkas ir tamsias spalvas
+- Sodrumas ir šviesumas veikia ir 3D / dalelių generatoriuose (Human Body, Paper Figures, Face, Swarm, Foam...), taip pat node'uose ir efektuose Relief, Laser Lines, Sparks
+- Human Body: naujas parametras „Motion speed“ (0–4): judesiai lėtesni / greitesni; ritmo judesiai lieka ant bito (x0.25 … x4), 0 = sustingsta
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

@@ -9,6 +9,7 @@ uniform vec2 uRes;
 uniform float uTime, uBass, uMid, uHigh, uLevel, uBeat;
 uniform float uKick, uKickN, uBeats, uEnergy, uTone, uDrop;
 uniform float uP[16];
+uniform vec2 uCol; // saturation x brightness of the effect's hue-only colour (1, 1 = full colour)
 #define PI 3.14159265
 #define TAU 6.2831853
 mat2 rot(float a){ float c=cos(a), s=sin(a); return mat2(c,-s,s,c); }

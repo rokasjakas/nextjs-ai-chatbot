@@ -503,7 +503,8 @@ export class Renderer {
       uP.fill(0);
       def.params.forEach((d, i) => { uP[i] = fx.params[d.key].evaluate(m); });
       dst.bind();
-      p.use().tex('uTex', 0, src.tex).f2('uRes', this.sw, this.sh).f1('uTime', now).fv('uP', uP);
+      const col = genHSB(fx.params, m, this._hsb || (this._hsb = [1, 1]));
+      p.use().tex('uTex', 0, src.tex).f2('uRes', this.sw, this.sh).f1('uTime', now).fv('uP', uP).f2('uCol', col[0], col[1]);
       this.setAudioUniforms(p, a);
       let hist = null;
       if (def.feedback) {
@@ -568,6 +569,7 @@ export class Renderer {
     for (const d of GENERATOR_MAP[layer.clip.genId].params) prm[d.key] = sp[d.key] ? sp[d.key].evaluate(m) : d.value;
     const err = this.particleStep(layer.clip.genId, st, prm, sp._speed ? sp._speed.evaluate(m) : 1, target, a, dt, layer.time);
     if (err) layer.error = err;
+    else { const hsb = genHSB(sp, m, this._hsb || (this._hsb = [1, 1])); this.applyHSB(target, hsb[0], hsb[1]); }
   }
 
   // one step of a GPU particle generator; holder keeps its simulation (layer state or patch node state)
@@ -675,6 +677,7 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
         for (const d of def.params) prm[d.key] = P.paramValue(n, d.key, m);
         const err = this.particleStep(def.genId, ns, prm, 1, ns.fbo, a, this._dt || 1 / 60, layer.time);
         if (err) (layer.nodeErrors ||= {})[n.id] = err;
+        else { const hsb = genHSB(n.params, m, this._hsb || (this._hsb = [1, 1])); this.applyHSB(ns.fbo, hsb[0], hsb[1]); }
         if (fl < 0.999) this.scaleFbo(ns.fbo, fl);
         continue;
       }
@@ -692,7 +695,8 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
       def.colors.forEach(([k], i) => { const c = hexToRgb(n.colors[k]); uC[i * 3] = c[0]; uC[i * 3 + 1] = c[1]; uC[i * 3 + 2] = c[2]; });
       ns.fbo.bind();
       gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-      p.use().f2('uRes', this.sw, this.sh).f1('uTime', layer.time).fv('uP', uP).v3('uC', uC).tex('uSpec', 8, this.specTex).tex('uWave', 9, this.waveTex);
+      const col = def.fx ? genHSB(n.params, m, this._hsb || (this._hsb = [1, 1])) : [1, 1];
+      p.use().f2('uRes', this.sw, this.sh).f1('uTime', layer.time).fv('uP', uP).f2('uCol', col[0], col[1]).v3('uC', uC).tex('uSpec', 8, this.specTex).tex('uWave', 9, this.waveTex);
       this.setAudioUniforms(p, a);
       p.i1('uCount', inputs.length);
       // bind every input slot (unused ones to black) so no stale texture is ever sampled
