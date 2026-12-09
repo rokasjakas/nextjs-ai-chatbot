@@ -104,6 +104,8 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Slankikliai: paspaudus / tempiant vertė eina ten, kur pelė (įprastai); tikslus reguliavimas – pelės ratukas (Shift = dar tiksliau) arba Shift+tempimas
 - Auto kokybė nebešokinėja: jei pakelta raiška netraukia, ji nebebandoma kurį laiką (GPU nebešoka iki 100 % kas kelias sekundes)
 - Shattering Face: „Auto rotate“ jungiklis (pagal nutylėjimą galva nesisuka) ir „Break from“: One side / Both sides
+- Tuščias show (be layerių) rodo besikartojančią logotipo „surinkimo“ animaciją su pulsuojančiu retro užrašu START GAME; paspaudus pridedamas pirmas layeris su node patch'u ir atsidaro Nodes puslapis
+- Nauja programa / New show prasideda tuščia (be demo nodų)
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

@@ -13,6 +13,7 @@ import { renderKnobs } from './knobs.js';
 import { ControlMap } from './control-map.js';
 import { MappingEditor } from './mapping-editor.js';
 import { NodeEditor } from './node-editor.js';
+import { EmptyShow } from './empty-show.js';
 import { CompNodes } from './comp-nodes.js';
 import { TimecodePage } from './timecode-page.js';
 import { TimecodePlayer } from '../engine/timecode.js';
@@ -43,7 +44,10 @@ class App {
     this.audio = new AudioEngine();
     this.midi = new Midi();
     this.cmap = new ControlMap(this);
-    this.project = this.loadAutosave() || Project.demo();
+    // an untitled show that is still the old built-in demo starts empty (the stage then loops the logo)
+    const auto = this.loadAutosave();
+    const untitled = !localStorage.getItem('resonance.show') || localStorage.getItem('resonance.show') === 'null';
+    this.project = auto && !(untitled && isOldDemo(auto)) ? auto : new Project();
     this.renderer = new Renderer($('gl'), this);
     this.renderer.setSize(this.project.resolution.w, this.project.resolution.h);
     // render quality is a per-computer setting, not part of the project
@@ -70,6 +74,7 @@ class App {
     this.onMappingSelect = () => { if (this.tab === 'map') this.renderInspector(); };
     this.compCtx = $('comp-preview').getContext('2d');
     this.nodeEditor = new NodeEditor(this);
+    this.emptyShow = new EmptyShow(this, $('stage'));
     this.compNodes = new CompNodes(this);
     this.tc = new TimecodePlayer(this);
     this.tcPage = new TimecodePage(this);
@@ -244,6 +249,7 @@ class App {
     if (this.tab === 'nodes') this.nodeEditor.update();
     if (this.tab === 'comp') this.compNodes.sync();
     if (this.tab === 'tc') this.tcPage.update();
+    this.emptyShow.update();
   }
 
   // clips launch themselves on the beat grid (per layer setting)
@@ -680,9 +686,19 @@ class App {
     if (r === 'save') return this.saveProject();
     return r === 'discard';
   }
+  // START GAME on an empty show: the first layer with a node patch, opened on the Nodes page
+  startGame() {
+    const D = new Deck({ name: 'Layer 1', blend: 0,
+      channels: [{ name: 'Node 1', clips: [{ type: 'patch', name: 'Patch', patch: JSON.parse(JSON.stringify(PATCH_PRESETS.Empty)) }] }] });
+    this.project.layers.unshift(D);
+    this.selectedUid = D.uid;
+    this.renderAll();
+    document.querySelector('.tab[data-tab="nodes"]')?.click();
+    this.emptyShow.update();
+  }
   async newShow() {
     if (!(await this.confirmLeave())) return;
-    this.setProject(Project.demo());
+    this.setProject(new Project());
     this.setShow(null);
     this.toast('New show');
   }
@@ -1611,3 +1627,10 @@ function clipStyle(c) {
     document.body.innerHTML = `<pre style="padding:20px;color:#f88">Resonance failed to start:\n${e.stack || e}</pre>`;
   }
 });
+
+// the built-in demo older versions started with (two layers "Visuals" + "Overlay" with the demo nodes)
+function isOldDemo(p) {
+  const names = (d) => d.channels.map((c) => c.name).join(',');
+  return p.layers.length === 2 && p.layers[0].name === 'Visuals' && p.layers[1].name === 'Overlay'
+    && names(p.layers[0]) === 'Flow,Tunnel,Noise Lava,Rings,Spectrum,Storm,Foam,Spark Dust' && names(p.layers[1]) === 'Polygon Rings,Pulse Shapes';
+}
