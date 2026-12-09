@@ -509,17 +509,26 @@ export class HumanBody {
     const t = this.t;
     // beat clock: the tempo of the music (beats), or 2 beats a second without audio
     const bt = a.clock ? a.clock : t * 2;
-    const bf = bt - Math.floor(bt), hit = Math.pow(1 - bf, 3);
+    const bf = bt - Math.floor(bt), hit = Math.exp(-bf * 3.2) * (1 - Math.exp(-bf * 40));
     let v = base.slice(), off = [0, 0, 0];
     const L = 0, R = 9, SP = 18, HD = 21;   // pose vector: side blocks [Ua Uf Fa Ff Ta Tf Sa Sf foot], spine, head
+    // human gait: arms swing opposite the legs with the elbows trailing, the knee bends softly while the leg
+    // swings through and stays nearly straight under the body, hips and shoulders twist against each other,
+    // the body bobs twice per stride and shifts its weight over the standing foot, the head stays level
     const gait = (freq, armA, legA, knee, elbow, bob, lean) => {
-      const ph = t * Math.PI * 2 * freq, sn = Math.sin(ph), cs = Math.cos(ph);
+      const ph = t * Math.PI * 2 * freq, sn = Math.sin(ph);
+      const swing = (p) => Math.pow(0.5 + 0.5 * Math.sin(p), 2);     // smooth 0..1 bump while the leg swings forward
       v = PV.stand.slice();
-      v[L + 1] = armA * sn; v[L + 3] = armA * sn + elbow; v[R + 1] = -armA * sn; v[R + 3] = -armA * sn + elbow;
-      v[L + 5] = -legA * sn; v[L + 7] = -legA * sn - knee * Math.max(0, cs); v[R + 5] = legA * sn; v[R + 7] = legA * sn - knee * Math.max(0, -cs);
-      v[L + 8] = 12 * sn; v[R + 8] = -12 * sn;
-      v[SP] = lean; v[SP + 2] = 7 * sn;
-      off = [0, Math.abs(Math.cos(ph)) * bob - bob * 0.5, 0];
+      v[L] = 7; v[R] = 7;
+      v[L + 1] = armA * sn; v[L + 3] = armA * Math.sin(ph - 0.35) + elbow + 6 * (0.5 + 0.5 * sn);
+      v[R + 1] = -armA * sn; v[R + 3] = -armA * Math.sin(ph - 0.35) + elbow + 6 * (0.5 - 0.5 * sn);
+      v[L + 5] = -legA * sn; v[R + 5] = legA * sn;
+      v[L + 7] = v[L + 5] - knee * swing(ph - Math.PI * 0.62) - 4; v[R + 7] = v[R + 5] - knee * swing(ph + Math.PI * 0.38) - 4;
+      v[L + 8] = 14 * Math.sin(ph - 0.9); v[R + 8] = -14 * Math.sin(ph - 0.9);
+      v[L + 4] = 2.5; v[R + 4] = 2.5;
+      v[SP] = lean + 2; v[SP + 1] = 2.5 * Math.sin(ph); v[SP + 2] = 8 * sn;
+      v[HD + 2] = -5 * sn; v[HD] = -lean * 0.6;
+      off = [1.2 * Math.sin(ph), (0.5 - 0.5 * Math.cos(2 * ph)) * bob - bob * 0.5, 0];
     };
     if (mo === 2) gait(0.9, 24, 26, 30, 18, 1.8, 0);
     else if (mo === 3) gait(1.5, 45, 42, 75, 85, 5, 12);
@@ -531,9 +540,12 @@ export class HumanBody {
         this.danceIdx = (this.danceIdx + 1 + Math.floor(Math.random() * (DANCE.length - 1))) % DANCE.length;
         this.from = this.cur || base; this.blendT = 0;
       }
-      this.blendT = Math.min(1, this.blendT + dt / 0.14);
-      const e = 1 - Math.pow(1 - this.blendT, 3);
-      v = lerpV(this.from || base, PV[DANCE[this.danceIdx]], e);
+      v = PV[DANCE[this.danceIdx]].slice();
+      // groove: soft knee bounce and a little hip / head on the beat
+      const g = 0.5 - 0.5 * Math.cos(bt * Math.PI * 2);
+      v[L + 7] -= 9 * g; v[R + 7] -= 9 * g; v[L + 5] += 4 * g; v[R + 5] += 4 * g;
+      v[SP + 1] += 4 * Math.sin(bt * Math.PI); v[HD] += 6 * g;
+      off = [2 * Math.sin(bt * Math.PI), -2.5 * g, 0];
     } else if (mo === 5) {
       // floating: slow drift, dangling legs
       v = lerpV(base, PV.open, 0.5);
@@ -585,8 +597,31 @@ export class HumanBody {
       const br = Math.sin(t * 1.6);
       v[L] += 2.5 * br; v[R] += 2.5 * br; v[SP + 1] += 1.5 * Math.sin(t * 0.7); v[HD + 2] += 3 * Math.sin(t * 0.37);
     }
-    this.cur = v;
-    return { v, off };
+    // a living body: tiny weight shifts and breathing in every motion except Still
+    if (mo !== 0) {
+      const n1 = Math.sin(t * 0.53) + 0.6 * Math.sin(t * 1.31 + 1.7), n2 = Math.sin(t * 0.41 + 2.1) + 0.5 * Math.sin(t * 1.07);
+      v[SP + 1] += 1.2 * n1; v[HD + 2] += 2 * n2; v[HD + 1] += 1.2 * n1;
+      v[L] += 1.5 * Math.sin(t * 1.6); v[R] += 1.5 * Math.sin(t * 1.6 + 0.3);
+    }
+    // joints follow their targets like muscles, not like a switch: damped springs, the hands and the head
+    // a little later than the shoulders and hips (follow-through), so every move has an ease-in and a settle
+    if (!this.sv || this.sv.length !== v.length || mo === 0 && this.lastMo !== 0) { this.sv = v.slice(); this.svv = v.map(() => 0); }
+    this.lastMo = mo;
+    const K = [80, 80, 48, 48, 160, 160, 140, 140, 90];
+    const stiff = (i) => (i < 18 ? K[i % 9] : i < 21 ? 60 : 38) * (mo === 2 || mo === 3 ? 4 : mo === 11 ? 2.2 : mo >= 7 && mo <= 10 ? 2.6 : 1);
+    const steps = Math.max(1, Math.ceil(dt / (1 / 240)));
+    const h = Math.min(dt, 0.1) / steps;
+    for (let k = 0; k < steps; k++) {
+      for (let i = 0; i < v.length; i++) {
+        const kk = stiff(i), c = 2 * 0.72 * Math.sqrt(kk);
+        this.svv[i] += (kk * (v[i] - this.sv[i]) - c * this.svv[i]) * h;
+        this.sv[i] += this.svv[i] * h;
+      }
+    }
+    if (!this.so) this.so = off.slice();
+    for (let i = 0; i < 3; i++) this.so[i] += (off[i] - this.so[i]) * (1 - Math.exp(-dt * 14));
+    this.cur = this.sv.slice();
+    return { v: this.sv.slice(), off: this.so.slice() };
   }
 
   // framing: fit the posed figure(s) (head top, hands, feet) into the height, eased so poses don't jump the zoom

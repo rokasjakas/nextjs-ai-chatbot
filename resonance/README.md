@@ -120,6 +120,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Paper Figures dabar piešia 3D modelius stop-motion pozose
 - Greičio slankikliai (move / spin speed) prie vidurio sustoja tiksliai ties nuliu, tad vaizdas nebeslenka pats; sustabdžius sukimą ar judėjimą, vaizdas sklandžiai grįžta į pradinę padėtį
 - 3D kamera: dukart spustelėjus peržiūrą, sukimas, posvyris ir priartinimas grįžta į pradžią
+- 3D modelių judesiai natūralesni: sąnariai juda kaip raumenys (įsibėgėja ir nusistovi, rankos ir galva šiek tiek atsilieka), visuose judesiuose yra kvėpavimas ir lengvas svorio perkėlimas, ėjimas ir bėgimas su klubų / pečių pasisukimu ir minkštu kelių lenkimu, šokyje keliai spyruokliuoja į ritmą
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**
