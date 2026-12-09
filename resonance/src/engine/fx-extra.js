@@ -432,4 +432,66 @@ void main(){
       vec3 rgb = uP[2] > 0.5 ? c.rgb/max(m, 1e-3)*a : c.rgb;
       fragColor = vec4(rgb, c.a*a); }`,
   },
+  {
+    // glowing contour scan: the bright parts of the picture get thin "circuit" outlines along their brightness
+    // levels (sparkling dotted lines) and red LED dots along the inner edges; the picture underneath is darkened,
+    // warm, with a vignette, an RGB split and motion trails (made for camera input, works on anything)
+    id: 'contour', name: 'Contour Scan (glowing outlines)', feedback: true,
+    params: [P('levels', 'Contour lines', 2, 24, 8), P('thr', 'Starts at brightness', 0, 1, 0.22), P('lines', 'Line glow', 0, 3, 1.3),
+      P('hue', 'Line colour', 0, 1, 0.46), P('dots', 'LED dots', 0, 3, 1), P('dotHue', 'Dot colour', 0, 1, 0.02),
+      P('dotSize', 'Dot grid (px)', 3, 16, 6), P('sparkle', 'Sparkle', 0, 1, 0.5), P('smooth', 'Smoothing', 0, 4, 1.5),
+      P('image', 'Picture', 0, 1.5, 0.75), P('warm', 'Warm grade', 0, 1, 0.6), P('trail', 'Trails', 0, 0.95, 0.45),
+      P('split', 'RGB split', 0, 1, 0.3), P('vign', 'Vignette', 0, 1, 0.5), P('kick', 'Kick flash', 0, 1, 0.5),
+      P('drift', 'Line drift', 0, 1, 0.25)],
+    frag: `
+float L(vec2 uv){ // smoothed brightness (a small blur keeps the contours clean on noisy camera pictures)
+  vec2 d = uP[8]/uRes;
+  return (luma(tx(uv).rgb)*2.0 + luma(tx(uv + vec2(d.x, 0.0)).rgb) + luma(tx(uv - vec2(d.x, 0.0)).rgb)
+        + luma(tx(uv + vec2(0.0, d.y)).rgb) + luma(tx(uv - vec2(0.0, d.y)).rgb))/6.0; }
+float band(float l, float ph){ return floor(l*uP[0] + ph); }
+void main(){
+  vec2 px = 1.0/uRes;
+  float ph = uTime*uP[15]*0.6;
+  float kf = exp(-uKick*5.0)*uP[14];
+  // contour lines: where the brightness level changes between this pixel and its neighbours
+  float l0 = L(vUv), lx = L(vUv + vec2(px.x, 0.0)), ly = L(vUv + vec2(0.0, px.y));
+  float b0 = band(l0, ph);
+  float edge = (b0 != band(lx, ph) || b0 != band(ly, ph)) ? 1.0 : 0.0;
+  float on = smoothstep(uP[1], uP[1] + 0.08, max(l0, max(lx, ly)));
+  // dotted, sparkling trace: a fine pixel dash pattern with bright dots travelling along it
+  vec2 fc = gl_FragCoord.xy;
+  float dash = 0.55 + 0.45*step(0.5, fract((fc.x + fc.y)*0.34));
+  float sp = hash(floor(fc/2.0) + floor(uTime*9.0));
+  float spark = 1.0 + uP[7]*3.0*step(0.93, sp);
+  float line = edge*on*dash*spark;
+  // LED dots: a dot grid; a dot lights where the brightness level changes at the coarse (cell) scale, half a level
+  // off the lines, so the red dots sit next to the outlines on the inner side of bright edges
+  float cs = uP[6];
+  vec2 cell = floor(fc/cs), cc = (cell + 0.5)*cs/uRes;
+  float lc = L(cc), lcx = L(cc + vec2(cs, 0.0)/uRes), lcy = L(cc + vec2(0.0, cs)/uRes);
+  float bc = band(lc, ph + 0.5);
+  float dEdge = (bc != band(lcx, ph + 0.5) || bc != band(lcy, ph + 0.5)) ? 1.0 : 0.0;
+  float dr = length(fract(fc/cs) - 0.5);
+  float strong = smoothstep(0.03, 0.08, abs(lc - lcx) + abs(lc - lcy));
+  float dot1 = dEdge*strong*smoothstep(uP[1], uP[1] + 0.1, lc)*smoothstep(0.38, 0.22, dr);
+  // the picture: darker, warm, RGB split, vignette
+  float sh = uP[12]*3.0*px.x;
+  vec3 img = vec3(tx(vUv + vec2(sh, 0.0)).r, tx(vUv).g, tx(vUv - vec2(sh, 0.0)).b);
+  // soft dreamy glow: a wide blur of the picture mixed in
+  vec3 bl = vec3(0.0);
+  for(int i = 0; i < 8; i++){ float a = float(i)*0.785; bl += tx(vUv + vec2(cos(a), sin(a))*px*9.0).rgb + tx(vUv + vec2(cos(a + 0.39), sin(a + 0.39))*px*18.0).rgb; }
+  img = mix(img, bl/16.0, 0.45) + bl/16.0*0.25;
+  img = mix(img, img*vec3(1.08, 0.86, 0.72) + vec3(0.025, 0.012, 0.0), uP[10]);
+  img = pow(max(img, 0.0), vec3(1.0 + 0.4*uP[10]))*uP[9];
+  vec2 q = vUv - 0.5; q.x *= uRes.x/uRes.y;
+  img *= 1.0 - uP[13]*smoothstep(0.35, 1.0, length(q));
+  vec3 lc1 = hsv2rgb(vec3(uP[3], 0.7, 1.0)), dc = hsv2rgb(vec3(uP[5], 0.75, 1.0));
+  float lk = min(1.0, line*uP[2]*0.6);
+  vec3 o = mix(img, img*0.35, lk) + lc1*line*uP[2]*0.75*(1.0 + 1.5*kf);
+  o = mix(o, o*0.5, min(1.0, dot1*uP[4]*0.5)) + dc*dot1*uP[4]*0.8*(0.8 + 1.2*kf);
+  // motion trails (own history)
+  vec3 pr = texture(uPrev, vUv).rgb*uP[11];
+  o = max(o, pr);
+  fragColor = vec4(clamp(o, 0.0, 1.0), max(tx(vUv).a, max(line, dot1))); }`,
+  },
 ];

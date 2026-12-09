@@ -133,6 +133,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Clone / Crowd: naujas „Clones shown“ (0–72) – kiek klonų rodoma; mažinant jie dingsta, didinant atsiranda fiksuota atsitiktine tvarka (pirma vidiniai, kraštiniai paskutiniai). Jį galima animuoti, priskirti rankenėlei ar MIDI
 - Clone / Crowd: „Hide clones with music“ + „Hide on“ (Kick, Tempo beat, Bass, Level, Drop, Random flicker) – dalis klonų dingsta pagal muziką: per kick / bitą kaskart dingsta vis kita grupė, o su Bass / Level / Drop kuo garsiau, tuo daugiau jų dingsta
 - Efektai ir generatoriai gali turėti iki 24 parametrų (anksčiau 16)
+- Naujas efektas „Contour Scan (glowing outlines)“: šviesios vaizdo vietos gauna plonus žėrinčius „schemos“ kontūrus pagal šviesumo lygius ir raudonus LED taškus prie kraštų; vaizdas pritemdomas, šiltas, švelniai švytintis, su vinjete, RGB poslinkiu ir šleifais. Tinka kamerai ir bet kokiam vaizdui; kontūrų skaičius, spalvos, taškų tinklelis, žėrėjimas, linijų slinkimas, kick blyksnis
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**
