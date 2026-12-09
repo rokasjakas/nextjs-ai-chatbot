@@ -111,6 +111,9 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Nauji efektai: Trails (blėstančios kopijos, Lighten / Add / Behind, drift, zoom, beat cut), Motion Blur (kadrų kaupimas) ir Aquarelle (akvarelė: tekantys šlapi dažai, spalvų plotai, pigmento kraštai, popieriaus grūdėtumas)
 - Pataisyta: atidarius show (ar New) išvestis likdavo juoda
 - Muzikos dalių analizė: Kick, Snare / Clap, Hi-hat (smūgiai), Bass line, Melody, Vocals (apytiksliai). Kiekvienas parametras gali reaguoti į pasirinktą dalį (audio šaltinis), Audio node turi jas kaip Band, Beat Envelope gali suveikti nuo kick / snare / hi-hat smūgio; matuokliai apačioje šalia BASS MID HIGH
+- Naujas generatorius Liquid Ink: skysčio simuliacija (švytintis dažas, įkaitęs baltas centras, tamsios srovės) su container funkcija (ekrano kraštai, apskritimas, dėžė, rombas; Open plyšys, Drop susprogdina sieną); kick = sprogimas, bosas = stūmimas, snare / clap = tamsios srovės, hi-hat = smulkūs blyksniai
+- Nauji generatoriai: Human Silhouette (siluetas su spalvotu kontūru, švytinčiomis akimis, Light up pagal muziką) ir Paper Figures (ranka pieštos figūros ant popieriaus: 8 pozos, pora / trys, stop-motion, spygliuota karūna ir žiedas, noise deformacija, abstrakčios formos, kraštų glitch)
+- Nauji efektai: Clone / Crowd (klonų minia eilėmis; per-klono reakcija į muziką: užsidega, keičia spalvą, pulsuoja, užgęsta), Chroma Key, Luma Key (linear), Auto Mask
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

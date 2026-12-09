@@ -311,4 +311,91 @@ void main(){
   c.rgb = max(c.rgb + col*uP[0]*0.45*wt, 0.0);
   fragColor = c; }`,
   },
+  {
+    // Clone / Crowd: copies of the picture in staggered rows (back rows smaller and higher, front rows cover them
+    // by their alpha). Per clone a reaction to the music: random clones light up, change colour, pump, blink.
+    id: 'clone', name: 'Clone / Crowd',
+    params: [P('cols', 'Columns', 1, 10, 5, { int: true }), P('rows', 'Rows', 1, 6, 5, { int: true }), P('size', 'Clone size', 0.3, 3, 1.5),
+      P('stagger', 'Row offset', 0, 1, 0.5), P('depth', 'Depth (back rows smaller)', 0, 1, 0.35), P('spread', 'Row spacing', 0.3, 2.5, 1.4),
+      OPT('react', 'Clone reaction', ['Light up', 'Colour shift', 'Size pump', 'Blink off', 'Brightness']),
+      OPT('trig', 'Reacts to', ['Kick', 'Snare / tempo beat', 'Level', 'Bass', 'Random flicker']),
+      P('chance', 'Clones that react', 0, 1, 0.25), P('decay', 'Reaction decay (s)', 0.05, 1.5, 0.35), P('hue', 'Light / shift colour', 0, 1, 0.0),
+      OPT('cut', 'Cut-out by', ['Alpha', 'Brightness']), P('bob', 'Clone bob', 0, 1, 0.2), P('zoom', 'Zoom into the picture', 1, 4, 2.2)],
+    frag: `
+float cut(vec4 c){ return int(uP[11]+0.5) == 1 ? clamp(luma(c.rgb)*3.0, 0.0, 1.0) : c.a; }
+void main(){
+  int cols = int(uP[0]+0.5), rows = int(uP[1]+0.5), react = int(uP[6]+0.5), trig = int(uP[7]+0.5);
+  float W = uP[2]/float(cols);                 // clone box width (uv), height = W (same aspect as the picture)
+  vec3 rgb = vec3(0.0); float al = 0.0;
+  vec3 hc = hsv2rgb(vec3(uP[10], 0.75, 1.0));
+  for(int r = 0; r < 6; r++){
+    if(r >= rows) break;
+    float back = rows > 1 ? float(rows - 1 - r)/float(rows - 1) : 0.0;  // 1 = back row
+    float sc = 1.0 - uP[4]*back*0.45;
+    float w = W*sc;
+    // front row at the bottom; each row further back sits higher (row spacing) and smaller (depth)
+    float yc = 0.32*W + float(rows - 1 - r)*W*0.42*uP[5];
+    float off = mod(float(r), 2.0)*uP[3]*0.5;
+    for(int c = -1; c < 11; c++){
+      if(c > cols) break;
+      float id = float(r*16 + c + 1);
+      float xc = (float(c) + 0.5 + off)/float(cols);
+      // the reaction of this clone: which clones, and how strong right now
+      float e = 0.0;
+      if(trig == 0) e = step(hash1(id*1.37 + floor(uKickN)*7.13), uP[8])*exp(-uKick/uP[9]);
+      else if(trig == 1){ float bt = fract(uBeats); e = step(hash1(id*1.37 + floor(uBeats)*3.71), uP[8])*exp(-bt*0.5/uP[9]); }
+      else if(trig == 2){ float h = hash1(id*2.11); e = smoothstep(h, h + 0.15, uLevel*(0.6 + uP[8])); }
+      else if(trig == 3){ float h = hash1(id*2.11); e = smoothstep(h, h + 0.15, uBass*(0.6 + uP[8])); }
+      else e = step(hash1(id*1.37 + floor(uTime*10.0)), uP[8]*0.4);
+      float ws = w*(react == 2 ? 1.0 + 0.18*e : 1.0);
+      float bob = sin(uTime*(1.1 + hash1(id)*0.8) + id)*0.006*uP[12];
+      vec2 luv = (vUv - vec2(xc, yc + bob))/(ws*uP[13]) + 0.5;
+      if(luv.x < 0.0 || luv.x > 1.0 || luv.y < 0.0 || luv.y > 1.0) continue;
+      vec4 s = tx(luv);
+      float a = cut(s);
+      vec3 cc = s.rgb*(1.0 - back*uP[4]*0.35);
+      if(react == 0) cc = mix(cc, mix(hc, vec3(1.0), 0.85), min(1.0, e*1.15));
+      else if(react == 1){ vec3 hh = rgb2hsv(max(cc, 0.0)); hh.x = fract(hh.x + uP[10] + 0.5*e*hash1(id*5.3)); cc = mix(cc, hsv2rgb(hh), min(1.0, e*1.5)); }
+      else if(react == 3) a *= 1.0 - e;
+      else if(react == 4) cc *= 1.0 + 2.5*e;
+      rgb = cc*a + rgb*(1.0 - a); al = a + al*(1.0 - a);
+    }
+  }
+  fragColor = vec4(clamp(rgb, 0.0, 1.0), al); }`,
+  },
+  {
+    // chroma key: a colour (green screen by default) becomes transparent
+    id: 'chromakey', name: 'Chroma Key',
+    params: [P('hue', 'Key colour', 0, 1, 0.33), P('range', 'Hue range', 0, 0.5, 0.09), P('satMin', 'Min saturation', 0, 1, 0.25),
+      P('soft', 'Softness', 0, 0.3, 0.06), P('spill', 'Spill removal', 0, 1, 0.6), OPT('inv', 'Invert', ['Off', 'On'])],
+    frag: `void main(){ vec4 c = tx(vUv); vec3 h = rgb2hsv(max(c.rgb, 0.0));
+      float dh = abs(fract(h.x - uP[0] + 0.5) - 0.5);
+      float k = (1.0 - smoothstep(uP[1], uP[1] + uP[3] + 1e-3, dh))*smoothstep(uP[2], uP[2] + uP[3] + 1e-3, h.y)*smoothstep(0.05, 0.12, h.z);
+      if(uP[5] > 0.5) k = 1.0 - k;
+      float a = 1.0 - k;
+      // spill: pull the key colour out of what stays (greenish edges)
+      vec3 kc = hsv2rgb(vec3(uP[0], 1.0, 1.0));
+      float sp = max(0.0, dot(c.rgb, kc)/dot(kc, kc) - dot(c.rgb, vec3(1.0) - kc)/max(1e-3, dot(vec3(1.0) - kc, vec3(1.0) - kc)));
+      vec3 rgb = c.rgb - kc*sp*uP[4]*(1.0 - k)*0.8;
+      fragColor = vec4(max(rgb, 0.0)*a, c.a*a); }`,
+  },
+  {
+    // luma (linear) key: dark parts (or bright ones) become transparent, with a linear ramp between Low and High
+    id: 'lumakey', name: 'Luma Key (linear)',
+    params: [P('low', 'Low (fully cut)', 0, 1, 0.08), P('high', 'High (fully kept)', 0, 1, 0.3), OPT('inv', 'Cut', ['Darks', 'Brights'])],
+    frag: `void main(){ vec4 c = tx(vUv); float l = luma(c.rgb);
+      float a = clamp((l - uP[0])/max(1e-3, uP[1] - uP[0]), 0.0, 1.0);
+      if(uP[2] > 0.5) a = 1.0 - a;
+      fragColor = vec4(c.rgb*a, c.a*a); }`,
+  },
+  {
+    // auto mask (like Resolume): the picture's own brightness becomes its transparency, so black disappears and
+    // the rest blends naturally over the layers below
+    id: 'automask', name: 'Auto Mask',
+    params: [P('gain', 'Strength', 0, 4, 1), P('gamma', 'Curve', 0.2, 3, 1), OPT('col', 'Colours', ['Keep', 'Boost (unmultiply)'])],
+    frag: `void main(){ vec4 c = tx(vUv); float m = max(c.r, max(c.g, c.b));
+      float a = clamp(pow(m, uP[1])*uP[0], 0.0, 1.0);
+      vec3 rgb = uP[2] > 0.5 ? c.rgb/max(m, 1e-3)*a : c.rgb;
+      fragColor = vec4(rgb, c.a*a); }`,
+  },
 ];

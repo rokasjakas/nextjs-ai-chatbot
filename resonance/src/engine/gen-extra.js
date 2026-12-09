@@ -1075,4 +1075,214 @@ void main(){
   col = mix(col, col*hsv(uP[10], 0.6, 1.25), uP[11]);
   fragColor = vec4(clamp(col, 0.0, 1.0), 1.0); }`,
   },
+  // ------------------------------------------------------------------ Human Silhouette
+  {
+    // a bald human bust facing the camera: dark body with a coloured rim light, glowing eyes, outer glow;
+    // "Light up" fills the body bright (kick / bass / level can do it). Its alpha is the body, so the
+    // Clone / Crowd effect can stack it into rows that hide each other.
+    id: 'silhouette', name: 'Human Silhouette',
+    params: [
+      P('scale', 'Size', 0.3, 2.5, 1), P('x', 'Position X', -1, 1, 0, { motion: true }), P('y', 'Position Y', -1, 1, 0, { motion: true }),
+      P('body', 'Body brightness', 0, 1, 0.03), P('rimHue', 'Light colour', 0, 1, 0.0), P('rim', 'Rim light', 0, 3, 1.2),
+      P('glow', 'Outer glow', 0, 3, 1), P('eyes', 'Eye glow', 0, 3, 1.4), P('eyeHue', 'Eye colour', 0, 1, 0.0),
+      P('lit', 'Light up', 0, 1, 0), OPT('litOn', 'Light up on', ['Off', 'Kick', 'Bass', 'Level', 'Drop']),
+      P('decay', 'Light-up decay (s)', 0.05, 1.5, 0.35), P('sway', 'Breathing / sway', 0, 2, 0.6), P('arms', 'Arm pose', 0, 1, 0.5),
+    ],
+    frag: LIB + `
+float smin(float a, float b, float k){ float h = clamp(0.5 + 0.5*(b - a)/k, 0.0, 1.0); return mix(b, a, h) - k*h*(1.0 - h); }
+float cap(vec2 p, vec2 a, vec2 b, float r){ vec2 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba)/dot(ba, ba), 0.0, 1.0); return length(pa - ba*h) - r; }
+float ell(vec2 p, vec2 r){ float k0 = length(p/r), k1 = length(p/(r*r)); return k0*(k0 - 1.0)/max(k1, 1e-5); }
+// torso and arms apart: the arm edges are drawn as rim lines across the body
+float rcone(vec2 p, vec2 a, vec2 b, float r1, float r2){ vec2 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba)/dot(ba, ba), 0.0, 1.0); return length(pa - ba*h) - mix(r1, r2, h); }
+void body(vec2 p, float pose, out float torso, out float arms){
+  float head = ell(p - vec2(0.0, 0.66), vec2(0.13, 0.165));
+  float jaw = ell(p - vec2(0.0, 0.58), vec2(0.095, 0.105));
+  float neck = rcone(p, vec2(0.0, 0.52), vec2(0.0, 0.36), 0.064, 0.085);
+  vec2 ap = vec2(abs(p.x), p.y);
+  // sloped shoulders (trapezius) into round deltoids, a chest that narrows a little to the waist
+  float trap = rcone(ap, vec2(0.06, 0.37), vec2(0.3, 0.25), 0.05, 0.075);
+  float delt = length(ap - vec2(0.33, 0.17)) - 0.1;
+  float chest = rcone(p, vec2(0.0, 0.2), vec2(0.0, -0.35), 0.29, 0.25);
+  float waist = rcone(p, vec2(0.0, -0.35), vec2(0.0, -1.3), 0.25, 0.27);
+  float t = smin(smin(head, jaw, 0.05), neck, 0.04);
+  t = smin(t, smin(trap, delt, 0.06), 0.05);
+  t = smin(t, smin(chest, waist, 0.06), 0.07);
+  // arms hang close to the body; Arm pose brings the hands to the front
+  vec2 S = vec2(0.345, 0.12), E = vec2(mix(0.39, 0.37, pose), -0.36), H = mix(vec2(0.4, -0.82), vec2(0.17, -0.66), pose);
+  float a = smin(rcone(ap, S, E, 0.09, 0.07), rcone(ap, E, H, 0.068, 0.05), 0.02);
+  torso = t; arms = a;
+}
+void main(){
+  vec2 uv = vUv; float asp = uRes.x/uRes.y;
+  vec2 p = (uv - 0.5)*2.0; p.x *= asp;
+  p -= vec2(uP[1], uP[2]);
+  // breathing / sway
+  float sw = uP[12];
+  p.x += sin(uTime*0.7)*0.012*sw*(p.y + 1.0);
+  p.y -= sin(uTime*1.6)*0.006*sw;
+  p /= uP[0];
+  p.y += 0.25;
+  float torso, arms; body(p, uP[13], torso, arms);
+  float d = min(torso, arms);
+  float px = 2.0/uRes.y/uP[0];
+  float inside = 1.0 - smoothstep(-px, px, d);
+  vec3 lc = hsv(uP[4], 0.92, 1.0), ec = hsv(uP[8], 0.85, 1.0);
+  // light up: a manual amount or a hit of the chosen audio, fading over Decay
+  int on = int(uP[10] + 0.5);
+  float e = on == 1 ? exp(-uKick/uP[11]) : on == 2 ? uBass : on == 3 ? uLevel : on == 4 ? uDrop : 0.0;
+  float lit = clamp(uP[9] + e, 0.0, 1.0);
+  // rim light: thin bright edge inside the outline + the arm edges across the body
+  float rim = exp(-abs(d)/(px*2.5))*0.9 + exp(-max(-d, 0.0)/0.025)*0.35;
+  float armLine = exp(-abs(arms)/(px*1.8))*(1.0 - smoothstep(-px, px, torso))*0.7;
+  vec3 col = vec3(uP[3])*inside + lc*(rim + armLine)*uP[5]*inside;
+  // lit body: bright, slightly pink-white with a coloured edge
+  vec3 litc = mix(lc, vec3(1.0), 0.82);
+  col = mix(col, litc*(0.9 + 0.1*exp(-max(-d, 0.0)/0.05)) + lc*exp(-max(-d,0.0)/0.03)*0.4, lit*inside);
+  // eyes: two horizontal slits
+  vec2 ep = vec2(abs(p.x) - 0.052, p.y - 0.615);
+  float eye = exp(-(ep.x*ep.x/0.0006 + ep.y*ep.y/0.00004));
+  float eyeG = exp(-length(ep*vec2(0.8, 1.6))/0.03)*0.35;
+  col += (ec*0.6 + 0.4)*eye*uP[7]*(1.0 - lit*0.7) + ec*eyeG*uP[7]*(1.0 - lit*0.5);
+  // outer glow around the body (stronger when lit)
+  float og = exp(-max(d, 0.0)/(0.05 + 0.08*lit))*(1.0 - inside);
+  float glow = og*(0.8 + 0.9*lit)*uP[6];
+  col += lc*glow;
+  float al = max(inside, clamp(glow*1.2 + eyeG*uP[7], 0.0, 1.0));
+  fragColor = vec4(clamp(col, 0.0, 1.0), al); }`,
+  },
+  // ------------------------------------------------------------------ Paper Figures
+  {
+    // hand-drawn (etching-like) human figures on paper: stop-motion frames with boiling lines, a spiked crown and
+    // a ring of thorns, poses that change with the music, noise deformation, abstract shapes, edge glitches
+    id: 'paperfig', name: 'Paper Figures (drawn silhouettes)',
+    params: [
+      P('pose', 'Pose', 0, 7, 0, { int: true }), OPT('change', 'Pose changes', ['Fixed', 'On kick', 'Every bar', 'Every 2 bars', 'Random (timer)'], 1),
+      OPT('figs', 'Figures', ['One', 'Pair', 'Row of three']), P('fps', 'Stop-motion fps', 2, 30, 8), P('boil', 'Line boil', 0, 2, 1),
+      P('deform', 'Noise deformation', 0, 2, 0.4), P('ring', 'Thorn ring', 0, 1, 1), P('crown', 'Spiked crown', 0, 1, 1),
+      P('etch', 'Etched detail', 0, 1, 0.7), P('hue', 'Paper colour', 0, 1, 0.995), P('paper', 'Paper brightness', 0, 1.5, 0.85),
+      P('ink', 'Ink darkness', 0, 1, 0.85), P('glitch', 'Edge glitch', 0, 1, 0.5), P('abstract', 'Abstract shapes', 0, 1, 0),
+      P('scale', 'Size', 0.4, 2, 1), P('flash', 'Kick flash', 0, 1, 0.35),
+    ],
+    frag: LIB + `
+const vec2 PZ[112] = vec2[112](vec2(0.000,0.580),vec2(0.000,0.470),vec2(0.000,0.300),vec2(0.000,-0.120),vec2(-0.130,0.400),vec2(-0.200,0.620),vec2(-0.040,0.800),vec2(0.130,0.400),vec2(0.300,0.250),vec2(0.200,0.520),vec2(-0.050,-0.500),vec2(0.000,-0.920),vec2(0.070,-0.500),vec2(0.020,-0.920),vec2(0.000,0.580),vec2(0.000,0.470),vec2(0.000,0.300),vec2(0.000,-0.120),vec2(-0.130,0.400),vec2(-0.320,0.500),vec2(-0.550,0.620),vec2(0.130,0.400),vec2(0.320,0.500),vec2(0.550,0.620),vec2(-0.100,-0.520),vec2(-0.120,-0.920),vec2(0.100,-0.520),vec2(0.120,-0.920),vec2(0.000,0.580),vec2(0.000,0.470),vec2(0.000,0.300),vec2(0.000,-0.120),vec2(-0.130,0.400),vec2(-0.270,0.120),vec2(-0.380,-0.160),vec2(0.130,0.400),vec2(0.270,0.120),vec2(0.380,-0.160),vec2(-0.080,-0.520),vec2(-0.050,-0.920),vec2(0.080,-0.520),vec2(0.050,-0.920),vec2(0.000,0.580),vec2(0.000,0.470),vec2(0.000,0.300),vec2(0.000,-0.120),vec2(-0.130,0.400),vec2(-0.240,0.600),vec2(-0.070,0.800),vec2(0.130,0.400),vec2(0.240,0.600),vec2(0.070,0.800),vec2(-0.080,-0.520),vec2(-0.050,-0.920),vec2(0.080,-0.520),vec2(0.050,-0.920),vec2(0.000,0.580),vec2(0.000,0.470),vec2(0.000,0.300),vec2(0.000,-0.120),vec2(-0.130,0.400),vec2(-0.200,0.140),vec2(0.090,0.280),vec2(0.130,0.400),vec2(0.210,0.120),vec2(0.190,-0.200),vec2(-0.080,-0.520),vec2(-0.050,-0.920),vec2(0.080,-0.520),vec2(0.050,-0.920),vec2(0.000,0.580),vec2(0.000,0.470),vec2(0.000,0.300),vec2(0.000,-0.120),vec2(-0.130,0.400),vec2(-0.300,0.170),vec2(-0.120,-0.070),vec2(0.130,0.400),vec2(0.300,0.170),vec2(0.120,-0.070),vec2(-0.120,-0.500),vec2(-0.140,-0.920),vec2(0.120,-0.500),vec2(0.140,-0.920),vec2(0.040,0.580),vec2(0.000,0.470),vec2(0.000,0.300),vec2(0.020,-0.120),vec2(-0.130,0.400),vec2(-0.300,0.460),vec2(-0.420,0.720),vec2(0.130,0.400),vec2(0.220,0.150),vec2(0.330,-0.080),vec2(-0.080,-0.520),vec2(-0.050,-0.920),vec2(0.210,-0.400),vec2(0.090,-0.640),vec2(0.000,0.580),vec2(0.000,0.470),vec2(0.000,0.300),vec2(0.000,-0.120),vec2(-0.130,0.400),vec2(-0.220,0.100),vec2(0.120,0.350),vec2(0.130,0.400),vec2(0.220,0.100),vec2(-0.120,0.350),vec2(-0.040,-0.520),vec2(0.000,-0.920),vec2(0.050,-0.520),vec2(0.010,-0.920));
+float smin(float a, float b, float k){ float h = clamp(0.5 + 0.5*(b - a)/k, 0.0, 1.0); return mix(b, a, h) - k*h*(1.0 - h); }
+float rcone(vec2 p, vec2 a, vec2 b, float r1, float r2){ vec2 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba)/dot(ba, ba), 0.0, 1.0); return length(pa - ba*h) - mix(r1, r2, h); }
+float ell(vec2 p, vec2 r){ float k0 = length(p/r), k1 = length(p/(r*r)); return k0*(k0 - 1.0)/max(k1, 1e-5); }
+vec2 J(int pose, int i, float seed, float boil){
+  vec2 j = PZ[pose*14 + i];
+  return j + (vec2(hash1(seed*1.31 + float(i)*7.7), hash1(seed*2.17 + float(i)*3.1)) - 0.5)*0.012*boil;
+}
+// one figure: body (d) and the crown spikes (c)
+void figure(vec2 p, int pose, float seed, float boil, float crown, out float d, out float c){
+  vec2 hd = J(pose,0,seed,boil), nk = J(pose,1,seed,boil), ch = J(pose,2,seed,boil), pv = J(pose,3,seed,boil);
+  vec2 ls = J(pose,4,seed,boil), le = J(pose,5,seed,boil), lh = J(pose,6,seed,boil), rs = J(pose,7,seed,boil), re = J(pose,8,seed,boil), rh = J(pose,9,seed,boil);
+  vec2 lk = J(pose,10,seed,boil), lf = J(pose,11,seed,boil), rk = J(pose,12,seed,boil), rf = J(pose,13,seed,boil);
+  vec2 w = mix(ch, pv, 0.62);
+  float b = ell(p - hd, vec2(0.072, 0.092));
+  b = smin(b, rcone(p, nk, hd, 0.03, 0.028), 0.02);
+  b = smin(b, rcone(p, ch, w, 0.12, 0.068), 0.03);
+  b = smin(b, rcone(p, w, pv, 0.068, 0.13), 0.04);
+  b = smin(b, rcone(p, ls, rs, 0.04, 0.04), 0.04);
+  b = smin(b, rcone(p, nk, ch, 0.04, 0.09), 0.03);
+  b = smin(b, min(rcone(p, ls, le, 0.046, 0.034), rcone(p, le, lh, 0.034, 0.022)), 0.02);
+  b = smin(b, min(rcone(p, rs, re, 0.046, 0.034), rcone(p, re, rh, 0.034, 0.022)), 0.02);
+  b = min(b, min(ell(p - lh, vec2(0.025, 0.035)), ell(p - rh, vec2(0.025, 0.035))));
+  vec2 hl = pv + vec2(-0.065, -0.03), hr = pv + vec2(0.065, -0.03);
+  b = smin(b, min(rcone(p, hl, lk, 0.088, 0.046), rcone(p, lk, lf, 0.046, 0.022)), 0.03);
+  b = smin(b, min(rcone(p, hr, rk, 0.088, 0.046), rcone(p, rk, rf, 0.046, 0.022)), 0.03);
+  d = b;
+  // spiked crown: thin tapering rays out of the head
+  c = 1e5;
+  if(crown > 0.01){
+    vec2 up = normalize(hd - nk);
+    for(int k = 0; k < 9; k++){
+      float a = (float(k) - 4.0)*0.33 + (hash1(seed + float(k)) - 0.5)*0.05*boil;
+      vec2 dir = vec2(up.x*cos(a) - up.y*sin(a), up.x*sin(a) + up.y*cos(a));
+      float L = (0.16 + 0.07*hash1(float(k)*3.3))*crown*(k == 4 ? 1.35 : 1.0);
+      c = min(c, rcone(p, hd + dir*0.06, hd + dir*(0.06 + L), 0.011, 0.0015));
+    }
+  }
+}
+void main(){
+  vec2 uv = vUv; float asp = uRes.x/uRes.y;
+  float fps = uP[3];
+  float frame = floor(uTime*fps), tq = frame/fps;
+  float boil = uP[4];
+  // ---- edge glitch: some rows slide sideways
+  float band = floor(uv.y*140.0);
+  float gl = uP[12];
+  float gsh = step(1.0 - 0.12*gl, hash1(band*1.7 + frame*0.37))*(hash1(band + frame) - 0.5)*0.04*gl;
+  uv.x += gsh;
+  vec2 p = (uv - 0.5)*2.0; p.x *= asp; p /= uP[14];
+  // noise deformation (changes per stop-motion frame, like redrawn frames) + a tiny boil
+  vec2 dq = vec2(fbm(p*1.6 + vec2(tq*0.15, frame*0.013)), fbm(p*1.6 + vec2(5.2, 1.3) - tq*0.12)) - 0.5;
+  p += dq*0.09*uP[5];
+  p += (vec2(noise(p*22.0 + frame*3.1), noise(p*22.0 - frame*2.3)) - 0.5)*0.006*boil;
+  // ---- pose: fixed or changing with the music
+  int ch = int(uP[1] + 0.5);
+  float pidx = uP[0];
+  if(ch == 1) pidx = floor(hash1(floor(uKickN)*1.731)*8.0);
+  else if(ch == 2) pidx = floor(hash1(floor(uBeats/4.0)*2.13)*8.0);
+  else if(ch == 3) pidx = floor(hash1(floor(uBeats/8.0)*2.13)*8.0);
+  else if(ch == 4) pidx = floor(hash1(floor(tq/1.7)*3.7)*8.0);
+  int figs = int(uP[2] + 0.5);
+  float d = 1e5, cr = 1e5;
+  for(int i = 0; i < 3; i++){
+    if(i > 0 && figs == 0) break;
+    if(i > 1 && figs == 1) break;
+    vec2 q = p;
+    if(figs == 1){ q.x += i == 0 ? 0.2 : -0.2; if(i == 1) q.x = -q.x; }
+    if(figs == 2){ q.x += float(i - 1)*-0.62; q *= 1.3; }
+    int pz = int(mod(pidx + float(i)*3.0, 8.0));
+    float fd, fc; figure(q - vec2(0.0, -0.02), pz, frame + float(i)*17.0, boil, uP[7], fd, fc);
+    if(figs == 2){ fd /= 1.3; fc /= 1.3; }
+    d = min(d, fd); cr = min(cr, fc);
+  }
+  // abstract shapes: the figure melts into noisy blobs
+  if(uP[13] > 0.001){
+    vec2 bq = p*vec2(1.0, 0.75);
+    float blob = length(bq) - 0.42 + (fbm(p*2.3 + vec2(frame*0.05, tq*0.2)) - 0.5)*0.9;
+    float blob2 = length(bq - vec2(sin(tq*0.7)*0.4, cos(tq*0.5)*0.3)) - 0.2 + (fbm(p*3.1 - frame*0.07) - 0.5)*0.5;
+    float bl = smin(blob, blob2, 0.15);
+    d = uP[13] < 0.5 ? mix(d, smin(d, bl, 0.12), uP[13]*2.0) : mix(smin(d, bl, 0.12), bl, uP[13]*2.0 - 1.0);
+  }
+  // thorn ring
+  float rg = 1e5;
+  if(uP[6] > 0.01){
+    vec2 q = p - vec2(0.0, 0.04);
+    float r = length(q), R = 0.86;
+    rg = abs(r - R) - 0.02;
+    float a = atan(q.y, q.x), N = 34.0;
+    float t = clamp((r - R)/0.12, 0.0, 1.0);
+    float f = fract(a*N/TAU + t*0.35);                  // hooked thorns
+    float th = (abs(f - 0.5) - 0.3*(1.0 - t))*TAU/N*r;
+    th = max(th, r - R - 0.12); th = max(th, R - r);
+    rg = min(rg, th);
+    rg = mix(1e5, rg, step(0.5, uP[6])) + (1.0 - uP[6])*0.0;
+  }
+  float px = 2.0/uRes.y/uP[14];
+  float rough = (hash(floor(p*700.0) + vec2(13.7, 71.3) + frame) - 0.5)*0.004*boil;
+  float body = smoothstep(px*1.5, -px*1.5, d + rough);
+  float lines = smoothstep(px*1.3, -px*1.3, min(cr, rg) + rough);
+  // ---- etching inside the body: contour hatching + mottling, lighter lines show the paper
+  float n = noise(p*9.0 + frame*0.7);
+  float cont = abs(fract(d*34.0 + n*0.7) - 0.5);
+  float hatch = smoothstep(0.32, 0.47, cont)*smoothstep(-0.012, -0.03, d);
+  float diag = smoothstep(0.82, 0.95, sin((p.x + p.y)*260.0 + n*6.0))*0.5;
+  float outline = exp(-abs(d)/(px*2.2));
+  float ink = body*(1.0 - uP[8]*(0.22 + hatch*0.6 + diag*0.3)*(0.55 + 0.45*noise(p*5.0 - frame))*(1.0 - outline));
+  ink = max(ink, lines);
+  // ---- paper
+  float kf = exp(-uKick*6.0)*uP[15];
+  vec3 paper = hsv(uP[9], 0.88, uP[10]*0.78*(1.0 + 0.45*kf));
+  float grain = hash(floor(vUv*uRes*0.9) + frame*0.13);
+  float fib = fbm(vec2(p.x*3.0, p.y*45.0) + frame*0.01);
+  paper *= 0.82 + 0.28*grain + 0.12*(fib - 0.5) + 0.15*(fbm(p*1.7 + 3.0) - 0.5);
+  vec3 inkc = paper*mix(0.85, 0.16, uP[11]) + vec3(0.03, 0.0, 0.0);
+  vec3 col = mix(paper, inkc, clamp(ink, 0.0, 1.0));
+  // the glitched rows at the edges: stretched streaks
+  float edge = max(smoothstep(0.93 - 0.06*gl, 1.0, uv.x), smoothstep(0.05 + 0.04*gl, 0.0, uv.x))*step(0.01, gl);
+  col = mix(col, paper*(0.5 + 0.9*hash1(band + frame*0.1)), edge*step(0.35, hash1(band*3.1 + floor(frame/3.0)))*gl);
+  fragColor = vec4(clamp(col, 0.0, 1.0), 1.0); }`,
+  },
 ];

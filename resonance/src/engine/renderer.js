@@ -9,6 +9,7 @@ import { Swarm } from './particles.js';
 import { DigitalFace } from './dface.js';
 import { FaceShatter } from './face.js';
 import { FoamBox, FOAM_GENERATOR } from './foam.js';
+import { LiquidInk } from './fluid.js';
 
 const COPY_FS = `#version 300 es
 precision highp float; in vec2 vUv; out vec4 fragColor; uniform sampler2D uTex; uniform float uFlip;
@@ -210,12 +211,13 @@ export class Renderer {
     if (st) {
       st.a.dispose(); st.b.dispose();
       for (const f of st.hist.values()) f.dispose();
-      if (st.nodes) for (const ns of st.nodes.values()) { ns.fbo.dispose(); ns.hist?.dispose(); ns.foam?.dispose(); ns.swarm?.dispose(); ns.face?.dispose(); ns.dface?.dispose(); this.stopCamera(ns); }
+      if (st.nodes) for (const ns of st.nodes.values()) { ns.fbo.dispose(); ns.hist?.dispose(); ns.foam?.dispose(); ns.swarm?.dispose(); ns.face?.dispose(); ns.dface?.dispose(); ns.fluid?.dispose(); this.stopCamera(ns); }
       if (st.tex) this.gl.deleteTexture(st.tex);
       if (st.swarm) st.swarm.dispose();
       if (st.face) st.face.dispose();
       if (st.dface) st.dface.dispose();
       if (st.foam) st.foam.dispose();
+      if (st.fluid) st.fluid.dispose();
       this.layerState.delete(uid);
     }
     this.teardownMedia(uid);
@@ -578,6 +580,12 @@ export class Renderer {
       holder.face.step(prm, a, dt, time, this.quad, target, hsvToRgb);
       return null;
     }
+    if (genId === 'fluid') {
+      if (!holder.fluid) { try { holder.fluid = new LiquidInk(this.gl); } catch (e) { return e.message; } }
+      prm.speed = (prm.speed ?? 1) * speedMul;
+      holder.fluid.step(prm, a, dt, time, this.quad, target, hsvToRgb);
+      return null;
+    }
     if (genId === 'foambox') {
       if (!holder.foam) { try { holder.foam = new FoamBox(this.gl); } catch (e) { return e.message; } }
       prm.speed = (prm.speed ?? 1) * speedMul;
@@ -726,7 +734,7 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
       }
       this.quad.draw();
     }
-    for (const [id, ns] of st.nodes) if (!P.nodes.has(id)) { ns.fbo.dispose(); ns.hist?.dispose(); ns.foam?.dispose(); ns.swarm?.dispose(); ns.face?.dispose(); ns.dface?.dispose(); this.stopCamera(ns); st.nodes.delete(id); }
+    for (const [id, ns] of st.nodes) if (!P.nodes.has(id)) { ns.fbo.dispose(); ns.hist?.dispose(); ns.foam?.dispose(); ns.swarm?.dispose(); ns.face?.dispose(); ns.dface?.dispose(); ns.fluid?.dispose(); this.stopCamera(ns); st.nodes.delete(id); }
     if (layer.patchPreviews) this.drawPatchPreviews(layer, st, layer.patchPreviews);
     else if (layer.compPreviews) this.drawPatchPreviews(layer, st, layer.compPreviews);
   }
