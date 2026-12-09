@@ -129,6 +129,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Rankos judesiams galima keisti amplitudę („Motion amplitude“), greitį („Motion speed“) ir sklandumą („Smoothness“: nuo staigių iki minkštų, inertiškų judesių)
 - Dalelių valdikliai: iš kur kyla, kiekis, kilimas, turbulencija, sūkurių dydis, uodegų ilgis, siūlai, dulkės, pliūpsnis per kick, spalva. Rankos spalvą (atspalvį, sodrumą, šviesumą) galima keisti atskirai; delno švytėjimas, bloom, kampas, pasukimas, dydis, padėtis
 - Parametrų animacijos režimas „Loop“ nebešoka staigiai iš galo į pradžią: reikšmė nueina iki Out ir paskutiniame ciklo ketvirtyje sklandžiai grįžta į In. Atspalvis ar kampas per visą skalę tiesiog toliau suka ratą be jokio šuolio
+- Kiekvienas efektas (sluoksnio, globalus ir efektų node'ai) turi „Opacity“: kiek efekto uždedama ant nepaliesto vaizdo (0 = efekto nėra, 1 = visas). Galima priskirti rankenėlei, MIDI, animuoti ir valdyti muzika; veikia kartu su efekto reakcija į garsą
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

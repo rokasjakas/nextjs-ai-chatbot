@@ -81,6 +81,7 @@ export function clipLabel(desc) {
 
 // ----------------------------------------------------------------- Effect
 let fxSeq = 1;
+export const FX_OPACITY = { key: 'fxOpacity', label: 'Opacity', min: 0, max: 1, value: 1 };
 export class Effect {
   constructor(fxId, saved = {}) {
     this.uid = 'fx' + fxSeq++;
@@ -89,7 +90,8 @@ export class Effect {
     this.fxId = fxId;
     this.def = EFFECT_MAP[fxId];
     this.enabled = saved.enabled ?? true;
-    this.params = makeParams(this.def.params, saved.params || {}, { virtualColor: !!this.def.vcol });
+    // every effect has an Opacity (first knob): how much of the effect is mixed over the untouched picture
+    this.params = makeParams([FX_OPACITY, ...this.def.params], saved.params || {}, { virtualColor: !!this.def.vcol });
     // audio react: the music sets how strong the effect is (null = always full)
     // source 'beat' | 'bass' | 'mid' | 'high' | 'level'; depth 0..1 (how far it drops between hits); release in s
     this.audio = saved.audio || null;

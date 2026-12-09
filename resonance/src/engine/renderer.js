@@ -517,15 +517,16 @@ export class Renderer {
       } else p.tex('uPrev', 1, this.blackTex);
       this.quad.draw();
       if (hist) this.drawCopyAlpha(dst.tex, hist);
-      // audio react: blend the untouched picture back in, so the effect is only as strong as the music
-      if (fx.audio) {
-        const w = 1 - fx.audioDepth * (1 - fxAudioLevel(fx, m, this._dt || 1 / 60));
-        if (w < 0.999) {
-          gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, 1 - w); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
-          this.drawCopyAlpha(src.tex, dst);  // with the constant-alpha blend: dst = effect·w + original·(1 − w)
-          gl.disable(gl.BLEND);
-        }
-      } else fx.audioLevel = 1;
+      // opacity and audio react: blend the untouched picture back in (the effect is only as strong as the
+      // Opacity knob, and as the music when it reacts to audio)
+      let w = fx.params.fxOpacity ? Math.max(0, Math.min(1, fx.params.fxOpacity.evaluate(m))) : 1;
+      if (fx.audio) w *= 1 - fx.audioDepth * (1 - fxAudioLevel(fx, m, this._dt || 1 / 60));
+      else fx.audioLevel = 1;
+      if (w < 0.999) {
+        gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, 1 - w); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
+        this.drawCopyAlpha(src.tex, dst);  // with the constant-alpha blend: dst = effect·w + original·(1 − w)
+        gl.disable(gl.BLEND);
+      }
       [src, dst] = [dst, src];
     }
     // drop history buffers of removed effects
@@ -709,10 +710,12 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
       p.i1('uCount', inputs.length);
       // bind every input slot (unused ones to black) so no stale texture is ever sampled
       const slots = def.fx ? 1 : def.multi ? 8 : inputs.length;
+      let in0 = this.blackTex;
       for (let i = 0; i < slots; i++) {
         const l = i < inputs.length && P.linkTo(n.id, 'in' + i);
         const src = l && st.nodes.get(l.from);
         const t = src ? src.fbo.tex : this.blackTex;
+        if (i === 0) in0 = t;
         if (def.fx) p.tex('uTex', 0, t); else p.tex('uIn' + i, i, t);
       }
       if (def.camera) p.tex('uIn0', 0, camTex || this.blackTex);
@@ -723,6 +726,14 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
       this.quad.draw();
       if (def.genFrag) { const hsb = genHSB(n.params, m, this._hsb || (this._hsb = [1, 1])); this.applyHSB(ns.fbo, hsb[0], hsb[1]); }
       if (def.feedback) this.drawCopyAlpha(ns.fbo.tex, ns.hist);
+      if (def.fx) {   // effect node opacity: mix the untouched input back in
+        const w = Math.max(0, Math.min(1, P.paramValue(n, 'fxOpacity', m)));
+        if (w < 0.999) {
+          gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, 1 - w); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
+          this.drawCopyAlpha(in0, ns.fbo);
+          gl.disable(gl.BLEND);
+        }
+      }
       if (fl < 0.999) this.scaleFbo(ns.fbo, fl);
     }
     // blend mode per Output input = blend of the patch fader of the node feeding it (or of a node further up)
