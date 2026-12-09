@@ -45,9 +45,12 @@ class App {
     this.midi = new Midi();
     this.cmap = new ControlMap(this);
     // an untitled show that is still the old built-in demo starts empty (the stage then loops the logo)
-    const auto = this.loadAutosave();
-    const untitled = !localStorage.getItem('resonance.show') || localStorage.getItem('resonance.show') === 'null';
-    this.project = auto && !(untitled && isOldDemo(auto)) ? auto : new Project();
+    // a start of the program is always a new empty show (the stage loops the logo with START GAME); only a reload
+    // of the page (graphics reset) brings the last state back from the autosave
+    this.fresh = !sessionStorage.getItem('resonance.reloading');
+    sessionStorage.removeItem('resonance.reloading');
+    if (this.fresh) { localStorage.removeItem('resonance.show'); localStorage.removeItem('resonance.showHash'); }
+    this.project = (!this.fresh && this.loadAutosave()) || new Project();
     this.renderer = new Renderer($('gl'), this);
     this.renderer.setSize(this.project.resolution.w, this.project.resolution.h);
     // render quality is a per-computer setting, not part of the project
@@ -110,6 +113,7 @@ class App {
       native.shows.pending().then((p) => { if (p) this.openShowPath(p); });
     }
     window.addEventListener('beforeunload', () => this.autosave());
+    native?.onCloseRequest?.(() => this.quitRequest());
     // the GPU driver can reset the WebGL context (too heavy a frame, driver update, sleep...). Without this the
     // picture stays black for good: save and restart the page, the project comes back from the autosave.
     $('gl').addEventListener('webglcontextlost', (e) => {
@@ -117,6 +121,7 @@ class App {
       this.toast('The graphics card reset (frame too heavy?). Restarting the renderer…', 4000);
       this.autosave();
       sessionStorage.setItem('resonance.skipSplash', '1');
+      sessionStorage.setItem('resonance.reloading', '1');
       setTimeout(() => location.reload(), 600);
     });
     window.resonanceGetStream = () => this.getOutputStream();
@@ -695,6 +700,21 @@ class App {
     this.renderAll();
     document.querySelector('.tab[data-tab="nodes"]')?.click();
     this.emptyShow.update();
+  }
+  // the window X: Save & Quit / Cancel
+  async quitRequest() {
+    if (this._quitOpen) return;
+    this._quitOpen = true;
+    const empty = !this.project.layers.length && !this.show?.path;
+    const r = await askConfirm('Quit Resonance?', empty ? 'The show is empty, nothing to save.'
+      : this.show?.path && this._projHash() === this.savedHash ? `"${this.showName}" is saved.` : `"${this.showName}" will be saved before Resonance closes.`,
+      [{ label: 'Cancel', value: null }, { label: 'Save & Quit', value: 'save', kind: 'primary' }]);
+    this._quitOpen = false;
+    if (r !== 'save') return;
+    // an empty untitled show has nothing to keep; otherwise save (untitled → Save As dialog; cancelled → stay)
+    if (this.show?.path || this.project.layers.length) { if (this._projHash() !== this.savedHash || !this.show?.path) { if (!(await this.saveProject())) return; } }
+    this.autosave();
+    native.quit();
   }
   async newShow() {
     if (!(await this.confirmLeave())) return;
@@ -1628,9 +1648,3 @@ function clipStyle(c) {
   }
 });
 
-// the built-in demo older versions started with (two layers "Visuals" + "Overlay" with the demo nodes)
-function isOldDemo(p) {
-  const names = (d) => d.channels.map((c) => c.name).join(',');
-  return p.layers.length === 2 && p.layers[0].name === 'Visuals' && p.layers[1].name === 'Overlay'
-    && names(p.layers[0]) === 'Flow,Tunnel,Noise Lava,Rings,Spectrum,Storm,Foam,Spark Dust' && names(p.layers[1]) === 'Polygon Rings,Pulse Shapes';
-}

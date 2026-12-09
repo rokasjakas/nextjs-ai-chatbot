@@ -25,6 +25,7 @@ function registerAppProtocol() {
 }
 
 let mainWin = null;
+let allowClose = false; // the window X asks the renderer first (Save & Quit / Cancel)
 let outputWin = null;
 
 // ---------------------------------------------------------------- NDI ----
@@ -263,7 +264,7 @@ ipcMain.handle('update:check', () => (updater ? updater.checkForUpdates().then((
 ipcMain.handle('update:install', () => {
   // silent install: the renderer shows its own dark branded overlay, NSIS runs without its wizard,
   // replaces the old version in place and relaunches the new one.
-  if (updater) setTimeout(() => updater.quitAndInstall(true, true), 3300); // let the update screen build the logo first
+  if (updater) setTimeout(() => { allowClose = true; updater.quitAndInstall(true, true); }, 3300); // let the update screen build the logo first
 });
 
 // Remove installers left behind by previous updates (%LOCALAPPDATA%/resonance-updater) so old versions don't pile up.
@@ -349,6 +350,10 @@ ipcMain.handle('sys:stats', () => {
   };
 });
 
+let closeAcked = false;
+ipcMain.on('app:close-ack', () => { closeAcked = true; });
+ipcMain.on('app:quit', () => { allowClose = true; if (mainWin && !mainWin.isDestroyed()) mainWin.close(); else app.quit(); });
+
 // ---------------------------------------------------------- windows -----
 function createMain() {
   mainWin = new BrowserWindow({
@@ -393,6 +398,16 @@ function createMain() {
 
   mainWin.once('ready-to-show', () => mainWin.show());
   mainWin.loadURL('app://resonance/index.html');
+  // X: the renderer shows its Save & Quit / Cancel dialog; if the page does not answer (hung), close anyway
+  let closeAsked = 0;
+  mainWin.on('close', (e) => {
+    if (allowClose) return;
+    e.preventDefault();
+    const now = Date.now();
+    if (closeAsked && now - closeAsked < 4000 && !closeAcked) { allowClose = true; mainWin.close(); return; }
+    closeAsked = now; closeAcked = false;
+    mainWin.webContents.send('app:close-request');
+  });
   mainWin.on('closed', () => {
     mainWin = null;
     if (outputWin && !outputWin.isDestroyed()) outputWin.close();

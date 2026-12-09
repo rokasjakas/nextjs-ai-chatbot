@@ -106,6 +106,8 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Shattering Face: „Auto rotate“ jungiklis (pagal nutylėjimą galva nesisuka) ir „Break from“: One side / Both sides
 - Tuščias show (be layerių) rodo besikartojančią logotipo „surinkimo“ animaciją su pulsuojančiu retro užrašu START GAME; paspaudus pridedamas pirmas layeris su node patch'u ir atsidaro Nodes puslapis
 - Nauja programa / New show prasideda tuščia (be demo nodų)
+- Paleidus programą visada atsidaro naujas tuščias show su logotipo ciklu ir START GAME (paskutinį darbą atidarysi per Open ▾ → Recent)
+- Uždarant langą X mygtuku iššoka programos lentelė: Save & Quit arba Cancel
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**
