@@ -249,10 +249,11 @@ void main(){ vec4 o = vec4(0);
 });
 
 // ------------------------------------------------------------ value nodes
-const TRIG = ['Tempo beat', 'Every 2 beats', 'Every bar (4)', 'Detected kick', 'Drop'];
+const TRIG = ['Tempo beat', 'Every 2 beats', 'Every bar (4)', 'Detected kick', 'Drop', 'Kick drum hit', 'Snare / Clap hit', 'Hi-hat hit'];
 function triggered(st, mode, ctx) {
   if (mode === 3) return ctx.kick;
   if (mode === 4) return !!ctx.dropHit;
+  if (mode >= 5) return !!ctx.partHit?.[['kick', 'snare', 'hat'][mode - 5]];
   if (!ctx.clockBeat) return false;
   st.n = (st.n || 0) + 1;
   const every = [1, 2, 4][mode] || 1;
@@ -324,10 +325,11 @@ const VALUE_NODES = [
   },
   {
     type: 'audio', label: 'Audio', help: 'Follows the music: a frequency band or the beat.',
-    params: [OPT('band', 'Band', ['Bass', 'Mid', 'High', 'Level', 'Beat', 'Energy (slow)', 'Tone (bright sound)', 'Drop']), P('gain', 'Gain', 0, 4, 1), P('smooth', 'Smoothing', 0, 0.99, 0.3), P('min', 'Min', 0, 1, 0), P('max', 'Max', 0, 1, 1)],
+    params: [OPT('band', 'Band', ['Bass', 'Mid', 'High', 'Level', 'Beat', 'Energy (slow)', 'Tone (bright sound)', 'Drop', 'Kick (drum hits)', 'Snare / Clap', 'Hi-hat', 'Bass line', 'Melody', 'Vocals']), P('gain', 'Gain', 0, 4, 1), P('smooth', 'Smoothing', 0, 0.99, 0.3), P('min', 'Min', 0, 1, 0), P('max', 'Max', 0, 1, 1)],
     eval(st, v, ctx) {
       const a = ctx.audio;
-      const raw = [a.bass, a.mid, a.high, a.level, a.beat, a.energy, a.tone, a.drop][Math.round(v('band'))] || 0;
+      const pt = a.parts || {};
+      const raw = [a.bass, a.mid, a.high, a.level, a.beat, a.energy, a.tone, a.drop, pt.kick, pt.snare, pt.hat, pt.bassline, pt.melody, pt.vocal][Math.round(v('band'))] || 0;
       const x = Math.min(1, raw * v('gain'));
       const k = Math.pow(v('smooth'), ctx.dt * 60);
       st.v = st.v === undefined ? x : st.v * k + x * (1 - k);

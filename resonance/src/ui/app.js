@@ -208,10 +208,14 @@ class App {
     this.lastPhase = a.phase;
     const kick = a.beatCount !== this.lastBeatCount;
     this.lastBeatCount = a.beatCount;
+    // a drum hit (kick / snare / hat) since the last frame
+    const ph = a.partHits || {}, lh = this._lastHits || (this._lastHits = {});
+    const partHit = {};
+    for (const k of ['kick', 'snare', 'hat']) { partHit[k] = (ph[k] || 0) !== (lh[k] || 0); lh[k] = ph[k] || 0; }
     const dropHit = a.drop > (this.lastDrop || 0) + 0.5;
     this.lastDrop = a.drop;
     const m = { bass: a.bass, mid: a.mid, high: a.high, level: a.level, beat: a.beat, beats: this.beatInt + a.phase, random: this.random, clockBeat, kick,
-      energy: a.energy, tone: a.tone, drop: a.drop, dropHit, band: this._bandFn || (this._bandFn = (lo, hi) => this.audio.bandLevel(lo, hi)) };
+      energy: a.energy, tone: a.tone, drop: a.drop, dropHit, parts: a.parts, partHit, band: this._bandFn || (this._bandFn = (lo, hi) => this.audio.bandLevel(lo, hi)) };
     this.syncAudioParams();
     this.project.stepTransition(dt);
     if (clockBeat || dropHit) this.autoAdvance(clockBeat, dropHit);
@@ -440,6 +444,14 @@ class App {
       bands.append(b);
       this.bandEls[k] = i;
     }
+    // instrument parts (drums are hits, the rest levels): any parameter can follow one (Audio → Kick, Vocals…)
+    this.partEls = {};
+    for (const [k, lb, tip] of [['kick', 'KICK', 'Kick drum hits'], ['snare', 'SNR', 'Snare / clap hits'], ['hat', 'HAT', 'Hi-hat hits'],
+      ['bassline', 'BSL', 'Bass line (tonal bass)'], ['melody', 'MEL', 'Melody (tonal mids / highs)'], ['vocal', 'VOX', 'Vocals (approximate)']]) {
+      const i = h('i', { style: 'background:#9fd6ff' });
+      bands.append(h('div', { class: 'b part', title: tip + ' — pick it as a parameter\'s audio source' }, h('div', { class: 'bar' }, i), lb));
+      this.partEls[k] = i;
+    }
     this.setupBandEditor();
     const top = $('top-meters');
     top.innerHTML = '';
@@ -502,6 +514,7 @@ class App {
       $('file-time').textContent = fmtT(el.currentTime) + ' / ' + fmtT(el.duration);
     }
     for (const k in this.bandEls) this.bandEls[k].style.height = (a[k] * 100).toFixed(1) + '%';
+    if (a.parts) for (const k in this.partEls) this.partEls[k].style.height = ((a.parts[k] || 0) * 100).toFixed(1) + '%';
     for (const [k, i] of this.topMeters) i.style.height = (a[k] * 100).toFixed(1) + '%';
     const c = $('spectrum');
     const dpr = window.devicePixelRatio || 1;

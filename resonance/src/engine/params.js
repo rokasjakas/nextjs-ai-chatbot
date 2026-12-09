@@ -9,6 +9,12 @@ export const MOD_SOURCES = [
   ['energy', 'Energy (slow)'],
   ['tone', 'Tone (bright sound)'],
   ['drop', 'Drop'],
+  ['p_kick', 'Kick (drum hits)'],
+  ['p_snare', 'Snare / Clap'],
+  ['p_hat', 'Hi-hat'],
+  ['p_bassline', 'Bass line'],
+  ['p_melody', 'Melody'],
+  ['p_vocal', 'Vocals'],
   ['band', 'Custom band (Hz)…'],
   ['sine', 'LFO Sine'],
   ['saw', 'LFO Saw'],
@@ -215,6 +221,7 @@ export function modSignal(src, m, rate = 1, mod = null) {
     case 'energy': return m.energy || 0;
     case 'tone': return m.tone || 0;
     case 'drop': return m.drop || 0;
+    case 'p_kick': case 'p_snare': case 'p_hat': case 'p_bassline': case 'p_melody': case 'p_vocal': return m.parts?.[src.slice(2)] || 0;
     case 'band': return m.band && mod ? m.band(mod.lo ?? 40, mod.hi ?? 90) : 0;
     case 'sine': return 0.5 + 0.5 * Math.sin((m.beats / rate) * Math.PI * 2);
     case 'saw': return frac(m.beats / rate);

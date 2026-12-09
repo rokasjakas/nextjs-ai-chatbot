@@ -110,6 +110,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Uždarant langą X mygtuku iššoka programos lentelė: Save & Quit arba Cancel
 - Nauji efektai: Trails (blėstančios kopijos, Lighten / Add / Behind, drift, zoom, beat cut), Motion Blur (kadrų kaupimas) ir Aquarelle (akvarelė: tekantys šlapi dažai, spalvų plotai, pigmento kraštai, popieriaus grūdėtumas)
 - Pataisyta: atidarius show (ar New) išvestis likdavo juoda
+- Muzikos dalių analizė: Kick, Snare / Clap, Hi-hat (smūgiai), Bass line, Melody, Vocals (apytiksliai). Kiekvienas parametras gali reaguoti į pasirinktą dalį (audio šaltinis), Audio node turi jas kaip Band, Beat Envelope gali suveikti nuo kick / snare / hi-hat smūgio; matuokliai apačioje šalia BASS MID HIGH
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

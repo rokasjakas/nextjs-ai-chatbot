@@ -436,7 +436,7 @@ export class Renderer {
     const c = layer.clip;
     const isMedia = c.type !== 'generator' && c.type !== 'shader' && c.type !== 'patch';
     // value nodes (LFOs, audio followers...) keep running even while the node is hidden
-    if (c.type === 'patch' && layer.patch) layer.patch.evaluateValues({ dt, bpm: a.bpm, audio: a, clockBeat: m.clockBeat, kick: m.kick, dropHit: m.dropHit }, m);
+    if (c.type === 'patch' && layer.patch) layer.patch.evaluateValues({ dt, bpm: a.bpm, audio: a, clockBeat: m.clockBeat, kick: m.kick, dropHit: m.dropHit, partHit: m.partHit }, m);
     if (isMedia) {
       const md = this.ensureMedia(layer);
       if (md.el && md.el.playbackRate !== undefined && c.type === 'video') {

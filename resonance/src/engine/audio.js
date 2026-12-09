@@ -252,6 +252,7 @@ export class AudioEngine {
 
     if (!this.analyser || !this.source) {
       const k = Math.pow(0.02, dt);
+      if (this.parts) for (const key in this.parts) this.parts[key] *= k;
       this.bass *= k; this.mid *= k; this.high *= k; this.level *= k; this.energy *= k;
       this.spectrum.fill(0);
       return;
@@ -342,6 +343,9 @@ export class AudioEngine {
     const kickIso = isoBand(kLo, kHi);
     if (rising && kickIso > 0.2 && e > avg * this.beatThreshold && e > 1e-7 && t - this._lastBeatT > 60 / 200) this._fireBeat(t);
 
+    // instrument parts: kick, snare / clap, hi-hat, bass line, melody, vocals
+    this._parts(t, dt, nyq, isoAt);
+
     // log-frequency spectrum (for shaders + UI)
     const fMin = 30, fMax = Math.min(16000, nyq);
     for (let i = 0; i < SPECTRUM_BINS; i++) {
@@ -354,6 +358,100 @@ export class AudioEngine {
     }
     const step = this.time.length / SPECTRUM_BINS;
     for (let i = 0; i < SPECTRUM_BINS; i++) this.wave[i] = this.time[Math.floor(i * step)];
+  }
+
+  // Instrument parts from one mixed signal (approximate, no AI stems): the spectrum is split into its harmonic
+  // part (steady tones: bass line, melody, voice; median over time) and its percussive part (short broadband hits:
+  // drums; median over frequency). Drums are onsets in the percussive part of their range, the tonal parts are
+  // levels of the harmonic part. Each is auto-ranged like the bands; the drums also count hits (for triggers).
+  _parts(t, dt, nyq, isoAt) {
+    const F = this.beatFreq, N = F.length, bHz = nyq / N;
+    const top = Math.min(N, Math.ceil(16500 / bHz));
+    const S = this._st || (this._st = {
+      ring: Array.from({ length: 13 }, () => new Float32Array(N)), ri: 0, mag: new Float32Array(N), H: new Float32Array(N), P: new Float32Array(N),
+      tmp: new Float32Array(32), avg: {}, last: {}, prev: {}, pk: {}, fl: {},
+    });
+    const g = this.gain;
+    const mag = S.ring[S.ri]; S.ri = (S.ri + 1) % S.ring.length;
+    for (let b = 1; b < top; b++) mag[b] = Math.pow(10, F[b] / 20) * g * Math.min(1, isoAt(b * bHz));
+    const tmp = S.tmp, med = (n) => { // insertion sort of tmp[0..n)
+      for (let i = 1; i < n; i++) { const v = tmp[i]; let j = i - 1; while (j >= 0 && tmp[j] > v) { tmp[j + 1] = tmp[j]; j--; } tmp[j + 1] = v; }
+      return tmp[n >> 1];
+    };
+    const R = S.ring.length;
+    for (let b = 1; b < top; b++) {
+      for (let k = 0; k < R; k++) tmp[k] = S.ring[k][b];
+      const H = med(R);
+      const w = b * bHz < 400 ? 2 : b * bHz < 2000 ? 5 : 9; // narrower window in the lows (few bins there)
+      let n = 0;
+      for (let k = Math.max(1, b - w); k <= Math.min(top - 1, b + w) && n < 32; k++) tmp[n++] = mag[k];
+      const P = med(n);
+      const h2 = H * H, p2 = P * P, d = h2 + p2 + 1e-12, m2 = mag[b] * mag[b];
+      S.H[b] = m2 * (h2 / d); S.P[b] = m2 * (p2 / d);
+    }
+    const sum = (A, lo, hi) => { let e = 0; for (let b = Math.max(1, Math.floor(lo / bHz)); b <= Math.min(top - 1, Math.ceil(hi / bHz)); b++) e += A[b]; return e; };
+    const ps = this.parts || (this.parts = { kick: 0, snare: 0, hat: 0, bassline: 0, melody: 0, vocal: 0 });
+    const hits = this.partHits || (this.partHits = { kick: 0, snare: 0, hat: 0 });
+    // auto range: recent peak (slow fall) over a floor that creeps up
+    const range = (k, v) => {
+      S.pk[k] = Math.max(v, (S.pk[k] || 1e-9) * Math.pow(0.5, dt / 5), 1e-9);
+      const f = S.fl[k] === undefined ? v : S.fl[k];
+      S.fl[k] = v < f ? v : f + (v - f) * (1 - Math.exp(-dt / 4));
+      const lo = Math.min(S.fl[k], S.pk[k] * 0.8);
+      return Math.min(1, Math.max(0, (v - lo) / Math.max(1e-12, S.pk[k] - lo)));
+    };
+    // drums: a hit when the percussive energy jumps well above its recent average and the hit is mostly
+    // percussive in its range (a bass note starting is not a kick)
+    const drum = (k, e, pure, thr, gap, decay) => {
+      const a = S.avg[k] === undefined ? e : S.avg[k];
+      S.avg[k] = a + (e - a) * (1 - Math.exp(-dt / 0.6));
+      const rising = e > (S.prev[k] || 0) * 1.15; S.prev[k] = e;
+      const pk = (S.pk[k] = Math.max(e, (S.pk[k] || 1e-9) * Math.pow(0.5, dt / 6)));
+      if (rising && pure && e > a * thr && e > pk * 0.12 && e > 1e-9 && t - (S.last[k] || 0) > gap) {
+        S.last[k] = t; hits[k]++;
+        ps[k] = Math.max(ps[k], Math.min(1, 0.55 + 0.45 * e / pk));
+      }
+      ps[k] *= Math.exp(-dt / decay);
+    };
+    const pK = sum(S.P, 35, 130), hK = sum(S.H, 35, 130);
+    const pS = sum(S.P, 1200, 6500), hS = sum(S.H, 1200, 6500);
+    const pH = sum(S.P, 7000, 16000), hH = sum(S.H, 7000, 16000);
+    drum('kick', pK, pK > hK * 2, 1.9, 0.12, 0.16);
+    // snare / clap: a noise burst in the upper mids that is not just the click of a kick or a hi-hat
+    drum('snare', pS, pS > hS * 1.2 && pS > pK * 0.04 && pS > pH * 0.6, 1.8, 0.1, 0.18);
+    drum('hat', pH, pH > hH && pH > pS * 0.35, 1.6, 0.05, 0.08);
+    // tonal parts: levels of the harmonic part, gated by their share of the sound (so a leftover is not
+    // stretched up to full by the auto range)
+    const sm = (k, v, up, down) => { ps[k] += (v - ps[k]) * (1 - Math.exp(-dt / (v > ps[k] ? up : down))); };
+    const gate = (x, a, b) => Math.min(1, Math.max(0, (x - a) / (b - a)));
+    const hb = sum(S.H, 35, 250), hm = sum(S.H, 250, 9000), all = sum(S.H, 35, 16000) + sum(S.P, 35, 16000) + 1e-12;
+    // (a kick's own tail is tonal too: right after a kick the bass line listens less)
+    sm('bassline', range('bassline', hb) * gate(hb / all, 0.08, 0.3) * (1 - Math.min(1, ps.kick * 1.4)), 0.04, 0.25);
+    sm('melody', range('melody', hm) * gate(hm / all, 0.06, 0.25), 0.04, 0.3);
+    // voice: harmonic sound with formants. Through the peaks of its harmonics (250 Hz - 4 kHz) a voice's spectrum
+    // has strong bumps and dips around its overall slope; most synths and plain tones fall off smoothly.
+    let res = 0;
+    {
+      const lo = Math.max(2, Math.floor(250 / bHz)), hi = Math.min(top - 2, Math.ceil(4000 / bHz));
+      let mxv = 0; for (let i = lo; i <= hi; i++) mxv = Math.max(mxv, S.H[i]);
+      let n = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
+      const px = S.px || (S.px = new Float32Array(128)), py = S.py || (S.py = new Float32Array(128));
+      for (let i = lo; i <= hi && n < 128; i++) {
+        const v = S.H[i];
+        if (v > mxv * 1e-3 && v >= S.H[i - 1] && v > S.H[i + 1]) {
+          const x = Math.log2(i * bHz), y = 10 * Math.log10(v);
+          px[n] = x; py[n] = y; n++; sx += x; sy += y; sxx += x * x; sxy += x * y;
+        }
+      }
+      if (n >= 5) {
+        const sl = (n * sxy - sx * sy) / Math.max(1e-9, n * sxx - sx * sx), ic = (sy - sl * sx) / n;
+        for (let i = 0; i < n; i++) { const d = py[i] - (ic + sl * px[i]); res += d * d; }
+        res = Math.sqrt(res / n);
+      }
+    }
+    S.form = (S.form ?? 0) + (gate(res, 4.5, 8) - (S.form ?? 0)) * (1 - Math.exp(-dt / 0.25));
+    const hv = sum(S.H, 250, 4000);
+    sm('vocal', range('vocal', hv) * gate(hv / all, 0.08, 0.3) * S.form, 0.05, 0.3);
   }
 
   // level 0..1 of any frequency range (auto-gained and smoothed like the bands); registers it on first use
@@ -370,6 +468,7 @@ export class AudioEngine {
     return {
       bass: this.bass, mid: this.mid, high: this.high, level: this.level, beat: this.beat, phase: this.phase, bpm: this.bpm,
       clock: this.clock, kickT: this.kickT, kickN: this.beatCount, energy: this.energy, tone: this.tone, drop: this.drop,
+      parts: this.parts || { kick: 0, snare: 0, hat: 0, bassline: 0, melody: 0, vocal: 0 }, partHits: this.partHits || { kick: 0, snare: 0, hat: 0 },
     };
   }
 }
