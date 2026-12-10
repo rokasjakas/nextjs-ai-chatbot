@@ -157,6 +157,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Pataisyta: nodo aktyvus klipas dabar išsaugomas projekte (anksčiau atidarius visada būdavo pirmas)
 - Preview apkrova: „quality“ (100 / 50 / 25 % raiškos) ir „fps“ (pilnas / 30 / 15) šalia transition – numatytai 50 % ir 30 fps; kai preview ekrano nesimato, preview sustoja ir nieko nepiešia; paspaudus LIVE perėjimas visada piešiamas pilna raiška ir pilnu greičiu. Nustatymai išsaugomi kompiuteryje
 - Slankikliai: gale atsirado burbuliukas (rankenėlė), už kurio paėmus galima tempti; slankikliai šiek tiek aukštesni ir šviesūs, kad gerai matytųsi; nodų faderiai platesni ir šviesesni
+- Slinkties juosta (scrollbar) balta ir platesnė, gerai matosi; tarp jos ir parametrų atsirado tarpas, kad nelimpa
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**
