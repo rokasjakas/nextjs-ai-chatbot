@@ -113,3 +113,6 @@
   {src:'slack', ts, uid, user, m} (unique per channel+ts, `supabase/sql/slack_import.sql`; `set_config('es.import','1')` makes the message
   triggers skip push / Slack mirror / last_message_at). Files → R2 `chat-files/<conv>/slack_<id>`. Progress: app_config `slack_import`,
   shown in Admin → Integracijos → Slack (`slackImpPaint`, Super Admin). Unmatched authors render by `ext.user` like guests (`chatMsgHtml`).
+- Chat window (v900): the home Chatas tile also has the pop-out (`.ht-pop` → `chatWinOpen`). The chat window broadcasts `alive` every 2 s
+  on BroadcastChannel `es-chatwin` (`closed` on pagehide); while it lives (`chatWinAlive`), `setTab('chat')` in the main window only brings
+  that window forward (`chatWinFocus`, passes a newly chosen conversation) and the app stays on its page; closed → chat opens in the app.
