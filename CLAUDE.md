@@ -116,3 +116,5 @@
 - Chat window (v900): the home Chatas tile also has the pop-out (`.ht-pop` → `chatWinOpen`). The chat window broadcasts `alive` every 2 s
   on BroadcastChannel `es-chatwin` (`closed` on pagehide); while it lives (`chatWinAlive`), `setTab('chat')` in the main window only brings
   that window forward (`chatWinFocus`, passes a newly chosen conversation) and the app stays on its page; closed → chat opens in the app.
+  Raising it = `window.open(<its own URL>#w<time>, "esChatWin")` on the click (a fragment change, no reload) – a bare focus() does not lift a
+  minimised window. Hidden windows throttle timers, so „alive“ counts 3 min; `closed` (pagehide) or a closed reference ends it at once.
