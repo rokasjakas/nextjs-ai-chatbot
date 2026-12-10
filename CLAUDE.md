@@ -120,7 +120,7 @@
   minimised window. Hidden windows throttle timers, so „alive“ counts 3 min; `closed` (pagehide) or a closed reference ends it at once.
 - ES Chatas (v902): the chat as an app of its own at `/chat` (`_redirects` rewrite `/chat / 200` – to /index.html Pages answers 308 → /; chat mode = the path, not window.name;
   old `/?chatwin=1` moves to /chat). An early head script swaps the manifest to `site/chat.webmanifest` (scope /chat, icons
-  `icons/chat-*.png`: white, black bubble, logo) so it installs apart with its own taskbar / Dock / home-screen icon; install bar
+  `icons/chat-*.png?v=2`: the user's cube-with-bubble icon; Mano erdvė → Parsisiųsti card `pfChatApp` / `pfChatOpen`) so it installs apart with its own taskbar / Dock / home-screen icon; install bar
   `chatAppBarHtml` / `chatAppInstall`, how-to `chatAppInfo` (chat ⋯ menu). Sign-in without password: `chatAppLogin` → function
   `app-login` (Admin generate_link email_otp, no letter) → `login_codes` (`supabase/sql/login_codes.sql`, Realtime) → the member's
   EventSolutions App pops the code (`lcStart`/`lcShow`, „Kopijuoti“) → `verifyOtp` in ES Chatas; success sets `esSupTrust`.
