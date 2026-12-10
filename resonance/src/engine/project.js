@@ -15,6 +15,7 @@ const MASTER_PARAMS = [
 ];
 
 export const SCENE_SLOTS = 8;
+export const PV_PRESETS = 8;
 
 // ------------------------------------------------------------------ effect knobs
 // 16 knobs between the node faders and the bump buttons. 4 groups (2 for layer effects, 2 for global effects),
@@ -51,6 +52,13 @@ export class Project {
     this.mapping = { slices: [makeSlice({ name: 'Full frame' })], testPattern: false, version: 1 };
     this.scenes = new Array(SCENE_SLOTS).fill(null);
     this.sceneFade = 1.5;
+    // preview / live: while editing in preview, pvLive holds the set that is on the output and layers /
+    // masterEffects are the copy being edited; pvMix (0..1) is the transition of the copy onto the output
+    this.pvLive = null;
+    this.pvMix = 0;
+    this.pvFade = 2;
+    this.pvPresets = new Array(PV_PRESETS).fill(null);
+    this.pvWork = null; // preview work found in a saved show (the app opens it in preview again)
     this.resolution = { w: 1920, h: 1080 };
     this.ndi = { name: 'Resonance', w: 1920, h: 1080, fps: 30 };
     this.audio = { gain: 1, smoothing: 0.6, agc: true, sens: { bass: 1, mid: 1, high: 1 }, iso: { bass: 0, mid: 0, high: 0 }, ranges: { bass: [20, 150], mid: [150, 2000], high: [2000, 12000] } };
@@ -86,6 +94,8 @@ export class Project {
   }
 
   layersJSON() { return this.layers.map((l) => l.toJSON()); }
+  // the layers + global effects being worked on, as saved data (preview presets, copies)
+  setJSON(layers = this.layers, mfx = this.masterEffects) { return { layers: layers.map((l) => l.toJSON()), masterEffects: mfx.map((e) => e.toJSON()) }; }
 
   toJSON() {
     return {
@@ -95,8 +105,12 @@ export class Project {
       ndi: this.ndi,
       audio: this.audio,
       master: paramsToJSON(this.master),
-      layers: this.layersJSON(),
-      masterEffects: this.masterEffects.map((e) => e.toJSON()),
+      // the show is what is live; unfinished preview work is kept beside it
+      layers: (this.pvLive ? this.pvLive.layers : this.layers).map((l) => l.toJSON()),
+      masterEffects: (this.pvLive ? this.pvLive.masterEffects : this.masterEffects).map((e) => e.toJSON()),
+      pvWork: this.pvLive ? this.setJSON() : undefined,
+      pvPresets: this.pvPresets,
+      pvFade: this.pvFade,
       mapping: { slices: this.mapping.slices.map(sliceToJSON), testPattern: false },
       scenes: this.scenes,
       sceneFade: this.sceneFade,
@@ -119,13 +133,19 @@ export class Project {
     if (j.mapping && j.mapping.slices && j.mapping.slices.length) p.mapping.slices = j.mapping.slices.map((s) => makeSlice(s));
     p.scenes = (j.scenes || []).concat(new Array(SCENE_SLOTS).fill(null)).slice(0, SCENE_SLOTS);
     p.sceneFade = j.sceneFade ?? 1.5;
+    p.pvPresets = (j.pvPresets || []).concat(new Array(PV_PRESETS).fill(null)).slice(0, PV_PRESETS);
+    p.pvFade = j.pvFade ?? 2;
+    p.pvWork = j.pvWork || null;
     p.controls = j.controls || {};
     p.knobs = loadKnobs(j.knobs);
     p.timecode = newTimecode(j.timecode || {});
     return p;
   }
 
-  dispose() { this.layers.forEach((l) => l.dispose()); this.masterEffects.forEach((e) => e.dispose()); }
+  dispose() {
+    this.layers.forEach((l) => l.dispose()); this.masterEffects.forEach((e) => e.dispose());
+    if (this.pvLive) { this.pvLive.layers.forEach((l) => l.dispose()); this.pvLive.masterEffects.forEach((e) => e.dispose()); this.pvLive = null; }
+  }
 
   // every effect the knobs can reach: layer effects + node effects (kind 'layer') or global effects ('global')
   *knobEffects(kind) {

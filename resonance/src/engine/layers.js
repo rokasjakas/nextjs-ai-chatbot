@@ -213,6 +213,7 @@ export class Layer {
       params: paramsToJSON(this.params),
       effects: this.effects.map((e) => e.toJSON()),
       clips: this.clips.map((c) => ({ ...c, url: c.path || (c.url && c.url.startsWith('blob:')) ? undefined : c.url })),
+      activeClip: this.activeClip,
       bumpRelease: this.bumpRelease,
       bumpAudio: this.bumpAudio || undefined,
       res: this.res || undefined,

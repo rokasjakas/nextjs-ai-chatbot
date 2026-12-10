@@ -18,6 +18,11 @@ const COPY_FS = `#version 300 es
 precision highp float; in vec2 vUv; out vec4 fragColor; uniform sampler2D uTex; uniform float uFlip;
 void main(){ vec2 uv = vUv; if(uFlip>0.5) uv.y = 1.0-uv.y; fragColor = vec4(texture(uTex, uv).rgb, 1.0); }`;
 
+// preview -> live transition: crossfade of the two compositions
+const XFADE_FS = `#version 300 es
+precision highp float; in vec2 vUv; out vec4 fragColor; uniform sampler2D uA, uB; uniform float uT;
+void main(){ fragColor = vec4(mix(texture(uA, vUv).rgb, texture(uB, vUv).rgb, uT), 1.0); }`;
+
 const MEDIA_FS = `#version 300 es
 precision highp float; in vec2 vUv; out vec4 fragColor;
 uniform sampler2D uTex; uniform float uFit, uMediaAspect, uCompAspect, uFlip;
@@ -121,6 +126,8 @@ export class Renderer {
     this.compP = new Program(gl, FULLSCREEN_VS, COMPOSITE_FS, 'composite');
     this.mapP = new Program(gl, MAP_VS, MAP_FS, 'map');
     this.testP = new Program(gl, FULLSCREEN_VS, TEST_PATTERN, 'test');
+    this.xfadeP = new Program(gl, FULLSCREEN_VS, XFADE_FS, 'xfade');
+    this.setHist = new WeakMap(); // global effects array -> its feedback history (live and preview sets each have one)
 
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     this.specTex = createTexture(gl, SPECTRUM_BINS, 1, { format: 'r8' });
@@ -153,8 +160,11 @@ export class Renderer {
     this.w = w; this.h = h;
     this.canvas.width = w; this.canvas.height = h;
     const gl = this.gl;
-    if (!this.accA) { this.accA = new FBO(gl, w, h, this.hq); this.accB = new FBO(gl, w, h, this.hq); this.out = new FBO(gl, w, h, 'rgba8'); this.test = new FBO(gl, w, h, 'rgba8'); }
-    else { this.accA.resize(w, h); this.accB.resize(w, h); this.out.resize(w, h); this.test.resize(w, h); }
+    if (!this.accA) {
+      this.accA = new FBO(gl, w, h, this.hq); this.accB = new FBO(gl, w, h, this.hq); this.out = new FBO(gl, w, h, 'rgba8'); this.test = new FBO(gl, w, h, 'rgba8');
+      this.accC = new FBO(gl, w, h, this.hq); this.accD = new FBO(gl, w, h, this.hq); this.xf = new FBO(gl, w, h, this.hq);
+    }
+    else { for (const f of [this.accA, this.accB, this.out, this.test, this.accC, this.accD, this.xf]) f.resize(w, h); }
     this.resizeWork();
   }
 
@@ -331,8 +341,88 @@ export class Renderer {
     gl.bindTexture(gl.TEXTURE_2D, this.waveTex);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, SPECTRUM_BINS, 1, gl.RED, gl.UNSIGNED_BYTE, this.app.audio.wave);
 
-    this.accA.clear(0, 0, 0, 1);
-    let acc = this.accA, accNext = this.accB;
+    // Preview mode: the show on the output is state.pvLive (the live set); the layers being edited
+    // (state.layers) only show in the preview window until they are taken live (state.pvMix fades them in)
+    const pv = state.pvLive;
+    let main;
+    if (pv) {
+      const live = this.composeSet(pv.layers, pv.masterEffects || [], master, this.accA, this.accB, a, m, dt, now);
+      const edit = this.composeSet(layers, state.masterEffects || [], master, this.accC, this.accD, a, m, dt, now);
+      this.pvTex = edit.tex;
+      const t = state.pvMix || 0;
+      if (t > 0.0005) {
+        this.xf.bind();
+        this.xfadeP.use().tex('uA', 0, live.tex).tex('uB', 1, edit.tex).f1('uT', Math.min(1, t));
+        this.quad.draw();
+        main = this.xf;
+      } else main = live;
+    } else {
+      main = this.composeSet(layers, state.masterEffects || [], master, this.accA, this.accB, a, m, dt, now);
+      this.pvTex = null;
+    }
+    const acc = main;
+    // preview window (2D canvas): the set being edited, or the live picture when nothing is in preview
+    if (this.pvView) {
+      const v = this.pvView;
+      const pw = Math.min(this.w, v.w), ph = Math.min(this.h, v.h);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, pw, ph);
+      this.copyP.use().tex('uTex', 0, this.pvTex || main.tex).f1('uFlip', 0);
+      this.quad.draw();
+      v.draw(this.canvas, this.h - ph, pw, ph);
+    }
+    this.compTex = acc.tex;
+    // mapping editor: grab the raw composition through the canvas before the final output is drawn on it
+    if (this.compPreview) {
+      const cp = this.compPreview;
+      const pw = Math.min(this.w, cp.w), ph = Math.min(this.h, cp.h);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, pw, ph);
+      this.copyP.use().tex('uTex', 0, acc.tex).f1('uFlip', 0);
+      this.quad.draw();
+      cp.draw(this.canvas, this.h - ph, pw, ph);
+    }
+
+    // 4. mapping
+    let source = acc.tex;
+    if (state.mapping.testPattern) {
+      this.test.bind();
+      this.testP.use().f2('uRes', this.w, this.h).f1('uTime', now);
+      this.quad.draw();
+      source = this.test.tex;
+    }
+    this.updateMeshes(state.mapping);
+    this.out.clear(0, 0, 0, 1);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE);
+    const mb = master.brightness.evaluate(m) * master.fade.evaluate(m);
+    this.mapP.use().tex('uTex', 0, source);
+    for (const sl of state.mapping.slices) {
+      if (!sl.enabled) continue;
+      const mesh = this.meshes.get(sl.id);
+      if (!mesh) continue;
+      this.mapP.f4('uFeather', sl.feather.l, sl.feather.r, sl.feather.t, sl.feather.b).f1('uGamma', sl.gamma).f1('uBright', sl.brightness * mb);
+      gl.bindVertexArray(mesh.vao);
+      gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+    }
+    gl.bindVertexArray(null);
+    gl.disable(gl.BLEND);
+
+    // 5. present
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, this.w, this.h);
+    this.copyP.use().tex('uTex', 0, this.out.tex).f1('uFlip', 0);
+    this.quad.draw();
+
+    // 6. NDI
+    this.ndiStep(now);
+  }
+
+  // one set of layers + its global effects into the accumulators A/B; returns the FBO holding the result
+  composeSet(layers, mfx, master, A, B, a, m, dt, now) {
+    const gl = this.gl;
+    A.clear(0, 0, 0, 1);
+    let acc = A, accNext = B;
     const anySolo = layers.some((l) => l.solo);
     const uP = this._uP || (this._uP = new Float32Array(24));
     const gspeed = master.speed.evaluate(m);
@@ -384,58 +474,14 @@ export class Renderer {
     this.sw = baseW; this.sh = baseH;
 
     // global effects on the whole composition (full resolution)
-    const mfx = state.masterEffects || [];
     if (mfx.length) {
       this.sw = this.w; this.sh = this.h;
-      this.masterHist ||= new Map();
-      [acc, accNext] = this.applyEffects(mfx, this.masterHist, acc, accNext, a, m, now, uP);
+      let hm = this.setHist.get(mfx);
+      if (!hm) { hm = new Map(); this.setHist.set(mfx, hm); }
+      [acc, accNext] = this.applyEffects(mfx, hm, acc, accNext, a, m, now, uP);
       this.sw = baseW; this.sh = baseH;
     }
-    this.compTex = acc.tex;
-    // mapping editor: grab the raw composition through the canvas before the final output is drawn on it
-    if (this.compPreview) {
-      const cp = this.compPreview;
-      const pw = Math.min(this.w, cp.w), ph = Math.min(this.h, cp.h);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.viewport(0, 0, pw, ph);
-      this.copyP.use().tex('uTex', 0, acc.tex).f1('uFlip', 0);
-      this.quad.draw();
-      cp.draw(this.canvas, this.h - ph, pw, ph);
-    }
-
-    // 4. mapping
-    let source = acc.tex;
-    if (state.mapping.testPattern) {
-      this.test.bind();
-      this.testP.use().f2('uRes', this.w, this.h).f1('uTime', now);
-      this.quad.draw();
-      source = this.test.tex;
-    }
-    this.updateMeshes(state.mapping);
-    this.out.clear(0, 0, 0, 1);
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE);
-    const mb = master.brightness.evaluate(m) * master.fade.evaluate(m);
-    this.mapP.use().tex('uTex', 0, source);
-    for (const sl of state.mapping.slices) {
-      if (!sl.enabled) continue;
-      const mesh = this.meshes.get(sl.id);
-      if (!mesh) continue;
-      this.mapP.f4('uFeather', sl.feather.l, sl.feather.r, sl.feather.t, sl.feather.b).f1('uGamma', sl.gamma).f1('uBright', sl.brightness * mb);
-      gl.bindVertexArray(mesh.vao);
-      gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
-    }
-    gl.bindVertexArray(null);
-    gl.disable(gl.BLEND);
-
-    // 5. present
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, this.w, this.h);
-    this.copyP.use().tex('uTex', 0, this.out.tex).f1('uFlip', 0);
-    this.quad.draw();
-
-    // 6. NDI
-    this.ndiStep(now);
+    return acc;
   }
 
   // one node of a layer: source + its own effects, at the current work size (this.sw x this.sh). Returns the FBO or null.
@@ -557,6 +603,13 @@ export class Renderer {
     if (!ds) { ds = { a: new FBO(this.gl, this.sw, this.sh, this.hq), b: new FBO(this.gl, this.sw, this.sh, this.hq), hist: new Map(), tex: null }; this.layerState.set(D.uid, ds); }
     ds.a.resize(this.sw, this.sh); ds.b.resize(this.sw, this.sh);
     return ds;
+  }
+
+  // free everything a set of layers holds on the GPU (preview / live sets, closed projects)
+  releaseSet(layers, mfx) {
+    for (const d of layers) this.releaseDeck(d);
+    const hm = mfx && this.setHist.get(mfx);
+    if (hm) { for (const f of hm.values()) f.dispose(); hm.clear(); }
   }
 
   releaseDeck(D) {

@@ -1,9 +1,9 @@
 import { AudioEngine } from '../engine/audio.js';
 import { Renderer } from '../engine/renderer.js';
-import { Project, SCENE_SLOTS } from '../engine/project.js';
+import { Project, SCENE_SLOTS, PV_PRESETS } from '../engine/project.js';
 import { Deck, Layer, MAX_NODES, Effect, BLEND_MODES, SOURCE_TYPES, DEFAULT_SHADER, clipLabel, AUTO_ADVANCE } from '../engine/layers.js';
 import { GENERATORS } from '../engine/generators.js';
-import { EFFECTS } from '../engine/effects.js';
+import { EFFECTS, EFFECT_MAP } from '../engine/effects.js';
 import { makeParams, animateAll } from '../engine/params.js';
 import { makeSlice, resampleSlice } from '../engine/mapping.js';
 import { Midi } from '../engine/midi.js';
@@ -91,6 +91,7 @@ class App {
     this.setupTabs();
     this.setupAudioBar();
     this.setupKeys();
+    this.setupPreview();
     this.renderAll();
     this.layoutStage();
     new ResizeObserver(() => this.layoutStage()).observe($('stage'));
@@ -226,6 +227,7 @@ class App {
       energy: a.energy, tone: a.tone, drop: a.drop, dropHit, parts: a.parts, partHit, band: this._bandFn || (this._bandFn = (lo, hi) => this.audio.bandLevel(lo, hi)) };
     this.syncAudioParams();
     this.project.stepTransition(dt);
+    this.pvStep(dt);
     if (clockBeat || dropHit) this.autoAdvance(clockBeat, dropHit);
 
     if (this.tab === 'map') {
@@ -237,6 +239,16 @@ class App {
       this._cpFrame = (this._cpFrame || 0) + 1;
       this.renderer.compPreview = this._cpFrame % 2 ? null : { w, h: hh, draw: (src, sy, sw, sh) => this.compCtx.drawImage(src, 0, sy, sw, sh, 0, 0, w, hh) };
     } else this.renderer.compPreview = null;
+    // preview screen (next to the output, or floating in the node editor while editing in preview)
+    const pc = $('pv-canvas');
+    if (pc.offsetParent && pc.clientWidth > 4) {
+      const dpr = window.devicePixelRatio || 1;
+      const w = Math.max(1, Math.round(pc.clientWidth * dpr)), hh = Math.max(1, Math.round(pc.clientHeight * dpr));
+      if (pc.width !== w || pc.height !== hh) { pc.width = w; pc.height = hh; }
+      this.pvCtx ||= pc.getContext('2d');
+      this.renderer.pvView = this._pvView || (this._pvView = { w, h: hh, draw: (src, sy, sw, sh) => this.pvCtx.drawImage(src, 0, sy, sw, sh, 0, 0, this._pvView.w, this._pvView.h) });
+      this._pvView.w = w; this._pvView.h = hh;
+    } else this.renderer.pvView = null;
 
     animateAll(dt, m.beats);
     try { this.tc.update(dt); } catch (e) { console.error(e); }
@@ -272,7 +284,8 @@ class App {
   // clips launch themselves on the beat grid (per layer setting)
   autoAdvance(clockBeat, dropHit) {
     let changed = false;
-    for (const L of this.project.allChannels()) {
+    const live = this.project.pvLive ? this.project.pvLive.layers.flatMap((d) => d.channels) : [];
+    for (const L of [...this.project.allChannels(), ...live]) {
       const mode = L.autoAdvance || 0;
       if (!mode || L.clips.length < 2) continue;
       let go = false;
@@ -815,15 +828,16 @@ class App {
   }
   setProject(p) {
     this.cmap.releaseAll();
-    for (const d of this.project.layers) this.renderer.releaseDeck(d);
-    for (const f of this.renderer.masterHist?.values() || []) f.dispose();
-    this.renderer.masterHist?.clear();
+    this.pvDrop();
+    this.renderer.releaseSet(this.project.layers, this.project.masterEffects);
     this.project.dispose();
     this.project = p;
     this.tc.pause(); this.tc.active = null; this.tc.state.clear(); this.tc.setSource(p.timecode.source);
     if (this.tab === 'tc') this.tcPage.build();
     this.renderer.setSize(p.resolution.w, p.resolution.h);
     this.selectedUid = p.layers[0]?.uid || null;
+    if (p.pvWork) { const w = p.pvWork; p.pvWork = null; this.pvEnter(w, true); }
+    this.pvUI();
     this.mapEditor.selectedId = p.mapping.slices[0]?.id;
     for (const k in this.audioParams) this.audioParams[k].dispose();
     this.setupAudioParams();
@@ -855,10 +869,17 @@ class App {
   layoutStage() {
     const { w, h: hh } = this.project.resolution;
     const ar = w / hh;
-    for (const [pane, fit] of [['pane-input', 'fit-input'], ['pane-output', 'fit-output']]) {
+    // preview screen beside the output: the divider sets how the width is shared
+    const pvOn = document.body.classList.contains('pvw-show') && this.tab === 'comp';
+    const r = Math.max(0.15, Math.min(0.85, this.pvSplit ?? 0.5));
+    $('pane-preview').style.flex = this.tab === 'comp' ? `${r} 1 0` : '';
+    $('pane-output').style.flex = pvOn ? `${1 - r} 1 0` : '';
+    for (const [pane, fit] of [['pane-input', 'fit-input'], ['pane-preview', 'fit-preview'], ['pane-output', 'fit-output']]) {
       const p = $(pane);
       if (!p.offsetParent) continue;
-      const pw = p.clientWidth, ph = p.clientHeight - (this.tab === 'map' ? 16 : 0);
+      const head = pane === 'pane-preview' || (pvOn && pane === 'pane-output') ? 22 : 0;
+      const pw = p.clientWidth - (getComputedStyle(p).position === 'absolute' ? 8 : 0);
+      const ph = p.clientHeight - (this.tab === 'map' ? 16 : 0) - head - (getComputedStyle(p).position === 'absolute' ? 8 : 0);
       let fw = pw, fh = pw / ar;
       if (fh > ph) { fh = ph; fw = ph * ar; }
       $(fit).style.width = Math.floor(fw) + 'px';
@@ -923,6 +944,147 @@ class App {
     this.currentScene = i;
     if (r === 'cut') { if (!this.project.layers.some((d) => d.uid === this.selectedUid)) this.selectedUid = this.project.layers[0]?.uid; }
     this.renderAll();
+  }
+
+  // ------------------------------------------------- preview / live
+  // LIVE: every change goes straight to the output. PREVIEW: the layers are copied, the copy is what you edit
+  // and it shows only on the preview screen; LIVE fades the copy onto the output over the transition time.
+  setupPreview() {
+    this.pvShowOn = localStorage.getItem('resonance.pvShow') !== '0';
+    this.pvSplit = +(localStorage.getItem('resonance.pvSplit') || 0.5);
+    this.pvPreset = -1;
+    $('pv-show').onclick = () => { this.pvShowOn = !this.pvShowOn; localStorage.setItem('resonance.pvShow', this.pvShowOn ? '1' : '0'); this.pvUI(); this.layoutStage(); };
+    $('pv-live').onclick = () => this.pvGo();
+    $('pv-prev').onclick = () => this.pvEnter();
+    $('pv-drop').onclick = () => this.pvDiscard();
+    const fade = $('pv-fade');
+    fade.onchange = () => { this.project.pvFade = Math.max(0, Math.min(30, +fade.value || 0)); };
+    // divider: drag to share the width between the preview and the output
+    const sp = $('pv-split');
+    sp.onpointerdown = (e) => {
+      e.preventDefault(); sp.setPointerCapture(e.pointerId); sp.classList.add('drag');
+      const a = $('pane-preview').getBoundingClientRect(), b = $('pane-output').getBoundingClientRect();
+      const x0 = a.left, x1 = b.right;
+      sp.onpointermove = (ev) => { this.pvSplit = Math.max(0.15, Math.min(0.85, (ev.clientX - x0) / Math.max(1, x1 - x0))); this.layoutStage(); };
+      sp.onpointerup = () => { sp.onpointermove = null; sp.classList.remove('drag'); localStorage.setItem('resonance.pvSplit', String(this.pvSplit)); };
+    };
+    sp.ondblclick = () => { this.pvSplit = 0.5; localStorage.setItem('resonance.pvSplit', '0.5'); this.layoutStage(); };
+    if (this.project.pvWork) { const w = this.project.pvWork; this.project.pvWork = null; this.pvEnter(w, true); }
+    this.pvUI();
+  }
+
+  // the set being edited is replaced by a new one built from saved data; the selection keeps its place
+  _pvReplace(data) {
+    const P = this.project;
+    const di = Math.max(0, P.layers.findIndex((d) => d.uid === this.selectedUid));
+    const old = { layers: P.layers, masterEffects: P.masterEffects };
+    P.layers = (data.layers || []).map((l) => new Deck(l));
+    P.masterEffects = (data.masterEffects || []).filter((e) => EFFECT_MAP[e.fxId]).map((e) => new Effect(e.fxId, e));
+    this.selectedUid = (P.layers[di] || P.layers[0])?.uid || null;
+    return old;
+  }
+  _pvFree(set) {
+    this.renderer.releaseSet(set.layers, set.masterEffects);
+    set.layers.forEach((d) => d.dispose()); set.masterEffects.forEach((e) => e.dispose());
+  }
+
+  // start editing in preview (a copy of what is live), or load saved data (a preset) into the preview
+  pvEnter(data, quiet) {
+    const P = this.project;
+    if (this.pvTake) this.pvFinish();
+    if (!P.pvLive) {
+      if (!data) data = P.setJSON();
+      P.pvLive = { layers: P.layers, masterEffects: P.masterEffects };
+      P.layers = []; P.masterEffects = [];
+      this._pvReplace(data);
+      if (!this.pvShowOn && this.tab === 'comp' && !quiet) { this.pvShowOn = true; localStorage.setItem('resonance.pvShow', '1'); }
+    } else if (data) this._pvFree(this._pvReplace(data));
+    else return;
+    if (!quiet) { this.renderAll(); this.layoutStage(); }
+    this.pvUI();
+  }
+
+  // LIVE: in preview, fade the preview onto the output (then it simply is the live show)
+  pvGo() {
+    const P = this.project;
+    if (!P.pvLive || this.pvTake) return;
+    this.pvTake = { t: 0, dur: P.pvFade };
+    if (P.pvFade <= 0.001) this.pvFinish();
+    this.pvUI();
+  }
+  pvStep(dt) {
+    const tr = this.pvTake;
+    if (!tr) return;
+    tr.t = Math.min(1, tr.t + dt / Math.max(0.001, tr.dur));
+    this.project.pvMix = tr.t * tr.t * (3 - 2 * tr.t);
+    const bar = $('pv-live').querySelector('i');
+    if (bar) bar.style.width = (tr.t * 100).toFixed(1) + '%';
+    if (tr.t >= 1) this.pvFinish();
+  }
+  pvFinish() {
+    const P = this.project;
+    this.pvTake = null;
+    P.pvMix = 0;
+    if (!P.pvLive) return;
+    const old = P.pvLive;
+    P.pvLive = null;
+    this._pvFree(old);
+    this.pvUI();
+  }
+  // throw the preview away: the output never changed, editing goes back to it
+  pvDiscard() {
+    const P = this.project;
+    if (!P.pvLive) return;
+    this.pvTake = null; P.pvMix = 0;
+    const di = Math.max(0, P.layers.findIndex((d) => d.uid === this.selectedUid));
+    this._pvFree({ layers: P.layers, masterEffects: P.masterEffects });
+    P.layers = P.pvLive.layers; P.masterEffects = P.pvLive.masterEffects;
+    P.pvLive = null;
+    this.selectedUid = (P.layers[di] || P.layers[0])?.uid || null;
+    this.renderAll(); this.pvUI();
+  }
+  pvDrop() { this.pvTake = null; this.project.pvMix = 0; if (this.project.pvLive) { this._pvFree(this.project.pvLive); this.project.pvLive = null; } }
+
+  // presets: what the preview shows, kept to load back into the preview later
+  pvStore(i) {
+    this.project.pvPresets[i] = { name: `Preset ${i + 1}`, ...this.project.setJSON() };
+    this.pvPreset = i; this.pvUI(); this.toast(`Preview preset ${i + 1} stored`);
+  }
+  pvLoad(i) {
+    const pr = this.project.pvPresets[i];
+    if (!pr) { this.pvStore(i); return; }
+    this.pvPreset = i;
+    this.pvEnter(JSON.parse(JSON.stringify(pr)));
+  }
+  pvClear(i) { this.project.pvPresets[i] = null; if (this.pvPreset === i) this.pvPreset = -1; this.pvUI(); }
+
+  pvUI() {
+    const P = this.project, edit = !!P.pvLive;
+    document.body.classList.toggle('pvw-show', !!this.pvShowOn);
+    document.body.classList.toggle('pvw-edit', edit);
+    $('pv-show').classList.toggle('on', !!this.pvShowOn);
+    $('pv-live').classList.toggle('on', !edit);
+    $('pv-live').classList.toggle('ready', edit && !this.pvTake);
+    $('pv-prev').classList.toggle('on', edit);
+    const bar = $('pv-live').querySelector('i');
+    if (bar && !this.pvTake) bar.style.width = '0';
+    $('pv-live').title = edit ? `Take the preview LIVE (fades over ${P.pvFade} s)` : 'LIVE: changes go straight to the output';
+    if (document.activeElement !== $('pv-fade')) $('pv-fade').value = P.pvFade;
+    this.cmap.bind($('pv-live'), this.cmap.action('pvLive', 'Take preview LIVE', () => this.pvGo()));
+    this.cmap.bind($('pv-prev'), this.cmap.action('pvPrev', 'Edit in PREVIEW', () => this.pvEnter()));
+    const box = $('pv-presets');
+    box.innerHTML = '';
+    for (let i = 0; i < PV_PRESETS; i++) {
+      const s = P.pvPresets[i];
+      const b = h('button', {
+        class: 'pvp' + (s ? ' filled' : '') + (i === this.pvPreset && edit ? ' cur' : ''),
+        title: s ? `Load preset ${i + 1} into the preview · Shift+click / right-click = overwrite with the preview · Ctrl+click = clear` : `Empty · click = store what the preview shows`,
+      }, String(i + 1));
+      b.onclick = (e) => { if (e.ctrlKey || e.metaKey) this.pvClear(i); else if (e.shiftKey) this.pvStore(i); else this.pvLoad(i); };
+      b.oncontextmenu = (e) => { e.preventDefault(); this.pvStore(i); };
+      this.cmap.bind(b, this.cmap.action('pvp' + i, 'Preview preset ' + (i + 1), () => this.pvLoad(i)));
+      box.append(b);
+    }
   }
 
   // ---------------------------------------------------------- layers

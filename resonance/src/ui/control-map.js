@@ -85,6 +85,9 @@ export class ControlMap {
     for (let i = 0; i < SCENE_SLOTS; i++) yield this.action('scene' + i, 'Scene ' + (i + 1), () => app.recallScene(i));
     for (let i = 0; i < 16; i++) yield this.knob(i);
     for (let i = 0; i < 4; i++) { yield this.action('knobGroup' + i, 'Knobs: ' + ['Layer Effects 1', 'Layer Effects 2', 'Global Effects 1', 'Global Effects 2'][i], () => { app.project.knobs.group = i; app.renderKnobs(); }); yield this.action('knobPage' + i, 'Knobs: page ' + (i + 1), () => { const k = app.project.knobs; k.pages[k.group] = i; app.renderKnobs(); }); }
+    yield this.action('pvLive', 'Take preview LIVE', () => app.pvGo());
+    yield this.action('pvPrev', 'Edit in PREVIEW', () => app.pvEnter());
+    for (let i = 0; i < 8; i++) yield this.action('pvp' + i, 'Preview preset ' + (i + 1), () => app.pvLoad(i));
     yield this.action('tap', 'Tap tempo', () => app.audio.tap());
     yield this.action('resync', 'Resync', () => app.audio.resync());
   }
