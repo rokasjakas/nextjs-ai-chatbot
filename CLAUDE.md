@@ -93,3 +93,5 @@
   (mini PostgREST over fetch, seed in `seed()`, bump `SEED_V` when the seed changes), separate storage (`esDemo:` prefix – it must never touch the real
   app's sign-in), no service worker, own CSP without Supabase. demo_build swaps the catalog (inv-data) and real contacts (offer footers) for invented ones.
 - `allItems()` / `getItem()` are cached for one pass of the code (`_AI`, cleared on `saveState` / `updateItem` / new STATE objects); `grOut` too.
+- Chat robotukas (v885): a file in an event's chat channel gets a card „Kur dėti … renginio Google Drive?“ (`chatDrvCard`, `CHAT_DRV`, buttons `data-drv`)
+  → gdrive actions `chat_state` / `chat_file` (channel member or Renginiai editor; file read via the files function / Storage, state in `drive_uploads` with key `chat:<msg id>:<i>`). Only messages after `CHAT_DRV_FROM`.

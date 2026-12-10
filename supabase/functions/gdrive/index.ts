@@ -459,7 +459,7 @@ Deno.serve(async (req) => {
       return new Response("ok");
     }
     // ---- the app ----
-    let b: { action?: string; event_id?: string; emails?: string[] } = {};
+    let b: { action?: string; event_id?: string; emails?: string[]; [k: string]: unknown } = {};
     try { b = JSON.parse(body || "{}"); } catch { /* empty */ }
     const who = await caller(req);
     if (!who) return json({ error: "Prisijunk iš naujo." }, 401);
@@ -487,6 +487,60 @@ Deno.serve(async (req) => {
       if (ev.deletedAt) return json({ error: "Renginys ištrintas." }, 400);
       if (action === "ensure") { const r = await ensure(ev); return json({ ok: true, url: r.url, subs: r.subs, name: r.name }); }
       return json({ ok: true, ...(await share(ev, Array.isArray(b.emails) ? b.emails.slice(0, 120) : [])) });
+    }
+    // ---- the app chat's „robotukas“: a file in an event's channel → which folder of the event's Drive ----
+    if (action === "chat_state" || action === "chat_file") {
+      const cb = b as { conv?: string; mid?: string; i?: number; k?: string; event_id?: string };
+      const ev = await loadEvent(String(cb.event_id || ""));
+      if (!ev || ev.deletedAt) return json({ error: "Renginys nerastas." }, 404);
+      const conv = String(cb.conv || "");
+      if (!conv || (ev as { chatId?: string }).chatId !== conv) return json({ error: "Tai ne šio renginio kanalas." }, 400);
+      const [mem] = await db<{ user_id: string }[]>(`conversation_members?select=user_id&conversation_id=eq.${enc(conv)}&user_id=eq.${enc(who.id)}`);
+      if (!mem && !who.edit) return json({ error: "Failus į Drive kelia kanalo nariai." }, 403);
+      if (action === "chat_state") {
+        const rows = await db<{ slack_file: string; category: string | null; drive_url: string | null; by_name: string | null; error: string | null }[]>(
+          `drive_uploads?select=slack_file,category,drive_url,by_name,error&event_id=eq.${enc(ev.id)}&slack_file=like.chat:*`);
+        const labels = Object.fromEntries(SUBS);
+        return json({ ok: true, on: await driveOn(), subs: SUBS, items: rows.map((r) => ({ key: r.slack_file, k: r.category, label: r.category ? labels[r.category] || "" : "", url: r.drive_url, by: r.by_name, error: r.error })) });
+      }
+      if (!(await driveOn())) return json({ error: "Google Drive išjungtas (Admin → Google Drive)." }, 400);
+      const mid = String(cb.mid || ""), i = Math.max(0, Math.floor(Number(cb.i) || 0)), k = String(cb.k || "");
+      const [m] = await db<{ id: string; conversation_id: string; attachments: { path?: string; name?: string; mime?: string; size?: number }[]; deleted_at: string | null }[]>(
+        `messages?select=id,conversation_id,attachments,deleted_at&id=eq.${enc(mid)}`);
+      if (!m || m.conversation_id !== conv || m.deleted_at) return json({ error: "Žinutė nerasta." }, 404);
+      const a = (m.attachments || [])[i];
+      if (!a || !a.path) return json({ error: "Failas nerastas." }, 404);
+      const key = `chat:${m.id}:${i}`, name = String(a.name || a.path.split("/").pop() || "failas").replace(/[\\/]+/g, "-").slice(0, 200);
+      const [had] = await db<{ id: string; category: string | null; drive_url: string | null }[]>(`drive_uploads?select=id,category,drive_url&event_id=eq.${enc(ev.id)}&slack_file=eq.${enc(key)}`);
+      if (had?.drive_url) return json({ ok: true, already: true, url: had.drive_url, k: had.category });
+      const save = async (row: Record<string, unknown>) => {
+        if (had) await db(`drive_uploads?id=eq.${enc(had.id)}`, { method: "PATCH", body: JSON.stringify(row) });
+        else await db("drive_uploads", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ event_id: ev.id, slack_file: key, name, ...row }) });
+      };
+      if (k === "skip") { await save({ category: "skip", by_name: who.id, error: null, done_at: new Date().toISOString() }); return json({ ok: true, k: "skip" }); }
+      const sub = SUBS.find(([x]) => x === k); if (!sub) return json({ error: "Nežinomas aplankas." }, 400);
+      try {
+        const row = await ensure(ev), parent = row.subs[sub[0]]?.id || row.folder_id;
+        // the file itself: the file server (R2) with the member's own rights, else Supabase Storage
+        let src = await fetch(E("SUPABASE_URL") + "/functions/v1/files", { method: "POST", headers: { "Content-Type": "application/json", Authorization: req.headers.get("Authorization") || "", apikey: req.headers.get("apikey") || E("SUPABASE_ANON_KEY") },
+          body: JSON.stringify({ action: "get", bucket: "chat-files", path: a.path }) }).catch(() => null);
+        if (!src || !src.ok || !src.body) { await src?.body?.cancel().catch(() => {}); src = await fetch(E("SUPABASE_URL") + "/storage/v1/object/chat-files/" + a.path.split("/").map(encodeURIComponent).join("/"),
+          { headers: { Authorization: "Bearer " + E("SUPABASE_SERVICE_ROLE_KEY"), apikey: E("SUPABASE_SERVICE_ROLE_KEY") } }); }
+        if (!src.ok || !src.body) throw new UserError("Failo gauti nepavyko (" + src.status + ")");
+        const type = a.mime || src.headers.get("content-type") || "application/octet-stream", len = src.headers.get("content-length") || (a.size ? String(a.size) : null);
+        const start = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true&fields=id,webViewLink", {
+          method: "POST", headers: { Authorization: "Bearer " + await gToken(), "Content-Type": "application/json; charset=UTF-8", "X-Upload-Content-Type": type, ...(len ? { "X-Upload-Content-Length": len } : {}) },
+          body: JSON.stringify({ name, parents: [parent] }) });
+        const loc = start.headers.get("location"); if (!start.ok || !loc) throw new UserError("Google Drive įkėlimo pradėti nepavyko (" + start.status + ")");
+        const up = await fetch(loc, { method: "PUT", headers: { "Content-Type": type, ...(len ? { "Content-Length": len } : {}) }, body: src.body });
+        const f = await up.json() as { id?: string; webViewLink?: string; error?: { message?: string } };
+        if (!up.ok || !f.id) throw new UserError("Google Drive: " + (f.error?.message || up.status));
+        await save({ category: sub[0], drive_id: f.id, drive_url: f.webViewLink, by_name: who.id, error: null, done_at: new Date().toISOString() });
+        return json({ ok: true, k: sub[0], label: sub[1], url: f.webViewLink, folder: row.subs[sub[0]]?.url || row.url });
+      } catch (e) {
+        const msg = (e as Error).message; await save({ error: msg.slice(0, 400) }).catch(() => {});
+        throw e;
+      }
     }
     return json({ error: "Nežinomas veiksmas." }, 400);
   } catch (e) {
