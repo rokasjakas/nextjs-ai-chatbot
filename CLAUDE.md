@@ -105,3 +105,6 @@
 - Chat in its own window (v895): the chat rail button has a hover pop-out (`.rail-pop`, `chatWinBtn`, `chatWinOpen`) opening `/?chatwin=1`;
   `window.name='esChatWin'` + `html.chatwin` hide the rail, header and `#gSide`; in that window `setTab` keeps `chat` and sends other pages
   (on a user click) to `window.opener`.
+- Chat photos (v896): a `thumb` (`<path>.t.jpg`, ≤800 px, `chatThumbPut`) is saved next to each new chat photo / image file and drawn in the
+  message (`a.thumb||a.path`); the viewer and downloads use `a.path`. The files function signs picture URLs per 6-hour block (`r2ViewUrl`,
+  valid 12 h, `response-cache-control`) so the same URL repeats and the browser cache works.

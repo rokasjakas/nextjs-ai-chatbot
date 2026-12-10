@@ -73,6 +73,17 @@ function r2Url(method: string, key: string, expires: number, query: Record<strin
     region: "auto", accessKey: env("R2_ACCESS_KEY_ID"), secret: env("R2_SECRET_ACCESS_KEY"), expires, query, headers,
   });
 }
+// a picture shown in the app: the same address for 6 hours (signed at the start of the 6-hour block, valid 12 h)
+// so the browser keeps it in its cache instead of downloading it again on every visit
+const VIEW_BLOCK = 6 * 3600 * 1000;
+function r2ViewUrl(key: string, query: Record<string, string> = {}) {
+  const bucket = env("R2_BUCKET"), date = new Date(Math.floor(Date.now() / VIEW_BLOCK) * VIEW_BLOCK);
+  return presignUrl({
+    method: "GET", host: `${env("R2_ACCOUNT_ID")}.r2.cloudflarestorage.com`, uri: "/" + rfc3986(bucket) + (key ? "/" + encPath(key) : ""),
+    region: "auto", accessKey: env("R2_ACCESS_KEY_ID"), secret: env("R2_SECRET_ACCESS_KEY"), expires: 12 * 3600, date,
+    query: { "response-cache-control": "private, max-age=21600", ...query },
+  });
+}
 
 // ---------- who may do what (the same rules as the Supabase buckets) ----------
 const BUCKETS = ["chat-files", "equipment-photos", "avatars", "venue-photos", "job-files", "invoice-files", "fleet-files", "bolt-files"];
@@ -173,7 +184,7 @@ async function handle(c: Caller, b: Record<string, unknown>) {
         const q: Record<string, string> = download !== null
           ? { "response-content-disposition": `attachment; filename="${safeName(download || p.split("/").pop()!)}"; filename*=UTF-8''${rfc3986(download || p.split("/").pop()!)}` }
           : {};
-        urls[p] = r2Url("GET", bucket + "/" + p, 3600, q);
+        urls[p] = download !== null ? r2Url("GET", bucket + "/" + p, 3600, q) : r2ViewUrl(bucket + "/" + p);
       }));
       return { urls };
     }
