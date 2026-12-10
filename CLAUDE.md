@@ -118,7 +118,7 @@
   that window forward (`chatWinFocus`, passes a newly chosen conversation) and the app stays on its page; closed → chat opens in the app.
   Raising it = `window.open(<its own URL>#w<time>, "esChatWin")` on the click (a fragment change, no reload) – a bare focus() does not lift a
   minimised window. Hidden windows throttle timers, so „alive“ counts 3 min; `closed` (pagehide) or a closed reference ends it at once.
-- ES Chatas (v902): the chat as an app of its own at `/chat` (`_redirects` rewrite to index.html; chat mode = the path, not window.name;
+- ES Chatas (v902): the chat as an app of its own at `/chat` (`_redirects` rewrite `/chat / 200` – to /index.html Pages answers 308 → /; chat mode = the path, not window.name;
   old `/?chatwin=1` moves to /chat). An early head script swaps the manifest to `site/chat.webmanifest` (scope /chat, icons
   `icons/chat-*.png`: white, black bubble, logo) so it installs apart with its own taskbar / Dock / home-screen icon; install bar
   `chatAppBarHtml` / `chatAppInstall`, how-to `chatAppInfo` (chat ⋯ menu). Sign-in without password: `chatAppLogin` → function
