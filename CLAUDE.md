@@ -65,10 +65,11 @@
   `supabase/sql-run.txt` and push – `.github/workflows/sql-run.yml` runs it with the `SUPABASE_DB_URL` secret (session pooler,
   IPv4); the result comes back as a check-run notice (read via `check-runs/<job id>/annotations`). Never send mass deletes
   this way without the user's explicit OK; `supabase/sql/db_check.sql` is a read-only health check (cron jobs, top writers, DB size).
-- The Chatas and Renginiai V2 pages were REMOVED (v855, the user's wish): tabs `chat` and `events2` are in `HIDDEN_TABS` (canView false →
-  no rail / header button, no subscriptions, no event / handover channels, no chat notification settings). DB tables are kept. Vehicle QR
-  reports (`vehicle_reports`) show in Transportas („Nauji pranešimai iš QR“, `vqrNewLoad`); a problem's files stay with the vehicle
-  (chat-files, linked from Slack); key codes live in Raktai → Kodų istorija. The notes the app still writes to the hidden chat channels #automobiliai / #sandėlio-raktas are mirrored to Slack #transportas / #kuro-sandėlio-kodai-info (trigger `messages_slack_mirror`, `supabase/sql/slack_mirror.sql` → slack-sync `mirror`, table `slack_mirror`). Don't bring the chat back unasked.
+- Renginiai V2 was REMOVED (v855; tab `events2` in `HIDDEN_TABS`). The Chatas (tab `chat`, Slack-like: channels, threads, @mentions,
+  pins, saved, activity, files, calls) was removed in v855 too and BROUGHT BACK in v878 at the user's wish. Vehicle QR reports also show in
+  Transportas („Nauji pranešimai iš QR“, `vqrNewLoad`). The notes the app writes to the chat channels #automobiliai / #sandėlio-raktas go
+  to the chat AND are mirrored to Slack #transportas / #kuro-sandėlio-kodai-info (the user wants both; trigger `messages_slack_mirror`,
+  `supabase/sql/slack_mirror.sql` → slack-sync `mirror`, table `slack_mirror`).
 - Bendri kontaktai (tab `contacts`, own home group like Ofisas / Sandėlis; `renderContactsTab`, `SC`, `scEdit`): table `shared_contacts`
   (`supabase/sql/shared_contacts.sql`, `contacts_viewer()` = admin / pm / office / tech – above Freelance); delete = own or Admin / PM / Office.
 - **Suggestion lists of typed fields ALWAYS open UNDER the field, never above it** (the user's rule): `data-combo` (`comboPlace`) and

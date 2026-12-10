@@ -7,7 +7,7 @@
    * all data are invented (people, clients, events, items). „Atstatyti“ starts again from the same invented data. */
 (function(){
   'use strict';
-  var REF = 'yakmikxkcudwloxruhvx', SBH = REF + '.supabase.co', ME = 'd0000000-0000-4000-8000-000000000001', NS = 'esDemo:', SEED_V = 5;
+  var REF = 'yakmikxkcudwloxruhvx', SBH = REF + '.supabase.co', ME = 'd0000000-0000-4000-8000-000000000001', NS = 'esDemo:', SEED_V = 6;
   window.__ES_DEMO = true;
 
   /* ---------- 1. storage: a separate namespace ---------- */
@@ -186,11 +186,25 @@
       var counts = {}; (byGroup[S[1]] || []).forEach(function(it, k){ var id = 's' + si + '-' + k; T('stk_items').push({ id:id, sheet:S[0], section:S[0] + ' / ' + (it.folder || 'Kita'), name:it.name, qty:it.qty, qty_text:'', comment:'', extra:{}, color:'', item_id:String(it.id), archived:false, sort:k, parent_id:null });
         counts[id] = it.qty - (k % 7 === 3 ? 1 : 0); });
       T('stk_sessions').push({ id:'ss' + si, sheet:S[0], date:ymd(dayIso(-30 - si)), label:'Inventorizacija ' + ymd(dayIso(-30 - si)), status:'done', counts:counts, notes:{}, sort:0 }); });
-    // chat
-    T('conversations').push({ id:'c0000000-0000-4000-8000-000000000001', kind:'group', title:'Visa komanda', created_by:ME, created_at:dayIso(-30).toISOString(), last_message_at:dayIso(0, 9).toISOString() });
-    T('profiles').forEach(function(p){ T('conversation_members').push({ conversation_id:'c0000000-0000-4000-8000-000000000001', user_id:p.id, joined_at:dayIso(-30).toISOString(), last_read_at:dayIso(-1).toISOString() }); });
+    // chat: #bendras, a few channels, a direct chat, a thread
+    var P = T('profiles'), CV = function(id, kind, title, topic, priv, members, ago){
+      T('conversations').push({ id:id, kind:kind, title:title, topic:topic || '', is_private:!!priv, archived_at:null, created_by:ME, created_at:dayIso(-30).toISOString(), last_message_at:dayIso(ago, 9).toISOString() });
+      (members || P.map(function(x){ return x.id; })).forEach(function(u){ T('conversation_members').push({ conversation_id:id, user_id:u, joined_at:dayIso(-30).toISOString(), last_read_at:dayIso(-1).toISOString() }); }); };
+    var cG = 'c0000000-0000-4000-8000-000000000001', cS = 'c0000000-0000-4000-8000-000000000002', cE = 'c0000000-0000-4000-8000-000000000003', cD = 'c0000000-0000-4000-8000-000000000004', cA = 'c0000000-0000-4000-8000-000000000005';
+    CV(cG, 'general', 'bendras', 'Visa komanda', false, null, 0);
+    CV(cS, 'channel', 'sandelis', 'Įranga, krovimas, inventorizacija', false, null, 0);
+    CV(cE, 'channel', 'miesto-svente', 'Miesto šventė – komanda ir laikai', false, P.slice(0, 4).map(function(x){ return x.id; }), -1);
+    CV(cA, 'channel', 'automobiliai', 'Automobilių problemos ir pranešimai', true, P.slice(0, 3).map(function(x){ return x.id; }), -2);
+    CV(cD, 'direct', null, '', true, [ME, P[1].id], 0);
+    var MSG = function(id, cid, who, t, day, h, parent){ T('messages').push({ id:id, conversation_id:cid, sender_id:who, body:t, attachments:[], created_at:dayIso(day, h).toISOString(), deleted_at:null, parent_id:parent || null, also_channel:false, edited_at:null, pinned_at:null }); };
     ['Labas rytas! Šiandien 9:00 kraunam įrangą Miesto šventei.', 'Prožektoriai jau sudėti į dėžes 👍', 'Kas vairuoja furgoną?', 'Aš, išvažiuojam 10:30.', 'Nepamirškit radijo mikrofonų baterijų.'].forEach(function(t, i){
-      T('messages').push({ id:'m' + i, conversation_id:'c0000000-0000-4000-8000-000000000001', sender_id:T('profiles')[i % 4].id, body:t, attachments:[], created_at:dayIso(-1 + (i > 2 ? 1 : 0), 8 + i).toISOString(), deleted_at:null }); });
+      MSG('d0000000-0000-4000-8000-0000000001' + (10 + i), cG, P[i % 4].id, t, -1 + (i > 2 ? 1 : 0), 8 + i); });
+    MSG('d0000000-0000-4000-8000-000000000201', cS, P[2].id, '*Svarbu:* PulseBar dėžės grįžo, 2 vnt. reikia patikrinti.', 0, 8);
+    MSG('d0000000-0000-4000-8000-000000000202', cS, ME, 'Ačiū, pažiūrėsiu po pietų.', 0, 9, 'd0000000-0000-4000-8000-000000000201');
+    MSG('d0000000-0000-4000-8000-000000000203', cS, P[2].id, 'Super, jos ant antros lentynos.', 0, 9, 'd0000000-0000-4000-8000-000000000201');
+    MSG('d0000000-0000-4000-8000-000000000301', cE, P[1].id, 'Montažas nuo 7:00, scena turi būti paruošta iki 15:00.', -1, 10);
+    MSG('d0000000-0000-4000-8000-000000000401', cD, P[1].id, 'Ar gali rytoj paimti raktus iš ofiso?', 0, 9);
+    MSG('d0000000-0000-4000-8000-000000000501', cA, P[0].id, 'Furgonas 1: dega padangų slėgio lemputė.', -2, 9);
     // invoices
     [['UAB „Kuro tiekėjas“', 312.4], ['UAB „Kabelių centras“', 845.0], ['MB „Juostos ir priedai“', 96.8], ['UAB „Nuomos partneris“', 1500]].forEach(function(x, i){
       T('invoices').push({ id:'inv' + i, created_at:dayIso(-6 + i).toISOString(), created_by:ME, kind:'in', supplier:x[0], number:'PVZ-' + (1001 + i), amount:x[1], invoice_date:ymd(dayIso(-8 + i)), due_date:ymd(dayIso(10 + i)), note:'', files:[], status:['pending','approved','pending','paid'][i], decision_note:'', decision_by:null, decision_at:null, remind_at:null, reminded_at:null, sent:false, responses:[], uploader_seen:true }); });
@@ -265,9 +279,36 @@
     if(one){ if(rows.length !== 1) return json({ code:'PGRST116', details:'The result contains ' + rows.length + ' rows', hint:null, message:'JSON object requested, multiple (or no) rows returned' }, 406); return json(rows[0], 200, extra); }
     return json(rows, 200, extra);
   }
+  /* chat RPCs (the same answers as supabase/sql/chat_*.sql, from the demo tables) */
+  function isMem(cid, u){ return T('conversation_members').some(function(m){ return m.conversation_id === cid && m.user_id === u; }); }
+  function convSees(c){ return c.kind === 'general' || (c.kind === 'channel' && !c.is_private) || isMem(c.id, ME); }
+  function addMem(cid, ids){ (ids || []).forEach(function(u){ if(!isMem(cid, u)) T('conversation_members').push({ conversation_id:cid, user_id:u, joined_at:nowIso(), last_read_at:nowIso() }); }); }
+  function newConv(kind, title, topic, priv, ids){ var id = newId('conversations'); T('conversations').push({ id:id, kind:kind, title:title, topic:topic || '', is_private:!!priv, archived_at:null, created_by:ME, created_at:nowIso(), last_message_at:nowIso() }); addMem(id, [ME].concat(ids || [])); dbSave(); return id; }
+  function rpc(name, a){
+    var C = T('conversations'), M = T('messages');
+    if(name === 'chat_overview') return json(C.filter(function(c){ return convSees(c) && (c.kind === 'general' || isMem(c.id, ME)); }).map(function(c){
+      var top = M.filter(function(x){ return x.conversation_id === c.id && !x.deleted_at && (!x.parent_id || x.also_channel); }).sort(function(x, y){ return x.created_at < y.created_at ? 1 : -1; });
+      var me = T('conversation_members').find(function(m){ return m.conversation_id === c.id && m.user_id === ME; }), lr = me ? me.last_read_at : new Date(Date.now() - 7 * 864e5).toISOString(), lm = top[0];
+      return { id:c.id, kind:c.kind, title:c.title, last_message_at:c.last_message_at, members:T('conversation_members').filter(function(m){ return m.conversation_id === c.id; }).map(function(m){ return m.user_id; }),
+        last_body:lm ? lm.body : null, last_sender:lm ? lm.sender_id : null, last_attachments:lm ? (lm.attachments || []).length : 0, unread:top.filter(function(x){ return x.sender_id !== ME && x.created_at > lr; }).length,
+        created_by:c.created_by, last_att_kind:lm && (lm.attachments || [])[0] ? lm.attachments[0].type : null, topic:c.topic || '', is_private:!!c.is_private, archived_at:c.archived_at || null }; })
+      .sort(function(x, y){ return (y.kind === 'general') - (x.kind === 'general') || (x.last_message_at < y.last_message_at ? 1 : -1); }));
+    if(name === 'chat_channels_browse') return json(C.filter(function(c){ return /^(general|channel|group)$/.test(c.kind) && convSees(c); }).map(function(c){
+      return { id:c.id, kind:c.kind, title:c.title, topic:c.topic || '', is_private:!!c.is_private, archived_at:c.archived_at || null, created_by:c.created_by, members:T('conversation_members').filter(function(m){ return m.conversation_id === c.id; }).length, joined:c.kind === 'general' || isMem(c.id, ME), last_message_at:c.last_message_at }; }));
+    if(name === 'chat_read'){ T('conversation_members').forEach(function(m){ if(m.conversation_id === a.cid && m.user_id === ME) m.last_read_at = nowIso(); }); dbSave(); return json(null); }
+    if(name === 'chat_direct'){ var d = C.find(function(c){ return c.kind === 'direct' && isMem(c.id, ME) && isMem(c.id, a.other); }); return json(d ? d.id : newConv('direct', null, '', true, [a.other])); }
+    if(name === 'chat_group') return json(newConv('group', a.title || '', '', true, a.member_ids));
+    if(name === 'chat_channel_create') return json(newConv('channel', a.p_name, a.p_topic, a.p_private, a.member_ids));
+    if(name === 'chat_group_add'){ addMem(a.cid, a.member_ids); dbSave(); return json(null); }
+    if(name === 'chat_channel_archive'){ C.forEach(function(c){ if(c.id === a.cid) c.archived_at = a.p_archive ? nowIso() : null; }); dbSave(); return json(null); }
+    if(name === 'chat_group_delete'){ DB.t.conversations = C.filter(function(c){ return c.id !== a.cid; }); dbSave(); return json(null); }
+    if(name === 'chat_pin'){ M.forEach(function(x){ if(x.id === a.p_mid) x.pinned_at = a.p_on ? nowIso() : null; }); dbSave(); return json(null); }
+    if(name === 'chat_activity' || name === 'chat_files') return json([]);
+    return json(null);
+  }
   function rest(method, url, hdr, body){
     var path = url.pathname.replace(/^\/rest\/v1\//, ''), sp = url.searchParams;
-    if(path.indexOf('rpc/') === 0) return json(null);
+    if(path.indexOf('rpc/') === 0){ var a0 = null; try{ a0 = body ? JSON.parse(body) : {}; }catch(e){ a0 = {}; } return rpc(path.slice(4), a0 || {}); }
     var rows = T(path);
     if(method === 'GET' || method === 'HEAD'){
       var out = orderRows(filterRows(rows, sp), sp.get('order')), total = out.length, off = +sp.get('offset') || 0, lim = sp.get('limit');
@@ -350,7 +391,7 @@
     b.setAttribute('style', 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(10px + env(safe-area-inset-bottom));z-index:2147483000;display:flex;gap:8px;align-items:center;'
       + 'background:#F2A93B;color:#1b1b1b;font:600 12.5px/1.2 system-ui,sans-serif;padding:7px 8px 7px 14px;border-radius:999px;box-shadow:0 4px 18px rgba(0,0,0,.35);max-width:calc(100vw - 20px);');
     var st = document.createElement('style');
-    st.textContent = '#esDemoBadge .s{display:none}@media (max-width:700px){#esDemoBadge{left:auto!important;right:8px;transform:none!important;bottom:calc(72px + env(safe-area-inset-bottom))!important;padding:5px 5px 5px 10px!important}#esDemoBadge .l{display:none}#esDemoBadge .s{display:inline}}';
+    st.textContent = '@media (min-width:701px){#esDemoBadge{left:76px!important;transform:none!important}}#esDemoBadge .s{display:none}body[data-tab="chat"] #esDemoBadge .l{display:none}body[data-tab="chat"] #esDemoBadge .s{display:inline}@media (max-width:700px){#esDemoBadge{left:auto!important;right:8px;transform:none!important;bottom:calc(72px + env(safe-area-inset-bottom))!important;padding:5px 5px 5px 10px!important}#esDemoBadge .l{display:none}#esDemoBadge .s{display:inline}body[data-tab="chat"] #esDemoBadge{bottom:calc(160px + env(safe-area-inset-bottom))!important}}';
     document.head.appendChild(st);
     b.innerHTML = '<span class="l">PARODOMOJI VERSIJA · visi duomenys netikri</span><span class="s">DEMO</span><button type="button" style="border:0;border-radius:999px;background:#1b1b1b;color:#fff;font:600 12px system-ui,sans-serif;padding:5px 10px;cursor:pointer">Atstatyti</button>';
     b.querySelector('button').onclick = function(){ if(confirm('Ištrinti tavo pakeitimus ir pradėti iš naujo?')) window.esDemoReset(); };
