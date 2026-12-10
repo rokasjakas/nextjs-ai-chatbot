@@ -95,3 +95,5 @@
 - `allItems()` / `getItem()` are cached for one pass of the code (`_AI`, cleared on `saveState` / `updateItem` / new STATE objects); `grOut` too.
 - Chat butler „Naidželas“ (v885, renamed v888; avatar `site/naidzelas.png` used as a CSS mask so it follows the theme; „Nedėti“ hides the card): a file in an event's chat channel gets a card „Kur dėti … renginio Google Drive?“ (`chatDrvCard`, `CHAT_DRV`, buttons `data-drv`)
   → gdrive actions `chat_state` / `chat_file` (channel member or Renginiai editor; file read via the files function / Storage, state in `drive_uploads` with key `chat:<msg id>:<i>`). Only messages after `CHAT_DRV_FROM`.
+- Naidželas wishes (v889): `naidMaybe` / `naidShow` (bottom-left popup, max per day in localStorage `naidDay:<me>`), settings `app_config` key `naidzelas` {on,max,chance,phrases} edited in Admin → Naidželas (`naidAdminCard`, Super Admin only via `admSecs`); member opt-out pref `naidOff` (Mano erdvė → Išvaizda).
+  Chat gallery: `chatGal` (photos + image files), several files = one message (`chatSendAnyFiles`), PDF first page `chatPdfPreviews`, right-click Drive `chatDrvPut`.
