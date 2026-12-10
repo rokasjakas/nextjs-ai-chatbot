@@ -155,6 +155,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - LIVE / PREVIEW mygtukai viršuje: LIVE – pakeitimai iškart matosi išvestyje; PREVIEW – sluoksniai nukopijuojami ir viskas, ką keiti (nodai, efektai, generatoriai, faderiai), matosi tik preview ekrane. Paspaudus LIVE preview per pasirinktą „transition“ laiką (sekundėmis, 0 = kirpimas) sklandžiai pereina į išvestį; ✕ – atmesti preview pakeitimus. Nodų lange redaguojant preview rodomas mažame žaliame lange
 - 8 preview presetai: tuščias mygtukas = išsaugoti tai, ką rodo preview; pilnas = užkrauti į preview; Shift / dešinys klikas = perrašyti; Ctrl+klikas = ištrinti. LIVE, PREVIEW ir presetus galima priskirti MIDI / klaviatūrai; presetai ir neužbaigtas preview darbas išsaugomi projekte
 - Pataisyta: nodo aktyvus klipas dabar išsaugomas projekte (anksčiau atidarius visada būdavo pirmas)
+- Preview apkrova: „quality“ (100 / 50 / 25 % raiškos) ir „fps“ (pilnas / 30 / 15) šalia transition – numatytai 50 % ir 30 fps; kai preview ekrano nesimato, preview sustoja ir nieko nepiešia; paspaudus LIVE perėjimas visada piešiamas pilna raiška ir pilnu greičiu. Nustatymai išsaugomi kompiuteryje
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

@@ -127,6 +127,7 @@ export class Renderer {
     this.mapP = new Program(gl, MAP_VS, MAP_FS, 'map');
     this.testP = new Program(gl, FULLSCREEN_VS, TEST_PATTERN, 'test');
     this.xfadeP = new Program(gl, FULLSCREEN_VS, XFADE_FS, 'xfade');
+    this.pvQ = 0.5; this.pvFps = 30; // preview pixel size (of the composition) and frame rate (0 = every frame)
     this.setHist = new WeakMap(); // global effects array -> its feedback history (live and preview sets each have one)
 
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
@@ -347,10 +348,26 @@ export class Renderer {
     let main;
     if (pv) {
       const live = this.composeSet(pv.layers, pv.masterEffects || [], master, this.accA, this.accB, a, m, dt, now);
-      const edit = this.composeSet(layers, state.masterEffects || [], master, this.accC, this.accD, a, m, dt, now);
+      // the preview costs less: lower pixel size (pvQ) and frame rate (pvFps), and it waits while nobody
+      // sees it. Taking it live switches it to full size and every frame.
+      const t = state.pvMix || 0, taking = t > 0.0005;
+      const visible = !!this.pvView;
+      this._pvAcc = (this._pvAcc || 0) + dt;
+      const fps = taking ? 0 : (this.pvFps || 0);
+      const draw = taking || !this._pvLast || (visible && (!fps || this._pvAcc >= 1 / fps - 0.002));
+      if (draw) {
+        const q = taking ? 1 : Math.max(0.2, Math.min(1, this.pvQ || 1));
+        const W = Math.max(16, Math.round(this.w * q)), H = Math.max(16, Math.round(this.h * q));
+        this.accC.resize(W, H); this.accD.resize(W, H);
+        const s0 = this.scale, sw0 = this.sw, sh0 = this.sh;
+        this.scale = s0 * q; this.sw = Math.max(16, Math.round(sw0 * q)); this.sh = Math.max(16, Math.round(sh0 * q));
+        try { this._pvLast = this.composeSet(layers, state.masterEffects || [], master, this.accC, this.accD, a, m, Math.min(this._pvAcc, 0.1), now); }
+        finally { this.scale = s0; this.sw = sw0; this.sh = sh0; }
+        this._pvAcc = 0;
+      } else if (!visible) this._pvAcc = 0; // hidden: the preview pauses
+      const edit = this._pvLast;
       this.pvTex = edit.tex;
-      const t = state.pvMix || 0;
-      if (t > 0.0005) {
+      if (taking) {
         this.xf.bind();
         this.xfadeP.use().tex('uA', 0, live.tex).tex('uB', 1, edit.tex).f1('uT', Math.min(1, t));
         this.quad.draw();
@@ -358,7 +375,7 @@ export class Renderer {
       } else main = live;
     } else {
       main = this.composeSet(layers, state.masterEffects || [], master, this.accA, this.accB, a, m, dt, now);
-      this.pvTex = null;
+      this.pvTex = null; this._pvLast = null; this._pvAcc = 0;
     }
     const acc = main;
     // preview window (2D canvas): the set being edited, or the live picture when nothing is in preview
@@ -464,7 +481,7 @@ export class Renderer {
       // layer onto the composition (full resolution; a layer with another aspect is fitted inside)
       this.sw = baseW; this.sh = baseH;
       accNext.bind();
-      this.compP.use().tex('uBase', 0, acc.tex).tex('uLayer', 1, dacc.tex).f1('uOpacity', dop).f1('uAspect', this.w / this.h)
+      this.compP.use().tex('uBase', 0, acc.tex).tex('uLayer', 1, dacc.tex).f1('uOpacity', dop).f1('uAspect', A.w / A.h)
         .f1('uLAsp', D.res ? D.res.w / D.res.h : 0).f1('uPremul', 1)
         .i1('uMode', D.blend)
         .f4('uXf', D.params.x.evaluate(m), D.params.y.evaluate(m), D.params.scale.evaluate(m), D.params.rotation.evaluate(m));
@@ -475,7 +492,7 @@ export class Renderer {
 
     // global effects on the whole composition (full resolution)
     if (mfx.length) {
-      this.sw = this.w; this.sh = this.h;
+      this.sw = A.w; this.sh = A.h; // the composition size of this set (the preview can be smaller)
       let hm = this.setHist.get(mfx);
       if (!hm) { hm = new Map(); this.setHist.set(mfx, hm); }
       [acc, accNext] = this.applyEffects(mfx, hm, acc, accNext, a, m, now, uP);

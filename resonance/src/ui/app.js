@@ -957,6 +957,12 @@ class App {
     $('pv-live').onclick = () => this.pvGo();
     $('pv-prev').onclick = () => this.pvEnter();
     $('pv-drop').onclick = () => this.pvDiscard();
+    // preview cost (per computer, like render quality)
+    const q = $('pv-q'), f = $('pv-fps');
+    q.value = localStorage.getItem('resonance.pvQ') || '0.5';
+    f.value = localStorage.getItem('resonance.pvFps') || '30';
+    const apply = () => { this.renderer.pvQ = +q.value; this.renderer.pvFps = +f.value; localStorage.setItem('resonance.pvQ', q.value); localStorage.setItem('resonance.pvFps', f.value); };
+    q.onchange = apply; f.onchange = apply; apply();
     const fade = $('pv-fade');
     fade.onchange = () => { this.project.pvFade = Math.max(0, Math.min(30, +fade.value || 0)); };
     // divider: drag to share the width between the preview and the output
