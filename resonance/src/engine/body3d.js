@@ -227,6 +227,9 @@ precision highp float;
 in vec2 vUv; out vec4 o;
 uniform sampler2D uG0, uG1, uG2;
 uniform vec2 uRes; uniform float uTime, uLook, uModel, uHue, uLines, uGlow, uBody, uLit, uKick, uAnat;
+// running rim lights: lines that run along the outline of the figure
+uniform float uRL, uRLN, uRLLen, uRLW, uRLTapS, uRLTapE, uRLFade, uRLPh, uRLBright, uRLGlow, uRLHue, uRLSpread, uRLBeat;
+uniform vec2 uCtr; uniform float uFigH;
 vec3 hsv(float h, float s, float v){ vec3 k = clamp(abs(mod(h*6.0 + vec3(0,4,2), 6.0) - 3.0) - 1.0, 0.0, 1.0); return v*mix(vec3(1.0), k, s); }
 float hash(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x*p.y); }
 float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
@@ -319,6 +322,55 @@ void main(){
   col += gc*glow;
   float al = max(inside*m, clamp(glow*1.2, 0.0, 1.0));
   if(look == 5) al = max(al, inside);
+  if(uRL > 0.5){
+    // distance (px) to the outline: rings of samples, the nearest one on the other side of the edge
+    float sc = uRes.y/1080.0;
+    float maxD = max(4.0, (uRLW*0.5 + uRLW*uRLGlow*2.0 + 3.0)*sc);
+    float d = 1e3, step0 = max(1.0, maxD/10.0);
+    for(int r = 1; r <= 10; r++){
+      float rr = float(r)*step0;
+      for(int i = 0; i < 8; i++){
+        float a = float(i)*0.785398 + float(r)*0.39;
+        float smp = texture(uG0, uv + vec2(cos(a), sin(a))*px*rr).r;
+        if(abs(smp - m) > 0.5) d = min(d, rr);
+      }
+      if(d < 1e3) break;
+    }
+    d = max(0.0, d - step0*0.5);
+    if(d < maxD){
+      vec2 q = (vUv - uCtr)*vec2(uRes.x/uRes.y, 1.0);
+      float ang = atan(q.y, q.x)/6.2831853 + 0.5;
+      float hgt = (vUv.y - uCtr.y)/max(0.05, uFigH) + 0.5;
+      int md = int(uRL + 0.5);
+      // position along the run (0..1, it wraps)
+      float s = md == 2 ? hgt : md == 3 ? 1.0 - hgt : md == 4 ? ang + hgt*1.5 : md == 5 ? length(q)/max(0.05, uFigH)*1.6 : ang;
+      int N = int(uRLN + 0.5);
+      float best = 0.0, bw = 0.0; float bi = 0.0;
+      for(int i = 0; i < 24; i++){
+        if(i >= N) break;
+        float fi = float(i);
+        float hi = fi/float(N);
+        float sp = 1.0;
+        if(md == 6){ hi = hash(vec2(fi, 3.7)); sp = mix(0.45, 1.6, hash(vec2(fi, 9.1)))*(hash(vec2(fi, 1.3)) > 0.3 ? 1.0 : -1.0); }
+        float head = fract(hi + uRLPh*sp);
+        float x = sp >= 0.0 ? fract(head - s) : fract(s - head);   // how far behind the head
+        if(x > uRLLen) continue;
+        float u = 1.0 - x/max(1e-3, uRLLen);                      // 1 = head, 0 = tail end
+        float wmul = smoothstep(0.0, uRLTapE + 1e-3, u)*smoothstep(0.0, uRLTapS + 1e-3, 1.0 - u);
+        wmul = mix(1.0, wmul, step(1e-3, uRLTapE + uRLTapS));
+        float inten = mix(1.0, pow(u, 1.5), uRLFade)*(0.35 + 0.65*sqrt(max(wmul, 0.0)));
+        float hw = max(0.5, uRLW*0.5*sc*max(wmul, 0.05));
+        float core = 1.0 - smoothstep(hw - 0.75, hw + 0.75, d);
+        float halo = exp(-max(0.0, d - hw)/(hw*2.5 + 2.0))*uRLGlow*0.6;
+        float v = (core + halo)*inten;
+        if(v > best){ best = v; bi = fi; }
+      }
+      vec3 rc = hsv(uRLHue + uRLSpread*bi/max(1.0, float(N)), 0.85, 1.0);
+      float rl = best*uRLBright*(1.0 + uRLBeat);
+      col += mix(rc, vec3(1.0), 0.25*smoothstep(0.8, 1.6, rl))*rl;
+      al = max(al, clamp(rl, 0.0, 1.0));
+    }
+  }
   o = vec4(clamp(col, 0.0, 1.0), clamp(al, 0.0, 1.0));
 }`;
 
@@ -1035,6 +1087,30 @@ export class HumanBody {
     cp.f2('uRes', W, H).f1('uTime', time).f1('uLook', look).f1('uModel', Math.round(prm.model ?? 1)).f1('uHue', prm.rimHue ?? 0)
       .f1('uLines', prm.rim ?? 1.2).f1('uGlow', prm.glow ?? 1).f1('uBody', prm.body ?? 0.03)
       .f1('uLit', Math.min(1, (prm.lit ?? 0) + e)).f1('uKick', kickE).f1('uAnat', anat ? 1 : 0);
+    // running rim lights: the run moves at Speed, a kick gives it a shove; "Jump on beat" steps one line on every beat
+    const rlm = Math.round(prm.rlMode ?? 0);
+    if (rlm > 0) {
+      const rs = this.rlS ||= { ph: 0, vel: 0, kn: -1, jump: 0, jt: 0 };
+      const spd = prm.rlSpeed ?? 0.4, n = Math.max(1, Math.round(prm.rlN ?? 3));
+      if (rs.kn >= 0 && (a.kickN || 0) !== rs.kn) rs.vel += (prm.rlKick ?? 1) * 0.8 * Math.sign(spd || 1);
+      rs.kn = a.kickN || 0;
+      rs.vel *= Math.exp(-dt * 3);
+      if (rlm === 7) {
+        const b = Math.floor(a.clock || this.t * 2);
+        if (b !== rs.jb) { rs.jb = b; rs.jump += Math.sign(spd || 1) / n; }
+        rs.ph += (rs.jump - rs.ph) * (1 - Math.exp(-dt * 14));
+      } else rs.ph += (spd + rs.vel) * dt;
+      // the figure's middle and height on screen (the runs go round / up from there)
+      const mp = (x, y, z) => { const B = bones[0]; const wx = B[0] * x + B[4] * y + B[8] * z + B[12], wy = B[1] * x + B[5] * y + B[9] * z + B[13], wz = B[2] * x + B[6] * y + B[10] * z + B[14];
+        const cx = VP[0] * wx + VP[4] * wy + VP[8] * wz + VP[12], cy = VP[1] * wx + VP[5] * wy + VP[9] * wz + VP[13], cw = VP[3] * wx + VP[7] * wy + VP[11] * wz + VP[15];
+        return [cx / cw * 0.5 + 0.5, cy / cw * 0.5 + 0.5]; };
+      const top = mp(0, m.y1, 0), bot = mp(0, m.y0, 0);
+      const beat = Math.exp(-(a.kickT ?? 9) * 6) * (prm.rlPulse ?? 0.5);
+      cp.f1('uRL', rlm).f1('uRLN', n).f1('uRLLen', prm.rlLen ?? 0.25).f1('uRLW', prm.rlW ?? 4).f1('uRLTapS', prm.rlTapS ?? 0.3).f1('uRLTapE', prm.rlTapE ?? 0.8)
+        .f1('uRLFade', prm.rlFade ?? 0.6).f1('uRLPh', rs.ph).f1('uRLBright', prm.rlBright ?? 1.5).f1('uRLGlow', prm.rlGlow ?? 0.6)
+        .f1('uRLHue', prm.rlHue ?? 0.55).f1('uRLSpread', prm.rlSpread ?? 0).f1('uRLBeat', beat)
+        .f2('uCtr', (top[0] + bot[0]) / 2, (top[1] + bot[1]) / 2).f1('uFigH', Math.max(0.05, Math.abs(top[1] - bot[1])));
+    } else cp.f1('uRL', 0);
     quad.draw();
     void hsv;
   }
@@ -1055,6 +1131,11 @@ export const BODY_GENERATOR = {
     P('body', 'Body brightness', 0, 1, 0.03), P('lit', 'Light up', 0, 1, 0),
     OPT('litOn', 'Light up on', ['Off', 'Kick', 'Bass', 'Level', 'Drop']), P('decay', 'Light-up decay (s)', 0.05, 1.5, 0.35),
     P('scale', 'Size', 0.3, 2.5, 1), P('x', 'Position X', -1, 1, 0, { motion: true }), P('y', 'Position Y', -1, 1, 0, { motion: true }),
+    OPT('rlMode', 'Running lights', ['Off', 'Chase around', 'Rise up', 'Fall down', 'Spiral', 'Out from the middle', 'Random runners', 'Jump on beat'], 0, { sec: 'Running rim lights' }),
+    P('rlN', 'Lines', 1, 24, 3, { int: true }), P('rlLen', 'Line length', 0.02, 1, 0.25), P('rlW', 'Line width (px)', 0.5, 30, 4),
+    P('rlTapS', 'Narrow at the head', 0, 1, 0.3), P('rlTapE', 'Narrow at the tail', 0, 1, 0.8), P('rlFade', 'Tail fade', 0, 1, 0.6),
+    P('rlSpeed', 'Speed (rounds/s)', -3, 3, 0.4), P('rlKick', 'Kick shove', 0, 4, 1), P('rlPulse', 'Flash on kick', 0, 2, 0.5),
+    P('rlBright', 'Brightness', 0, 3, 1.5), P('rlGlow', 'Glow', 0, 2, 0.6), P('rlHue', 'Colour', 0, 1, 0.55), P('rlSpread', 'Colour spread (per line)', 0, 1, 0),
   ],
 };
 

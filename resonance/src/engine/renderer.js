@@ -35,7 +35,7 @@ void main(){ vec2 uv = vUv; float r = uMediaAspect/uCompAspect;
 
 const COMPOSITE_FS = `#version 300 es
 precision highp float; in vec2 vUv; out vec4 fragColor;
-uniform sampler2D uBase, uLayer; uniform float uOpacity, uAspect, uLAsp, uPremul; uniform int uMode; uniform vec4 uXf;
+uniform sampler2D uBase, uLayer; uniform float uOpacity, uAspect, uLAsp, uPremul, uKey; uniform int uMode; uniform vec4 uXf;
 float luma(vec3 c){ return dot(c, vec3(0.299,0.587,0.114)); }
 vec3 blend(vec3 b, vec3 s, int m){
   if(m==1) return b+s;
@@ -57,6 +57,9 @@ void main(){
   vec2 luv = c/ext+0.5;
   vec4 s = (luv.x<0.0||luv.x>1.0||luv.y<0.0||luv.y>1.0) ? vec4(0) : texture(uLayer, luv);
   if(uPremul > 0.5) s.rgb /= max(s.a, 1e-4);
+  // black = transparent: the brightest channel is the coverage (a dark pixel lets what is below through,
+  // a bright one covers it) - the same picture over black, see-through everywhere else
+  if(uKey > 0.5){ float k = max(max(s.r, s.g), s.b); if(k < s.a){ s.rgb /= max(k, 1e-4); s.a = k; } }
   if(uMode==11){ fragColor = vec4(base.rgb*mix(1.0, luma(s.rgb)*s.a, uOpacity), base.a); return; }
   float al = s.a*uOpacity;
   fragColor = vec4(clamp(mix(base.rgb, blend(base.rgb, s.rgb, uMode), al),0.0,1.0), max(base.a, al)); }`;
@@ -520,7 +523,7 @@ export class Renderer {
         this.sw = lw; this.sh = lh;
         if (!src) continue;
         dnext.bind();
-        this.compP.use().tex('uBase', 0, dacc.tex).tex('uLayer', 1, src.tex).f1('uOpacity', op).f1('uAspect', this.sw / this.sh).f1('uLAsp', L.res ? L.res.w / L.res.h : 0).f1('uPremul', 0)
+        this.compP.use().tex('uBase', 0, dacc.tex).tex('uLayer', 1, src.tex).f1('uOpacity', op).f1('uAspect', this.sw / this.sh).f1('uLAsp', L.res ? L.res.w / L.res.h : 0).f1('uPremul', 0).f1('uKey', L.keyBlack === false ? 0 : 1)
           .i1('uMode', L.blend)
           .f4('uXf', L.params.x.evaluate(m), L.params.y.evaluate(m), L.params.scale.evaluate(m), L.params.rotation.evaluate(m));
         this.quad.draw();
@@ -535,7 +538,7 @@ export class Renderer {
       this.sw = baseW; this.sh = baseH;
       accNext.bind();
       this.compP.use().tex('uBase', 0, acc.tex).tex('uLayer', 1, dacc.tex).f1('uOpacity', dop).f1('uAspect', A.w / A.h)
-        .f1('uLAsp', D.res ? D.res.w / D.res.h : 0).f1('uPremul', 1)
+        .f1('uLAsp', D.res ? D.res.w / D.res.h : 0).f1('uPremul', 1).f1('uKey', 0)
         .i1('uMode', D.blend)
         .f4('uXf', D.params.x.evaluate(m), D.params.y.evaluate(m), D.params.scale.evaluate(m), D.params.rotation.evaluate(m));
       this.quad.draw();

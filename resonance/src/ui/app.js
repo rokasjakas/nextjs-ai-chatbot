@@ -1755,6 +1755,7 @@ class App {
     box.append(sec([`NODE ${D.selected + 1}`, h('span', { class: 'dim', style: 'flex:1' }, '· ' + l.name + ' · ' + clipLabel(c)), this.nodePresetButton(D, l)], ...srcBody));
     box.append(sec(['NODE MIX', h('span', { style: 'flex:1' }), this.paramPresetButton('mix', 'Node mix / transform', l.params, re)],
       field('Blend', select(BLEND_MODES.map((b, i) => [String(i), b]), String(l.blend), (v) => { l.blend = +v; this.renderMixer(); })),
+      field('Black background', select([['1', 'Transparent'], ['0', 'Solid black']], l.keyBlack === false ? '0' : '1', (v) => { l.keyBlack = v === '1'; }, { title: 'Transparent: black parts of this node let the nodes / layers below show through' })),
       paramControl(l.params.opacity, this),
       field('Pixel size', this.resSelect(l, 'Same as the layer', 'Node pixel size', 'Pixel size this node (generator) renders at, e.g. 1920 × 1080 or a custom 400 × 900. It is fitted into the layer; Scale / Position move it.', re)),
       field('Bump release (s)', h('input', { type: 'number', min: 0, max: 10, step: 0.05, value: l.bumpRelease, onchange: (e) => { l.bumpRelease = Math.max(0, +e.target.value || 0); this.renderMixer(); } })),

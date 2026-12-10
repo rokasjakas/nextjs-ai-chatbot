@@ -165,6 +165,8 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - 3D modelių parametrai: pasirinkus modelį, rodomi tik jam tinkantys parametrai. Human Body / Paper Figures / Chronos su ranka, galva ar veido kauke – naujas skyrius „Model motion“: judesys (sway, nod, float, spin, beat bounce, wave, look around, shake on kick, tilt on beat), stiprumas, greitis, tilt, turn, roll; kūno pozos / judesiai rodomi tik kūnams. Digital Face akys rodomos tik galvai, Hand of Light „Particles from“ – tik rankai
 - Generatorių sekcijų antraštės nebesikartoja (Chronos, Paper Figures ring)
 - Pataisyta: procentai / sekundės modulation lange ir kituose langeliuose nebeišlenda už rėmo
+- Human Body: naujas skyrius „Running rim lights“ – šviesos linijos bėga silueto kraštu: režimai (chase around, rise up, fall down, spiral, out from the middle, random runners, jump on beat), linijų kiekis, ilgis, storis, siaurėjimas priekyje ir gale, uodegos fade, greitis (abiem kryptimis), kick „stumtelėjimas“, blyksnis ant kick, ryškumas, glow, spalva ir spalvų išskaidymas per linijas
+- Visi nodai: juoda = permatoma (NODE MIX → „Black background: Transparent“, numatyta); juodos vietos praleidžia apačioje esančius nodus. „Solid black“ grąžina seną elgesį
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

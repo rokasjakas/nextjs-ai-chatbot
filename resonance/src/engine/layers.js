@@ -137,6 +137,7 @@ export class Layer {
     this.error = null;
     // bump button (piano key): while held the node is at 100 %, on release it fades out over bumpRelease seconds
     this.bumpRelease = saved.bumpRelease ?? 0.25;
+    this.keyBlack = saved.keyBlack ?? true; // black parts of the picture are see-through (false = solid black background)
     this.bumpAudio = saved.bumpAudio || null; // audio react: null | 'beat' | 'bass' | 'mid' | 'high' | 'level'
     this.res = saved.res && saved.res.w ? { w: saved.res.w, h: saved.res.h } : null; // own pixel size (null = the layer's)
     this.bumpHeld = false;
@@ -214,6 +215,7 @@ export class Layer {
       effects: this.effects.map((e) => e.toJSON()),
       clips: this.clips.map((c) => ({ ...c, url: c.path || (c.url && c.url.startsWith('blob:')) ? undefined : c.url })),
       activeClip: this.activeClip,
+      keyBlack: this.keyBlack,
       bumpRelease: this.bumpRelease,
       bumpAudio: this.bumpAudio || undefined,
       res: this.res || undefined,
