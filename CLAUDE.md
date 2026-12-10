@@ -100,3 +100,8 @@
 - Chat VIP (v891): each member's own list `notify_prefs.vip` (member ids; `chatVipToggle`, member card `mc_vip`, Mano erdvė → Pranešimai `#ntVip`). A VIP's message notifies past every switch: client `chatNotify(…, vip)`, server push-notify `onMessage` sends `vip` recipients separately (tag `vip-<id>`).
 - Naidželas forced notice (v892): `app_config.naidzelas.forced[]` {id,text,secs,size,posD,posM,to:{all|roles|ids},until}; Admin → Naidželas (`naidForcedAdminHtml`), live via broadcast channel `naid` event `f`, else `naidForcedCheck` on load; seen ids in localStorage `naidSeen:<me>`; no close button, ignores the member's opt-out.
 - Deleted chat messages (v892): `chatGoneState` – „Žinutė ištrinta“ fades (`sk-gone`), then not rendered; kept only when it has thread replies.
+- **DEMO is frozen (the user's wish, v894+)**: never run `demo_build.py`; `site/demo.html` gets NO updates at all. `sec_build.py` still takes
+  `site/demo.html` (its script hashes must stay in `_headers`), then `git checkout site/demo.html` so the file itself stays unchanged.
+- Chat in its own window (v895): the chat rail button has a hover pop-out (`.rail-pop`, `chatWinBtn`, `chatWinOpen`) opening `/?chatwin=1`;
+  `window.name='esChatWin'` + `html.chatwin` hide the rail, header and `#gSide`; in that window `setTab` keeps `chat` and sends other pages
+  (on a user click) to `window.opener`.
