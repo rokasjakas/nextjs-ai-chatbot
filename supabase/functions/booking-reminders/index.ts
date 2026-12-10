@@ -239,7 +239,12 @@ function copyTo(r: Reminder): string[] {
   return r.auto && BK.copy !== false && cc && cc !== r.email.trim().toLowerCase() ? [cc] : [];
 }
 
-async function sendEmail(to: string, subject: string, html: string, replyTo: string | null, cc: string[] = []): Promise<void> {
+// every booking letter (confirmation and reminders) also goes to the office as a copy
+const ALWAYS_CC = ["indre@eventsolutions.lt"];
+
+async function sendEmail(to: string, subject: string, html: string, replyTo: string | null, ccIn: string[] = []): Promise<void> {
+  const self = to.trim().toLowerCase();
+  const cc = [...new Set([...ccIn, ...ALWAYS_CC].map((x) => x.trim().toLowerCase()))].filter((x) => x && x !== self);
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { Authorization: `Bearer ${env("RESEND_API_KEY")}`, "Content-Type": "application/json" },
