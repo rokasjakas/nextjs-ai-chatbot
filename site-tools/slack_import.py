@@ -96,6 +96,21 @@ def s3():
                         aws_access_key_id=os.environ['R2_ACCESS_KEY_ID'], aws_secret_access_key=os.environ['R2_SECRET_ACCESS_KEY'],
                         config=Config(retries={'max_attempts': 6, 'mode': 'standard'}))
 
+def find_bucket():
+    """the chat files bucket when R2_FILES_BUCKET is not set: the one (not the downloads one) that holds chat-files/"""
+    try:
+        c = s3(); skip = os.environ.get('R2_DOWNLOADS_BUCKET', '')
+        names = [b['Name'] for b in c.list_buckets().get('Buckets', []) if b['Name'] != skip]
+        for n in names:
+            try:
+                if c.list_objects_v2(Bucket=n, Prefix='chat-files/', MaxKeys=1).get('KeyCount'):
+                    return n, names
+            except Exception:
+                pass
+        return '', names
+    except Exception as e:
+        return '', [f'nepavyko: {e}']
+
 def r2_has(c, key):
     try:
         c.head_object(Bucket=R2_BUCKET, Key=key); return True
@@ -211,6 +226,10 @@ def main():
     stats = {'msgs': 0, 'msgs_had': 0, 'files': 0, 'files_had': 0, 'bytes': 0, 'errors': 0, 'skipped_bots': 0}
     plan, total_files, total_bytes, total_msgs = [], 0, 0, [0]
     c3 = s3() if MODE == 'run' else None
+    global R2_BUCKET
+    if not R2_BUCKET and os.environ.get('R2_ACCESS_KEY_ID'):
+        R2_BUCKET, seen = find_bucket()
+        note('R2', ('Rasta failų saugykla (chat-files)' if R2_BUCKET else 'Failų saugyklos nerasta') + f' · kibirų: {len(seen)}')
     if MODE != 'run':
         if R2_BUCKET and os.environ.get('R2_ACCESS_KEY_ID'): note('R2', 'R2 failų saugykla nustatyta')
         else: warn('TRŪKSTA GitHub paslapties R2_FILES_BUCKET – be jos failų įkelti nepavyks')
