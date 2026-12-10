@@ -211,6 +211,9 @@ def main():
     stats = {'msgs': 0, 'msgs_had': 0, 'files': 0, 'files_had': 0, 'bytes': 0, 'errors': 0, 'skipped_bots': 0}
     plan, total_files, total_bytes, total_msgs = [], 0, 0, [0]
     c3 = s3() if MODE == 'run' else None
+    if MODE != 'run':
+        if R2_BUCKET and os.environ.get('R2_ACCESS_KEY_ID'): note('R2', 'R2 failų saugykla nustatyta')
+        else: warn('TRŪKSTA GitHub paslapties R2_FILES_BUCKET – be jos failų įkelti nepavyks')
     if MODE == 'run' and not R2_BUCKET:
         die('Nėra GitHub paslapties R2_FILES_BUCKET (R2 failų saugyklos pavadinimas).')
 
