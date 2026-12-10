@@ -360,6 +360,12 @@ export class NodeEditor {
       const nodeId = port.closest('.ne-node').dataset.id;
       const err = this.patch.connect(dl.from, nodeId, port.dataset.port);
       if (err) this.app.toast(err);
+      else {
+        // wired into Output input k → the node gets patch fader k (+ its bump button) automatically
+        const to = this.patch.nodes.get(nodeId), from = this.patch.nodes.get(dl.from);
+        const m = /^in(\d+)$/.exec(port.dataset.port);
+        if (to && to.type === 'output' && from && m && this.patch.faders[+m[1]] && from.fader !== +m[1]) { this.assignFader([from.id], +m[1]); return; }
+      }
       this.builtVersion = this.patch.version;
       this.app.renderInspector();
     };
