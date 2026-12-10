@@ -70,6 +70,9 @@
   Transportas („Nauji pranešimai iš QR“, `vqrNewLoad`). The notes the app writes to the chat channels #automobiliai / #sandėlio-raktas go
   to the chat AND are mirrored to Slack #transportas / #kuro-sandėlio-kodai-info (the user wants both; trigger `messages_slack_mirror`,
   `supabase/sql/slack_mirror.sql` → slack-sync `mirror`, table `slack_mirror`).
+  Event channels: archived by cron `chat-archive-events` (daily, `chat_archive_past_events(7)`) 7 days after the event unless the event
+  has `chatKeep`; Office / Admin manage channels by right-click (`chatChanMenu` → `chat_channel_manage`, `supabase/sql/chat_channel_manage.sql`:
+  archive / unarchive (sets chatKeep) / rename (sets chatManual – `chatSyncChannel` no longer renames) / lock / unlock / delete (clears chatId, autoChat false)).
 - Bendri kontaktai (tab `contacts`, own home group like Ofisas / Sandėlis; `renderContactsTab`, `SC`, `scEdit`): table `shared_contacts`
   (`supabase/sql/shared_contacts.sql`, `contacts_viewer()` = admin / pm / office / tech – above Freelance); delete = own or Admin / PM / Office.
 - **Suggestion lists of typed fields ALWAYS open UNDER the field, never above it** (the user's rule): `data-combo` (`comboPlace`) and

@@ -304,6 +304,13 @@
     if(name === 'chat_group_delete'){ DB.t.conversations = C.filter(function(c){ return c.id !== a.cid; }); dbSave(); return json(null); }
     if(name === 'chat_pin'){ M.forEach(function(x){ if(x.id === a.p_mid) x.pinned_at = a.p_on ? nowIso() : null; }); dbSave(); return json(null); }
     if(name === 'chat_activity' || name === 'chat_files') return json([]);
+    if(name === 'chat_channel_manage'){ var cc = C.find(function(c){ return c.id === a.cid; }); if(!cc) return json({ message:'Kanalas nerastas.' }, 400);
+      var act = a.p_action, out = 'ok';
+      if(act === 'archive') cc.archived_at = nowIso(); if(act === 'unarchive') cc.archived_at = null;
+      if(act === 'lock') cc.is_private = true; if(act === 'unlock') cc.is_private = false;
+      if(act === 'rename'){ out = String(a.p_value || '').trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 60); if(!out) return json({ message:'Įrašyk kanalo pavadinimą.' }, 400); cc.title = out; }
+      if(act === 'delete') DB.t.conversations = C.filter(function(c){ return c.id !== a.cid; });
+      dbSave(); return json(JSON.stringify(out)); }
     return json(null);
   }
   function rest(method, url, hdr, body){
