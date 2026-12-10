@@ -14,15 +14,13 @@ Antra eilutė (neprivaloma): tik šie kanalai, per kablelį.
 """
 import os, re, sys, json, time, uuid, io, html, tempfile, unicodedata
 from datetime import datetime, timezone
-import requests, psycopg, boto3
-from botocore.config import Config
+import requests, psycopg
 from PIL import Image, ImageOps
 
 TOKEN = os.environ.get('SLACK_IMPORT_TOKEN', '').strip()
 DBURL = os.environ.get('SUPABASE_DB_URL', '')
 MODE = (os.environ.get('MODE') or 'dry').strip()
 ONLY = [x.strip().lstrip('#').lower() for x in (os.environ.get('ONLY') or '').split(',') if x.strip()]
-R2_BUCKET = os.environ.get('R2_FILES_BUCKET', '')
 DEADLINE = time.time() + float(os.environ.get('MAX_MIN', '330')) * 60
 ALIAS = {'general': '__general', '1general': '__general', 'bendras': '__general',
          'transportas': 'automobiliai', 'kuro-sandėlio-kodai-info': 'sandėlio-raktas'}
@@ -90,37 +88,52 @@ def convert(text, users, chans):
     return html.unescape(t)
 
 # ---------- files ----------
-def s3():
-    acc = os.environ['R2_ACCOUNT_ID']
-    return boto3.client('s3', endpoint_url=f'https://{acc}.r2.cloudflarestorage.com', region_name='auto',
-                        aws_access_key_id=os.environ['R2_ACCESS_KEY_ID'], aws_secret_access_key=os.environ['R2_SECRET_ACCESS_KEY'],
-                        config=Config(retries={'max_attempts': 6, 'mode': 'standard'}))
+# through the app's own files function (service_role key): the same R2 place and rules as files sent in the chat
+FN = 'https://yakmikxkcudwloxruhvx.supabase.co/functions/v1/files'
+SVC = os.environ.get('SUPABASE_SERVICE_ROLE_KEY', '').strip()
+F = requests.Session()
+F.headers.update({'Authorization': 'Bearer ' + SVC, 'apikey': SVC, 'Content-Type': 'application/json'})
 
-def find_bucket():
-    """the chat files bucket when R2_FILES_BUCKET is not set: the one (not the downloads one) that holds chat-files/"""
-    try:
-        c = s3(); skip = os.environ.get('R2_DOWNLOADS_BUCKET', '')
-        names = [b['Name'] for b in c.list_buckets().get('Buckets', []) if b['Name'] != skip]
-        for n in names:
-            try:
-                if c.list_objects_v2(Bucket=n, Prefix='chat-files/', MaxKeys=1).get('KeyCount'):
-                    return n, names
-            except Exception:
-                pass
-        return '', names
-    except Exception as e:
-        return '', [f'nepavyko: {e}']
+def fcall(body):
+    last = None
+    for attempt in range(5):
+        try:
+            r = F.post(FN, data=json.dumps(body), timeout=60)
+        except Exception as e:
+            last = e; time.sleep(2 * (attempt + 1)); continue
+        try:
+            d = r.json()
+        except Exception:
+            d = {}
+        if r.status_code >= 500 or r.status_code == 429:
+            last = RuntimeError(f'failų funkcija {r.status_code}'); time.sleep(2 * (attempt + 1)); continue
+        if not r.ok or d.get('error'):
+            raise RuntimeError(f"failų funkcija: {d.get('error') or r.status_code}")
+        return d
+    raise last or RuntimeError('failų funkcija neatsako')
 
-def r2_has(c, key):
-    try:
-        c.head_object(Bucket=R2_BUCKET, Key=key); return True
-    except Exception:
-        return False
+def r2_has(path):
+    return bool((fcall({'action': 'urls', 'bucket': 'chat-files', 'paths': [path]}).get('urls') or {}).get(path))
+
+def r2_put(path, src, ctype):
+    d = fcall({'action': 'put', 'bucket': 'chat-files', 'path': path, 'type': ctype})
+    for attempt in range(4):
+        try:
+            src.seek(0)
+            r = requests.put(d['url'], data=src, headers={'Content-Type': d.get('type') or ctype}, timeout=3600)
+            if r.ok:
+                return
+            raise RuntimeError(f'R2 {r.status_code}')
+        except Exception:
+            if attempt == 3:
+                raise
+            time.sleep(3 * (attempt + 1))
+            d = fcall({'action': 'put', 'bucket': 'chat-files', 'path': path, 'type': ctype})
 
 PROG = []
 IMG = re.compile(r'^image/(jpeg|png|webp|bmp|gif)$', re.I)
 
-def put_file(c, cid, f, stats):
+def put_file(cid, f, stats):
     """Slack file → R2; returns the attachment or None"""
     fid = f['id']; name = f.get('name') or f.get('title') or fid
     ext = (re.search(r'\.([A-Za-z0-9]{1,10})$', name) or [None, None])[1]
@@ -129,10 +142,9 @@ def put_file(c, cid, f, stats):
     att = {'type': 'file', 'path': path, 'name': name[:200], 'size': f.get('size') or 0, 'mime': mime}
     thumb_path = path + '.t.jpg'
     want_thumb = bool(IMG.match(mime)) and not mime.endswith('gif')
-    key = 'chat-files/' + path
-    if r2_has(c, key):
+    if r2_has(path):
         stats['files_had'] += 1
-        if want_thumb and r2_has(c, 'chat-files/' + thumb_path):
+        if want_thumb and r2_has(thumb_path):
             att['thumb'] = thumb_path
         return att
     url = f.get('url_private_download') or f.get('url_private')
@@ -158,7 +170,8 @@ def put_file(c, cid, f, stats):
                     raise
                 time.sleep(3 * (attempt + 1))
         tmp.flush(); size = tmp.tell(); tmp.seek(0)
-        c.upload_file(tmp.name, R2_BUCKET, key, ExtraArgs={'ContentType': mime})
+        with open(tmp.name, 'rb') as fh:
+            r2_put(path, fh, mime)
         stats['files'] += 1; stats['bytes'] += size; att['size'] = size or att['size']
         if stats['files'] % 25 == 0 and PROG: PROG[0]()
         if want_thumb:
@@ -167,7 +180,7 @@ def put_file(c, cid, f, stats):
                 if im.mode not in ('RGB', 'L'):
                     bg = Image.new('RGB', im.size, (255, 255, 255)); bg.paste(im, mask=im.convert('RGBA').split()[-1]); im = bg
                 buf = io.BytesIO(); im.convert('RGB').save(buf, 'JPEG', quality=80); buf.seek(0)
-                c.upload_fileobj(buf, R2_BUCKET, 'chat-files/' + thumb_path, ExtraArgs={'ContentType': 'image/jpeg'})
+                r2_put(thumb_path, buf, 'image/jpeg')
                 att['thumb'] = thumb_path
             except Exception:
                 pass
@@ -225,17 +238,12 @@ def main():
 
     stats = {'msgs': 0, 'msgs_had': 0, 'files': 0, 'files_had': 0, 'bytes': 0, 'errors': 0, 'skipped_bots': 0}
     plan, total_files, total_bytes, total_msgs = [], 0, 0, [0]
-    c3 = s3() if MODE == 'run' else None
-    global R2_BUCKET
-    if not R2_BUCKET and os.environ.get('R2_ACCESS_KEY_ID'):
-        R2_BUCKET, seen = find_bucket()
-        note('R2', ('Rasta failų saugykla (chat-files)' if R2_BUCKET else 'Failų saugyklos nerasta') + f' · kibirų: {len(seen)}')
-    if MODE != 'run':
-        if R2_BUCKET and os.environ.get('R2_ACCESS_KEY_ID'): note('R2', 'R2 failų saugykla nustatyta')
-        else: warn('TRŪKSTA GitHub paslapties R2_FILES_BUCKET – be jos failų įkelti nepavyks')
-    if MODE == 'run' and not R2_BUCKET:
-        die('Nėra GitHub paslapties R2_FILES_BUCKET (R2 failų saugyklos pavadinimas).')
-
+    if not SVC: die('Nėra SUPABASE_SERVICE_ROLE_KEY.')
+    try:
+        fcall({'action': 'urls', 'bucket': 'chat-files', 'paths': [str(general) + '/__slack_check']})
+        note('Failai', 'Failų funkcija pasiekiama – failai bus įkelti į programos saugyklą')
+    except Exception as e:
+        die(f'Failų funkcija nepasiekiama: {e}')
     prev = {}
     try:
         r = q("select value from public.app_config where key = 'slack_import'")
@@ -340,7 +348,7 @@ def main():
                 if f.get('mode') in ('tombstone', 'hidden_by_limit'):
                     continue
                 try:
-                    a = put_file(c3, cid, f, stats)
+                    a = put_file(cid, f, stats)
                     if a: atts.append(a)
                 except Exception as e:
                     stats['errors'] += 1; warn(f"#{name} failas {f.get('name')}: {e}")
@@ -366,7 +374,14 @@ def main():
             db.execute("update public.conversations set last_message_at = greatest(coalesce(last_message_at, %s), %s) where id = %s", (newest, newest, cid))
         done_chans[0] += 1
         progress('vyksta', name)
-    note('Planas', '\n'.join(plan[:150]) or 'kanalų nerasta')
+    print('\n'.join(plan), flush=True)
+    kinds = {}
+    for l in plan:
+        if ': 0 žin.' in l: kinds['tušti (nekeliami)'] = kinds.get('tušti (nekeliami)', 0) + 1; continue
+        k = l.split(' → ', 1)[-1].split(':', 1)[0]; k = 'esamas' if k.startswith('esamas') else k
+        kinds[k] = kinds.get(k, 0) + 1
+    note('Kanalai', ', '.join(f'{k}: {v}' for k, v in kinds.items()))
+    note('Į esamus', '\n'.join(l for l in plan if ': 0 žin.' not in l and ('esamas' in l or 'Bendras' in l or 'renginio' in l))[:6000] or '—')
     note('Iš viso', f"kanalų {len(plan)}, failų {total_files} ({total_bytes / 1e9:.1f} GB)")
     if MODE != 'run':
         plan_tot.update(plan_msgs=total_msgs[0], plan_files=total_files, plan_bytes=total_bytes, plan_chans=len(chans_all))

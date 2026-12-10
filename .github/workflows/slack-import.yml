@@ -5,7 +5,7 @@
 # Reikia GitHub paslapčių (Settings → Secrets and variables → Actions):
 #   SLACK_IMPORT_TOKEN – Slack vartotojo raktas xoxp-… (api.slack.com/apps → OAuth & Permissions → User Token Scopes:
 #                        channels:read, channels:history, users:read, users:read.email, files:read; privatiems – groups:read, groups:history)
-#   SUPABASE_DB_URL, R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_FILES_BUCKET – jau naudojamos naktinėms kopijoms
+#   SUPABASE_DB_URL, SUPABASE_SERVICE_ROLE_KEY – jau yra (failai keliami per programos „files“ funkciją)
 name: Slack importas
 
 on:
@@ -36,16 +36,12 @@ jobs:
         with:
           python-version: '3.12'
       - name: Bibliotekos
-        run: pip install -q "psycopg[binary]>=3.2" boto3 pillow requests
+        run: pip install -q "psycopg[binary]>=3.2" pillow requests
       - name: Importas
         env:
           SLACK_IMPORT_TOKEN: ${{ secrets.SLACK_IMPORT_TOKEN }}
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
-          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          R2_FILES_BUCKET: ${{ secrets.R2_FILES_BUCKET }}
-          R2_DOWNLOADS_BUCKET: ${{ secrets.R2_DOWNLOADS_BUCKET }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           IN_MODE: ${{ inputs.mode }}
           IN_ONLY: ${{ inputs.only }}
           MAX_MIN: '330'

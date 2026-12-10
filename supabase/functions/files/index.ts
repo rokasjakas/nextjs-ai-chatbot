@@ -88,7 +88,7 @@ function r2ViewUrl(key: string, query: Record<string, string> = {}) {
 // ---------- who may do what (the same rules as the Supabase buckets) ----------
 const BUCKETS = ["chat-files", "equipment-photos", "avatars", "venue-photos", "job-files", "invoice-files", "fleet-files", "bolt-files"];
 type Op = "read" | "write" | "delete";
-type Caller = { uid: string; token: string; apikey: string };
+type Caller = { uid: string; token: string; apikey: string; svc?: boolean };
 async function rpc(c: Caller, fn: string, args: Record<string, unknown> = {}): Promise<boolean> {
   const res = await fetch(`${env("SUPABASE_URL")}/rest/v1/rpc/${fn}`, {
     method: "POST", headers: { apikey: c.apikey, Authorization: `Bearer ${c.token}`, "Content-Type": "application/json" }, body: JSON.stringify(args),
@@ -115,6 +115,7 @@ async function convOwner(c: Caller, cid: string): Promise<string | null> {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 async function allowed(c: Caller, bucket: string, path: string, op: Op, cache: Map<string, boolean>): Promise<boolean> {
   if (!BUCKETS.includes(bucket) || !path || path.includes("..") || path.startsWith("/") || path.length > 400) return false;
+  if (c.svc) return bucket === "chat-files" && op !== "delete" && UUID.test(path.split("/")[0]);
   const first = path.split("/")[0];
   // #automobiliai photos / videos of a vehicle problem (<channel>/vl-…, qr-…): anyone who sees „Transportas“, member of the channel or not
   const vehMedia = bucket === "chat-files" && /^(vl|qr)-/.test(path.split("/")[1] || "");
@@ -154,6 +155,9 @@ async function allowed(c: Caller, bucket: string, path: string, op: Op, cache: M
 async function caller(req: Request): Promise<Caller | null> {
   const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
   const apikey = req.headers.get("apikey") || env("SUPABASE_ANON_KEY");
+  // the server itself (the Slack history import on GitHub, service_role key): chat files only, never deletes
+  const sk = env("SUPABASE_SERVICE_ROLE_KEY");
+  if (token && sk && token === sk) return { uid: "service", token, apikey, svc: true };
   if (!token || /^bearer$/i.test(token) || token.split(".").length !== 3) return null;
   const res = await fetch(`${env("SUPABASE_URL")}/auth/v1/user`, { headers: { apikey, Authorization: `Bearer ${token}` } });
   if (!res.ok) return null;
