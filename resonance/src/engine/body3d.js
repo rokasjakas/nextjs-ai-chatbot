@@ -228,7 +228,7 @@ in vec2 vUv; out vec4 o;
 uniform sampler2D uG0, uG1, uG2;
 uniform vec2 uRes; uniform float uTime, uLook, uModel, uHue, uLines, uGlow, uBody, uLit, uKick, uAnat;
 // running rim lights: lines that run along the outline of the figure
-uniform float uRL, uRLN, uRLLen, uRLW, uRLTapS, uRLTapE, uRLFade, uRLPh, uRLBright, uRLGlow, uRLHue, uRLSpread, uRLBeat;
+uniform float uRL, uRLN, uRLLen, uRLW, uRLTapS, uRLTapE, uRLFade, uRLPh, uRLBright, uRLGlow, uRLHue, uRLSpread, uRLBeat, uRLSat;
 uniform vec2 uCtr; uniform float uFigH;
 vec3 hsv(float h, float s, float v){ vec3 k = clamp(abs(mod(h*6.0 + vec3(0,4,2), 6.0) - 3.0) - 1.0, 0.0, 1.0); return v*mix(vec3(1.0), k, s); }
 float hash(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x*p.y); }
@@ -365,7 +365,7 @@ void main(){
         float v = (core + halo)*inten;
         if(v > best){ best = v; bi = fi; }
       }
-      vec3 rc = hsv(uRLHue + uRLSpread*bi/max(1.0, float(N)), 0.85, 1.0);
+      vec3 rc = hsv(uRLHue + uRLSpread*bi/max(1.0, float(N)), uRLSat, 1.0);
       float rl = best*uRLBright*(1.0 + uRLBeat);
       col += mix(rc, vec3(1.0), 0.25*smoothstep(0.8, 1.6, rl))*rl;
       al = max(al, clamp(rl, 0.0, 1.0));
@@ -1108,7 +1108,7 @@ export class HumanBody {
       const beat = Math.exp(-(a.kickT ?? 9) * 6) * (prm.rlPulse ?? 0.5);
       cp.f1('uRL', rlm).f1('uRLN', n).f1('uRLLen', prm.rlLen ?? 0.25).f1('uRLW', prm.rlW ?? 4).f1('uRLTapS', prm.rlTapS ?? 0.3).f1('uRLTapE', prm.rlTapE ?? 0.8)
         .f1('uRLFade', prm.rlFade ?? 0.6).f1('uRLPh', rs.ph).f1('uRLBright', prm.rlBright ?? 1.5).f1('uRLGlow', prm.rlGlow ?? 0.6)
-        .f1('uRLHue', prm.rlHue ?? 0.55).f1('uRLSpread', prm.rlSpread ?? 0).f1('uRLBeat', beat)
+        .f1('uRLHue', prm.rlHue ?? 0.55).f1('uRLSpread', prm.rlSpread ?? 0).f1('uRLSat', prm.rlSat ?? 0.85).f1('uRLBeat', beat)
         .f2('uCtr', (top[0] + bot[0]) / 2, (top[1] + bot[1]) / 2).f1('uFigH', Math.max(0.05, Math.abs(top[1] - bot[1])));
     } else cp.f1('uRL', 0);
     quad.draw();
@@ -1135,7 +1135,7 @@ export const BODY_GENERATOR = {
     P('rlN', 'Lines', 1, 24, 3, { int: true }), P('rlLen', 'Line length', 0.02, 1, 0.25), P('rlW', 'Line width (px)', 0.5, 30, 4),
     P('rlTapS', 'Narrow at the head', 0, 1, 0.3), P('rlTapE', 'Narrow at the tail', 0, 1, 0.8), P('rlFade', 'Tail fade', 0, 1, 0.6),
     P('rlSpeed', 'Speed (rounds/s)', -3, 3, 0.4), P('rlKick', 'Kick shove', 0, 4, 1), P('rlPulse', 'Flash on kick', 0, 2, 0.5),
-    P('rlBright', 'Brightness', 0, 3, 1.5), P('rlGlow', 'Glow', 0, 2, 0.6), P('rlHue', 'Colour', 0, 1, 0.55), P('rlSpread', 'Colour spread (per line)', 0, 1, 0),
+    P('rlBright', 'Brightness', 0, 3, 1.5), P('rlGlow', 'Glow', 0, 2, 0.6), P('rlHue', 'Colour', 0, 1, 0.55, { localColor: true }), P('rlSat', 'Saturation', 0, 1, 0.85), P('rlSpread', 'Colour spread (per line)', 0, 1, 0),
   ],
 };
 

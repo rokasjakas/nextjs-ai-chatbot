@@ -169,6 +169,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Visi nodai: juoda = permatoma (NODE MIX → „Black background: Transparent“, numatyta); juodos vietos praleidžia apačioje esančius nodus. „Solid black“ grąžina seną elgesį
 - Nodes: sujungus node su Output įėjimu 1–8, jam automatiškai priskiriamas to paties numerio fader ir bump
 - Nodes: Output įėjimus galima perkelti aukštyn / žemyn (▲▼); kartu persikelia ir node fader bei bump numeris
+- Human Body: running lights spalva (taip pat balta) keičia tik pačias bėgančias linijas, nebe visą vaizdą; nauja „Saturation“
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

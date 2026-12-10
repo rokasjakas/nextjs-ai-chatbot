@@ -48,6 +48,7 @@ export class Param {
     // slider changes how fast things go without the picture jumping (uTime*speed would jump).
     this.integrate = !!def.integrate;
     this.sec = def.sec || null; // a section title shown above this parameter (long generator panels)
+    this.localColor = !!def.localColor; // a colour of one element only: no whole-output saturation / brightness partners
     this.models = def.models || null; // only for these 3D models (the generator's "model" parameter): hidden otherwise
     // motion: a position / angle. It gets a companion "speed" slider that keeps moving / spinning it (wraps around).
     if (def.motion) {
@@ -282,8 +283,8 @@ export function linkColors(params, virtualColor = false) {
     if (!isHueParam(p)) continue;
     const part = (w) => { const key = /hue/.test(k) ? k.replace('hue', w) : k.replace('Hue', w[0].toUpperCase() + w.slice(1)); const q = key !== k && params[key]; return q && !q.options && q.min === 0 && q.max <= 1.5 && !q.colorOf ? q : null; };
     let sat = part('sat'), bright = part('bright');
-    if (virtualColor && !sat) { sat = p.vSat = new Param({ key: k + '_cs', label: 'Saturation', min: 0, max: 1, value: 1 }, p._cs); }
-    if (virtualColor && !bright) { bright = p.vBright = new Param({ key: k + '_cb', label: 'Brightness', min: 0, max: 1, value: 1 }, p._cb); }
+    if (virtualColor && !sat && !p.localColor) { sat = p.vSat = new Param({ key: k + '_cs', label: 'Saturation', min: 0, max: 1, value: 1 }, p._cs); }
+    if (virtualColor && !bright && !p.localColor) { bright = p.vBright = new Param({ key: k + '_cb', label: 'Brightness', min: 0, max: 1, value: 1 }, p._cb); }
     p.color = { sat, bright };
     if (sat) sat.colorOf = p;
     if (bright) bright.colorOf = p;
