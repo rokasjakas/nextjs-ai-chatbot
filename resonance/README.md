@@ -170,6 +170,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Nodes: sujungus node su Output įėjimu 1–8, jam automatiškai priskiriamas to paties numerio fader ir bump
 - Nodes: Output įėjimus galima perkelti aukštyn / žemyn (▲▼); kartu persikelia ir node fader bei bump numeris
 - Human Body: running lights spalva (taip pat balta) keičia tik pačias bėgančias linijas, nebe visą vaizdą; nauja „Saturation“
+- Spalvos: pasirinkus baltą ar pilką spalvą, keičiasi tik tos spalvos elementai, o ne visas vaizdas
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

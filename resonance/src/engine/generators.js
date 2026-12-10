@@ -41,6 +41,18 @@ export function genHSB(params, m, out) {
   out[0] = s; out[1] = b; return out;
 }
 
+// the hue-only colours whose saturation / brightness were changed: [[hue, sat, bright], ...] (max 4).
+// Applied only to the pixels of that hue, so a white / grey colour does not wash out the rest of the picture.
+export function genHSBList(params, m) {
+  const out = [];
+  for (const k in params) {
+    const p = params[k]; if (!p.vSat && !p.vBright) continue;
+    const s = p.vSat ? p.vSat.evaluate(m) : 1, b = p.vBright ? p.vBright.evaluate(m) : 1;
+    if ((s < 0.999 || b < 0.999) && out.length < 4) out.push([p.evaluate(m), s, b]);
+  }
+  return out;
+}
+
 const P = (key, label, min, max, value, extra = {}) => ({ key, label, min, max, value, ...extra });
 const HUE = (v = 0) => P('hue', 'Hue', 0, 1, v);
 

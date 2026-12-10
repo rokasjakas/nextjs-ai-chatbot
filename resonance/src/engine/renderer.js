@@ -1,6 +1,6 @@
 // Renderer: layers -> effects -> blend composite -> mapping slices -> canvas + NDI readback.
 import { Program, FBO, createQuad, createTexture, FULLSCREEN_VS } from './gl.js';
-import { PRELUDE, GENERATOR_MAP, TEST_PATTERN, genHSB } from './generators.js';
+import { PRELUDE, GENERATOR_MAP, TEST_PATTERN, genHSB, genHSBList } from './generators.js';
 import { FX_PRELUDE } from './effects.js';
 import { SPECTRUM_BINS } from './audio.js';
 import { parseShaderParams } from './layers.js';
@@ -598,7 +598,7 @@ export class Renderer {
         p.use().f2('uRes', this.sw, this.sh).f1('uTime', layer.time).fv('uP', uP).tex('uSpec', 0, this.specTex).tex('uWave', 1, this.waveTex);
         this.setAudioUniforms(p, a);
         this.quad.draw();
-        if (c.type === 'generator') { const hsb = genHSB(layer.sourceParams, m, this._hsb || (this._hsb = [1, 1])); this.applyHSB(src, hsb[0], hsb[1]); }
+        if (c.type === 'generator') this.applyGenColors(src, layer.sourceParams, m);
         if (layer.error && c.type === 'shader') layer.error = null;
       } else {
         const md = this.media.get(layer.uid);
@@ -716,7 +716,7 @@ export class Renderer {
     for (const d of GENERATOR_MAP[layer.clip.genId].params) prm[d.key] = sp[d.key] ? sp[d.key].evaluate(m) : d.value;
     const err = this.particleStep(layer.clip.genId, st, prm, sp._speed ? sp._speed.evaluate(m) : 1, target, a, dt, layer.time);
     if (err) layer.error = err;
-    else { const hsb = genHSB(sp, m, this._hsb || (this._hsb = [1, 1])); this.applyHSB(target, hsb[0], hsb[1]); }
+    else this.applyColors(target, sp, m);
   }
 
   // one step of a GPU particle generator; holder keeps its simulation (layer state or patch node state)
@@ -780,6 +780,41 @@ export class Renderer {
   // multiply an image (rgb and alpha) by k in place: blend with a constant factor, no extra buffer
   // saturation / brightness of a generator's hue-only colour (white, greys, dark colours). A separate small pass,
   // only when the colour is not a full one, so the generator shaders themselves stay untouched.
+  // saturation / brightness of each hue-only colour, applied to the pixels of that colour only
+  applyColors(fbo, params, m) {
+    const L = genHSBList(params, m);
+    if (!L.length) return;
+    const gl = this.gl;
+    if (!this.hsbSelP) this.hsbSelP = new Program(gl, FULLSCREEN_VS, `#version 300 es
+precision highp float; in vec2 vUv; out vec4 fragColor; uniform sampler2D uTex; uniform vec3 uK[4]; uniform int uN;
+void main(){ vec4 c = texture(uTex, vUv); vec3 o = c.rgb;
+  float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)), d = mx - mn;
+  float sat = mx > 1e-4 ? d/mx : 0.0;
+  float hh = 0.0;
+  if(d > 1e-5){ hh = mx == c.r ? mod((c.g - c.b)/d, 6.0) : mx == c.g ? (c.b - c.r)/d + 2.0 : (c.r - c.g)/d + 4.0; hh /= 6.0; }
+  for(int i = 0; i < 4; i++){
+    if(i >= uN) break;
+    float dh = abs(fract(hh - uK[i].x + 0.5) - 0.5);
+    float w = (1.0 - smoothstep(0.06, 0.13, dh))*smoothstep(0.04, 0.22, sat);
+    o = mix(o, mix(vec3(mx), c.rgb, uK[i].y)*uK[i].z, w);
+  }
+  fragColor = vec4(o, c.a); }`, 'hsbsel');
+    const tmp = this._hsbTmp && this._hsbTmp.format === fbo.format ? this._hsbTmp : (this._hsbTmp?.dispose(), this._hsbTmp = new FBO(gl, fbo.w, fbo.h, fbo.format));
+    tmp.resize(fbo.w, fbo.h);
+    this.drawCopyAlpha(fbo.tex, tmp);
+    fbo.bind();
+    const k = this._hsbK || (this._hsbK = new Float32Array(12)); k.fill(0);
+    L.forEach((e, i) => k.set(e, i * 3));
+    this.hsbSelP.use().tex('uTex', 0, tmp.tex).i1('uN', L.length).v3('uK', k);
+    this.quad.draw();
+  }
+  // shader generators: one colour = the whole picture is that colour (classic saturation / brightness);
+  // several colours = each one only changes its own pixels
+  applyGenColors(fbo, params, m) {
+    let n = 0; for (const k in params) if (params[k].vSat || params[k].vBright) n++;
+    if (n > 1) return this.applyColors(fbo, params, m);
+    const hsb = genHSB(params, m, this._hsb || (this._hsb = [1, 1])); this.applyHSB(fbo, hsb[0], hsb[1]);
+  }
   applyHSB(fbo, s, b) {
     if (s > 0.999 && b > 0.999) return;
     const gl = this.gl;
@@ -839,7 +874,7 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
         for (const d of def.params) prm[d.key] = P.paramValue(n, d.key, m);
         const err = this.particleStep(def.genId, ns, prm, 1, ns.fbo, a, this._dt || 1 / 60, layer.time);
         if (err) (layer.nodeErrors ||= {})[n.id] = err;
-        else { const hsb = genHSB(n.params, m, this._hsb || (this._hsb = [1, 1])); this.applyHSB(ns.fbo, hsb[0], hsb[1]); }
+        else this.applyColors(ns.fbo, n.params, m);
         if (fl < 0.999) this.scaleFbo(ns.fbo, fl);
         continue;
       }
@@ -890,7 +925,7 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
         ns.ring.bind(p, 11);
       }
       this.quad.draw();
-      if (def.genFrag) { const hsb = genHSB(n.params, m, this._hsb || (this._hsb = [1, 1])); this.applyHSB(ns.fbo, hsb[0], hsb[1]); }
+      if (def.genFrag) this.applyGenColors(ns.fbo, n.params, m);
       if (def.feedback) this.drawCopyAlpha(ns.fbo.tex, ns.hist);
       if (def.fx) {   // effect node opacity: mix the untouched input back in
         const w = Math.max(0, Math.min(1, P.paramValue(n, 'fxOpacity', m)));
