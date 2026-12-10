@@ -152,12 +152,26 @@ async function allowed(c: Caller, bucket: string, path: string, op: Op, cache: M
   cache.set(key, ok);
   return ok;
 }
+// a service_role key (legacy JWT or sb_secret_…): equal to this function's own, or accepted by the Auth admin API
+const SVC_OK = new Map<string, boolean>();
+async function isServiceKey(token: string): Promise<boolean> {
+  const own = env("SUPABASE_SERVICE_ROLE_KEY");
+  if (own && token === own) return true;
+  const jwt = token.split(".");
+  if (jwt.length === 3) {
+    try { const b = jwt[1].replace(/-/g, "+").replace(/_/g, "/"); const p = JSON.parse(atob(b + "===".slice((b.length + 3) % 4))); if (p.role !== "service_role") return false; } catch { return false; }
+  } else if (!token.startsWith("sb_secret_")) return false;
+  if (SVC_OK.has(token)) return SVC_OK.get(token)!;
+  const r = await fetch(`${env("SUPABASE_URL")}/auth/v1/admin/users?per_page=1`, { headers: { apikey: token, Authorization: `Bearer ${token}` } }).catch(() => null);
+  const ok = !!(r && r.ok);
+  SVC_OK.set(token, ok);
+  return ok;
+}
 async function caller(req: Request): Promise<Caller | null> {
   const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
   const apikey = req.headers.get("apikey") || env("SUPABASE_ANON_KEY");
   // the server itself (the Slack history import on GitHub, service_role key): chat files only, never deletes
-  const sk = env("SUPABASE_SERVICE_ROLE_KEY");
-  if (token && sk && token === sk) return { uid: "service", token, apikey, svc: true };
+  if (token && await isServiceKey(token)) return { uid: "service", token, apikey: token, svc: true };
   if (!token || /^bearer$/i.test(token) || token.split(".").length !== 3) return null;
   const res = await fetch(`${env("SUPABASE_URL")}/auth/v1/user`, { headers: { apikey, Authorization: `Bearer ${token}` } });
   if (!res.ok) return null;
