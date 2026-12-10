@@ -48,6 +48,7 @@ export class Param {
     // slider changes how fast things go without the picture jumping (uTime*speed would jump).
     this.integrate = !!def.integrate;
     this.sec = def.sec || null; // a section title shown above this parameter (long generator panels)
+    this.models = def.models || null; // only for these 3D models (the generator's "model" parameter): hidden otherwise
     // motion: a position / angle. It gets a companion "speed" slider that keeps moving / spinning it (wraps around).
     if (def.motion) {
       const turn = /angle|rotat|spin|phase/i.test(def.key + def.label);
@@ -192,6 +193,12 @@ export function animateAll(dt, beats) {
   const m = { beats };
   for (const p of registry.values()) if (p.anim?.play) p._animate(m, dt);
 }
+// the parameters to show: those that belong to the chosen 3D model (when the generator has a model choice)
+export function shownParam(p, params) {
+  if (!p.models || !params.model) return true;
+  return p.models.includes(Math.round(params.model.value));
+}
+
 export function animDefaults() { return { play: 0, mode: 'bounce', unit: 'sec', in: 0, out: 1, pos: 0, dur: 4, speed: 1, smooth: 0.5, interval: 0.25, dist: 0 }; }
 function isDefaultAnim(a) { const d = animDefaults(); return !a.env && ['mode', 'unit', 'in', 'out', 'dur', 'speed', 'smooth', 'interval', 'dist'].every((k) => a[k] === d[k]); }
 

@@ -4,7 +4,7 @@ import { Project, SCENE_SLOTS, PV_PRESETS } from '../engine/project.js';
 import { Deck, Layer, MAX_NODES, Effect, BLEND_MODES, SOURCE_TYPES, DEFAULT_SHADER, clipLabel, AUTO_ADVANCE } from '../engine/layers.js';
 import { GENERATORS } from '../engine/generators.js';
 import { EFFECTS, EFFECT_MAP } from '../engine/effects.js';
-import { makeParams, animateAll } from '../engine/params.js';
+import { makeParams, animateAll, shownParam } from '../engine/params.js';
 import { makeSlice, resampleSlice } from '../engine/mapping.js';
 import { Midi } from '../engine/midi.js';
 import { isoKnob, h, select, field, paramControl, vFader, liveEl, updateLive, openPopover, closePopover, getPalettes, setPalettes, askFields, askText, askConfirm, askDelete } from './widgets.js';
@@ -1732,11 +1732,14 @@ class App {
         h('span', { class: 'dim', style: 'font-size:10px' }, 'Drag the preview = rotate · wheel = zoom · double-click = reset')));
     }
     // long generator panels come in sections (click a title to fold it)
-    let secBody = null;
+    let secBody = null, secName = null;
     this._secClosed = this._secClosed || new Set();
     for (const k in l.sourceParams) {
       const p = l.sourceParams[k];
-      if (p.sec) {
+      // only what belongs to the chosen 3D model (a hand gets tilt / motions, a body gets poses...)
+      if (!shownParam(p, l.sourceParams)) continue;
+      if (p.sec && p.sec !== secName) {
+        secName = p.sec;
         const id = (gdef ? gdef.id : '') + ':' + p.sec, open = !this._secClosed.has(id);
         secBody = h('div', { class: 'psec-body' + (open ? '' : ' hidden') });
         const head = h('div', { class: 'psec-head' }, (open ? '▾ ' : '▸ ') + p.sec);
@@ -1744,7 +1747,7 @@ class App {
         const secBody2 = secBody;
         srcBody.push(head, secBody);
       }
-      const ctl = paramControl(p, this);
+      const ctl = paramControl(p, this, k === 'model' ? { onchange: () => this.renderInspector() } : undefined);
       if (secBody) secBody.append(ctl); else srcBody.push(ctl);
     }
     const err = h('div', { class: 'err-line' }, l.error ? '⚠ ' + l.error.split('\n')[0] : '');

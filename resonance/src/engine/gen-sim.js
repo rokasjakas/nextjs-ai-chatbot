@@ -1,6 +1,6 @@
 // Generators that run their own simulation (def.create(gl) -> { step(prm, a, dt, time, quad, target, hsv), dispose() }).
 import { Program, FBO, FULLSCREEN_VS } from './gl.js';
-import { HumanBody, BODY_MODELS } from './body3d.js';
+import { HumanBody, BODY_MODELS, RIGGED_IDX, staticParams } from './body3d.js';
 
 const P = (key, label, min, max, value, extra = {}) => ({ key, label, min, max, value, ...extra });
 const SEC = (sec, list) => list.map((q) => ({ ...q, sec }));
@@ -879,6 +879,7 @@ class Chronos {
         model: Math.round(prm.model), pose: 1, motion: 2, mspeed: prm.walk, look: 0, view: prm.view, spin: 0,
         rimHue: prm.rimHue, rim: prm.rim, glow: prm.glow, body: prm.bodyLook > 0.5 ? 1 : prm.gloss, lit: 0, litOn: 0, decay: 0.35,
         scale: prm.scale * zoom, x: 0, y: (prm.y - 0.04 * (zoom - 1)) , speed: sp,
+        smotion: prm.smotion, samt: prm.samt, sspeed: prm.sspeed, stilt: prm.stilt, sturn: prm.sturn, sroll: prm.sroll,
       }, a, dt, time, quad, this.bt, hsv);
     } else { this.bt.bind(); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
     target.bind();
@@ -898,10 +899,11 @@ export const CHRONOS_GENERATOR = {
   params: [
     ...SEC('Figure', [
     OPT('figure', 'Walking man', ['Off', 'On'], 1), OPT('model', 'Model', BODY_MODELS, 0),
-    P('walk', 'Walk speed', 0, 3, 1), P('scale', 'Size', 0.3, 2, 0.82), P('y', 'Height', -1, 1, -0.06), P('view', 'View angle', -1, 1, 0),
+    P('walk', 'Walk speed', 0, 3, 1, { models: RIGGED_IDX }), P('scale', 'Size', 0.3, 2, 0.82), P('y', 'Height', -1, 1, -0.06), P('view', 'View angle', -1, 1, 0),
     OPT('bodyLook', 'Look', ['Smooth + rim light', 'Glossy muscles'], 1), P('sheen', 'Sheen', 0, 2, 1),
     P('gloss', 'Body tone', 0, 0.5, 0.09), P('rim', 'Rim light', 0, 3, 1.3), P('rimHue', 'Rim colour', 0, 1, 0.55), P('glow', 'Outer glow', 0, 2, 0.25)
     ]),
+    ...staticParams(),
     ...SEC('Grid sheet', [
     P('cells', 'Grid density', 10, 80, 28), P('sheet', 'Sheet size', 0.5, 1.3, 1), P('wave', 'Cloth waves', 0, 3, 1), P('folds', 'Ridges', 0, 2, 1),
     P('cracks', 'Cracks', 0, 1.5, 0.6), P('specks', 'Cyan specks', 0, 2, 1), P('speckHue', 'Speck colour', 0, 1, 0.5), P('lineB', 'Grid brightness', 0, 2, 1),

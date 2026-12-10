@@ -8,7 +8,7 @@ import { Program, FULLSCREEN_VS } from './gl.js';
 import { MODEL_NAMES } from './models3d.js';
 
 const P = (key, label, min, max, value, extra = {}) => ({ key, label, min, max, value, ...extra });
-const OPT = (key, label, options, value = 0) => ({ key, label, min: 0, max: options.length - 1, value, int: true, options: options.map((o, i) => [i, o]) });
+const OPT = (key, label, options, value = 0, extra = {}) => ({ key, label, min: 0, max: options.length - 1, value, int: true, options: options.map((o, i) => [i, o]), ...extra });
 
 export const HAND_MOTIONS = ['Still', 'Alive (subtle)', 'Finger wave', 'Open / close', 'Spell cast', 'Claw', 'Counting', 'Piano fingers', 'Clench on kick', 'Wrist turn', 'Spread on beat'];
 const NB = 17;                 // bones
@@ -695,7 +695,7 @@ export const HAND_GENERATOR = {
     OPT('model', 'Model', MODEL_NAMES, 6),
     OPT('motion', 'Motion', HAND_MOTIONS, 4),
     P('amp', 'Motion amplitude', 0, 2, 1), P('mspeed', 'Motion speed', 0, 4, 0.6), P('smooth', 'Smoothness', 0, 1, 0.6),
-    OPT('emit', 'Particles from', ['Fingertips + palm', 'Fingertips', 'Palm', 'Whole hand', 'None'], 0),
+    OPT('emit', 'Particles from', ['Fingertips + palm', 'Fingertips', 'Palm', 'Whole hand', 'None'], 0, { models: [6] }),
     P('amount', 'Particle amount', 0.05, 1, 1), P('rise', 'Rise', 0, 3, 1), P('turb', 'Turbulence', 0, 3, 1),
     P('swirl', 'Swirl size', 0.3, 3, 1), P('life', 'Trail length', 0.3, 3, 1), P('threads', 'Threads', 0, 2, 1),
     P('dust', 'Dust', 0, 2, 0.5), P('kick', 'Kick burst', 0, 1, 0.5),

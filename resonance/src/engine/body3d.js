@@ -94,6 +94,33 @@ function boneM(R, J, Jw) {
 // limb direction in the body frame (s = +1 left side (+x), -1 right side)
 const dir = (a, f, s) => [s * Math.sin(a * D2R) * Math.cos(f * D2R), -Math.cos(a * D2R) * Math.cos(f * D2R), Math.sin(f * D2R)];
 
+// models without a skeleton (hand, head, face mask) move as one piece: tilt / turn / roll and a motion
+export const STATIC_IDX = [4, 5, 6];            // BODY_MODELS that are rigid
+export const RIGGED_IDX = [0, 1, 2, 3, 7];
+export const STATIC_MOTIONS = ['Still', 'Sway', 'Nod', 'Float', 'Spin', 'Beat bounce', 'Wave', 'Look around', 'Shake on kick', 'Tilt on beat'];
+export const staticParams = (sec = 'Model motion') => [
+  OPT('smotion', 'Motion', STATIC_MOTIONS, 1, { sec, models: STATIC_IDX }),
+  P('samt', 'Motion amount', 0, 2, 1, { models: STATIC_IDX }), P('sspeed', 'Motion speed', 0, 4, 1, { models: STATIC_IDX }),
+  P('stilt', 'Tilt (forward / back °)', -90, 90, 0, { models: STATIC_IDX }), P('sturn', 'Turn (°)', -180, 180, 0, { models: STATIC_IDX }),
+  P('sroll', 'Roll (side °)', -90, 90, 0, { models: STATIC_IDX }),
+];
+export function staticBone(prm, t, a) {
+  const mo = Math.round(prm.smotion ?? 1), A = prm.samt ?? 1, T = t * (prm.sspeed ?? 1);
+  const k = Math.exp(-(a.kickT ?? 9) * 7), bt = (a.clock || t * 2);
+  let rx = prm.stilt || 0, ry = prm.sturn || 0, rz = prm.sroll || 0, ox = 0, oy = 0, pivot = [0, 85, 0];
+  if (mo === 1) { rz += 12 * A * Math.sin(T * 1.3); ry += 10 * A * Math.sin(T * 0.7); ox = 3 * A * Math.sin(T * 1.3); }
+  else if (mo === 2) rx += 14 * A * Math.sin(T * 2.2);
+  else if (mo === 3) { oy = 8 * A * Math.sin(T * 0.9); rz += 6 * A * Math.sin(T * 0.6); ry += 8 * A * Math.sin(T * 0.45); }
+  else if (mo === 4) ry += (T * 70 * A) % 360;
+  else if (mo === 5) { oy = 12 * A * k; rx -= 10 * A * k; }
+  else if (mo === 6) { rz += 25 * A * Math.sin(T * 6); pivot = [0, 12, 0]; }     // from the bottom (the wrist of the hand)
+  else if (mo === 7) { ry += 35 * A * Math.sin(T * 0.5); rx += 12 * A * Math.sin(T * 0.37 + 1); }
+  else if (mo === 8) { rz += 14 * A * k * Math.sin(T * 40); ox = 4 * A * k * Math.sin(T * 33); }
+  else if (mo === 9) { const g = Math.sin(bt * Math.PI); rz += 14 * A * g; rx += 5 * A * Math.abs(g); }
+  const R = R3.mul(R3.y(ry * D2R), R3.mul(R3.x(rx * D2R), R3.z(rz * D2R)));
+  return boneM(R, pivot, [pivot[0] + ox, pivot[1] + oy, pivot[2]]);
+}
+
 // the 16 bone matrices for pose vector v on a model with joints J (cm); off = root offset
 export function rigPose(J, v, off = [0, 0, 0]) {
   const M = new Array(16);
@@ -845,7 +872,9 @@ export class HumanBody {
       const key = PAPER_POSES[(pidx + i * 3) % PAPER_POSES.length];
       // boil: every stop-motion frame the joints wobble a little, like a redrawn frame
       const v = PV[key].map((x, j) => x + (hs(frame * 1.31 + j * 7.7 + i * 31.1) - 0.5) * 7 * boil);
-      figs.push({ bones: rigPose(m.joints, v), v });
+      const bones = rigPose(m.joints, v);
+      if (m.static) bones[0] = staticBone(prm, this.t + i * 1.7, a);
+      figs.push({ bones, v });
     }
     const sc = (prm.scale ?? 1) * (nf === 3 ? 0.72 : nf === 2 ? 0.8 : 1);
     gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.disable(gl.CULL_FACE);
@@ -924,6 +953,7 @@ export class HumanBody {
     const rest = m.rest;
     // pose vectors are absolute directions; joints come from the model, so pass them straight
     const bones = rigPose(m.joints, v, off);
+    if (m.static) bones[0] = staticBone(prm, this.t, a);
     const BB = new Float32Array(256);
     for (let i = 0; i < 16; i++) BB.set(bones[i] || ident(), i * 16);
     void rest;
@@ -1015,9 +1045,10 @@ export const BODY_GENERATOR = {
   id: 'silhouette', name: 'Human Body (3D silhouette)', particles: true,
   params: [
     OPT('model', 'Model', BODY_MODELS, 1),
-    OPT('pose', 'Pose', ['Standing', 'Palms out', 'Arms open (floating)', 'Arms raised', 'T-pose', 'Hands on hips', 'Arms crossed'], 1),
-    OPT('motion', 'Motion', ['Still', 'Breathing', 'Walk cycle', 'Run', 'Dance on kick', 'Floating', 'Wave hand', 'Arms up on beat', 'Jumping jacks (beat)', 'Head bang (beat)', 'Side sway (beat)', 'Robot (beat)', 'Arm circles'], 1),
-    P('mspeed', 'Motion speed', 0, 4, 1),
+    OPT('pose', 'Pose', ['Standing', 'Palms out', 'Arms open (floating)', 'Arms raised', 'T-pose', 'Hands on hips', 'Arms crossed'], 1, { models: RIGGED_IDX }),
+    OPT('motion', 'Motion', ['Still', 'Breathing', 'Walk cycle', 'Run', 'Dance on kick', 'Floating', 'Wave hand', 'Arms up on beat', 'Jumping jacks (beat)', 'Head bang (beat)', 'Side sway (beat)', 'Robot (beat)', 'Arm circles'], 1, { models: RIGGED_IDX }),
+    P('mspeed', 'Motion speed', 0, 4, 1, { models: RIGGED_IDX }),
+    ...staticParams('Model motion (hand / head / face)').map((d, i) => (i ? d : { ...d, sec: null })),
     OPT('look', 'Look', BODY_LOOKS, 0),
     P('view', 'View angle', -1, 1, 0, { motion: true }), P('spin', 'Turn speed', -1, 1, 0),
     P('rimHue', 'Light colour', 0, 1, 0), P('rim', 'Rim / lines', 0, 3, 1.2), P('glow', 'Outer glow', 0, 3, 1),
@@ -1032,12 +1063,13 @@ export const PAPER_GENERATOR = {
   // the music, boiling lines, a spiked crown, a ring of thorns, noise deformation, abstract shapes, edge glitches
   id: 'paperfig', name: 'Paper Figures (drawn silhouettes)', particles: true,
   params: [
-    P('pose', 'Pose', 0, PAPER_POSES.length - 1, 0, { int: true }), OPT('change', 'Pose changes', ['Fixed', 'On kick', 'Every bar', 'Every 2 bars', 'Random (timer)'], 1),
+    P('pose', 'Pose', 0, PAPER_POSES.length - 1, 0, { int: true, models: RIGGED_IDX }), OPT('change', 'Pose changes', ['Fixed', 'On kick', 'Every bar', 'Every 2 bars', 'Random (timer)'], 1, { models: RIGGED_IDX }),
     OPT('figs', 'Figures', ['One', 'Pair', 'Row of three']), P('fps', 'Stop-motion fps', 2, 30, 8), P('boil', 'Line boil', 0, 2, 1),
     P('deform', 'Noise deformation', 0, 2, 0.4), P('ring', 'Thorn ring', 0, 1, 1), P('crown', 'Spiked crown', 0, 1, 1),
     P('etch', 'Etched detail', 0, 1, 0.7), P('hue', 'Paper colour', 0, 1, 0.995), P('paper', 'Paper brightness', 0, 1.5, 0.85),
     P('ink', 'Ink darkness', 0, 1, 0.85), P('glitch', 'Edge glitch', 0, 1, 0.5), P('abstract', 'Abstract shapes', 0, 1, 0),
     P('scale', 'Size', 0.4, 2, 1), P('flash', 'Kick flash', 0, 1, 0.35), OPT('model', 'Model', BODY_MODELS, 1),
+    ...staticParams(),
     OPT('shape', 'Ring shape', ['Circle', 'Square', 'Triangle', 'Hexagon', 'Star', 'Gear', 'Flower', 'Blob', 'Random (morphs)'], 0, { sec: 'Ring' }),
     OPT('morphOn', 'Random morph on', ['Kick', 'Every bar', 'Every 2 bars', 'Timer'], 1, { sec: 'Ring' }),
     P('morphTime', 'Morph time (s)', 0.05, 4, 0.8, { sec: 'Ring' }),

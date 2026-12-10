@@ -507,7 +507,7 @@ export class DigitalFace {
         .f1('uLineW', prm.lWidth * px * ss).f1('uLineBright', prm.lBright).f1('uGlow', prm.lGlow).f1('uGlowR', Math.max(0.5, prm.lGlowR * px * ss))
         .f1('uTrail', Math.max(0.02, prm.lLen / Math.max(0.05, prm.lSpeed))).f1('uAfter', prm.lFade)
         .f1('uAudLine', prm.lMode === 1 || prm.lMode === 3 ? aLine : 0).f1('uAudColor', prm.lMode === 1 || prm.lMode === 3 ? aCol : aCol * 0.5).f1('uAudGlow', aGlow)
-        .f1('uEyeAmt', prm.eyeOn >= 0.5 ? prm.eyeGlow * (1 + aEye * 3) : 0)
+        .f1('uEyeAmt', prm.eyeOn >= 0.5 && Math.round(prm.model ?? 4) === 4 ? prm.eyeGlow * (1 + aEye * 3) : 0)
         .f1('uNeck0', NECK_Y - 0.02).f1('uNeck1', NECK_Y + Math.max(0.05, prm.neckFade)).f1('uInside', 0.05).f1('uFacet', prm.facet)
         .i1('uMode', Math.round(prm.lMode));
       p.tex('uEdges', 1, this.eTex);
@@ -609,9 +609,10 @@ export const DFACE_GENERATOR = {
     P('lFade', 'Afterglow', 0, 1, 0.15),
     P('lRandom', 'Randomness', 0, 1, 0.45),
     // eyes
-    O('eyeOn', 'Glowing eyes', ['Off', 'On'], 0, { sec: 'Eyes' }),
-    P('eyeHue', 'Eye colour', 0, 1, 0.55), P('eyeSat', 'Eye saturation', 0, 1, 0.8), P('eyeBright', 'Eye brightness', 0, 1, 1),
-    P('eyeGlow', 'Eye glow', 0, 3, 0.8),
+    // (the eyes belong to the head: other models do not show them)
+    O('eyeOn', 'Glowing eyes', ['Off', 'On'], 0, { sec: 'Eyes', models: [4] }),
+    P('eyeHue', 'Eye colour', 0, 1, 0.55, { models: [4] }), P('eyeSat', 'Eye saturation', 0, 1, 0.8, { models: [4] }), P('eyeBright', 'Eye brightness', 0, 1, 1, { models: [4] }),
+    P('eyeGlow', 'Eye glow', 0, 3, 0.8, { models: [4] }),
     // audio
     P('aBass', 'Bass response', 0, 2, 1, { sec: 'Audio' }),
     P('aMid', 'Mid response', 0, 2, 1),

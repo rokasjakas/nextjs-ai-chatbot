@@ -708,3 +708,11 @@ button.icon.pvb.on { background: #1f9d4a; border-color: #3fdc74; color: #fff; }
 .layer .row > button.icon { flex: none; min-width: 21px; width: 21px; height: 21px; padding: 0; font-size: 11px; }
 .layer .name { min-width: 36px; }
 .layer .badge { flex: none; margin-left: 0; }
+/* rows "slider + value" (popovers, settings): the slider shrinks, the value never wraps or spills out */
+input[type=range] { min-width: 0; }
+.group > input[type=range] { flex: 1 1 40px; width: 40px; }
+.field .group { min-width: 0; }
+.field .group > span, .field .group > output { flex: 0 0 auto; white-space: nowrap; min-width: 3.4em; text-align: right; font-variant-numeric: tabular-nums; }
+.popover { max-width: calc(100vw - 16px); }
+.popover .field > label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ne-empty { box-sizing: border-box; overflow: auto; }

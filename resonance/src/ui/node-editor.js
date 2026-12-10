@@ -2,6 +2,7 @@
 import { NODE_DEFS, NODE_CATEGORIES, PATCH_PRESETS, CAT_COLORS } from '../engine/nodes.js';
 const catColor = (d) => CAT_COLORS[d.type === 'output' ? 'Output' : d.cat] || (d.kind === 'value' ? CAT_COLORS.Animate : '#9a9a9a');
 import { askConfirm, h, field, paramControl, openPopover, closePopover, askText } from './widgets.js';
+import { shownParam } from '../engine/params.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -643,8 +644,9 @@ export class NodeEditor {
     }
     for (const pd of def.params) {
       const p = n.params[pd.key];
+      if (!shownParam(p, n.params)) continue;
       const l = patch.linkTo(n.id, 'p:' + pd.key);
-      body.push(paramControl(p, this.app));
+      body.push(paramControl(p, this.app, pd.key === 'model' ? { onchange: () => this.app.renderInspector() } : undefined));
       if (l) {
         const src = patch.nodes.get(l.from);
         body.push(h('div', { class: 'linked' }, '⟵ driven by ' + (src ? src.label : '?'),

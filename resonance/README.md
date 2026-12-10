@@ -162,6 +162,9 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - NEXT LAYER ▶ (priskiriamas MIDI / klaviatūrai) arba „⇣ GO“ mygtukas tarp layerių – perėjimas į kitą layerį per jo transition laiką (sekundės prie mygtuko, 0 = kirpimas); pasibaigus perėjimui buvęs layeris sustabdomas ir atlaisvinamas
 - ▣ mygtukas prie layerio – maža žemos kokybės preview, kas yra tame layeryje (groja net kai layeris sustabdytas, ~15 fps); išjungus preview sustabdytas layeris vėl atlaisvinamas
 - Išjungus SEQUENCE visi layeriai groja sukrauti vienas ant kito, kaip anksčiau
+- 3D modelių parametrai: pasirinkus modelį, rodomi tik jam tinkantys parametrai. Human Body / Paper Figures / Chronos su ranka, galva ar veido kauke – naujas skyrius „Model motion“: judesys (sway, nod, float, spin, beat bounce, wave, look around, shake on kick, tilt on beat), stiprumas, greitis, tilt, turn, roll; kūno pozos / judesiai rodomi tik kūnams. Digital Face akys rodomos tik galvai, Hand of Light „Particles from“ – tik rankai
+- Generatorių sekcijų antraštės nebesikartoja (Chronos, Paper Figures ring)
+- Pataisyta: procentai / sekundės modulation lange ir kituose langeliuose nebeišlenda už rėmo
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

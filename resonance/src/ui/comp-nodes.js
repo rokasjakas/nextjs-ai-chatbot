@@ -3,6 +3,7 @@
 // click a square and that node's parameters open above them.
 import { NODE_CATEGORIES, CAT_COLORS } from '../engine/nodes.js';
 import { h, field, paramControl } from './widgets.js';
+import { shownParam } from '../engine/params.js';
 
 const $ = (id) => document.getElementById(id);
 const SLOTS = 8;
@@ -65,7 +66,8 @@ export class CompNodes {
       params.append(h('div', { class: 'cn-ptitle' }, h('span', { class: 'cn-dot', style: 'background:' + (CAT_COLORS[n.def.cat] || '#999') }), n.label));
       for (const [k, label] of n.def.colors) params.append(field(label, h('input', { type: 'color', value: n.colors[k], oninput: (e) => { n.colors[k] = e.target.value; } })));
       for (const pd of n.def.params) {
-        params.append(paramControl(n.params[pd.key], this.app));
+        if (!shownParam(n.params[pd.key], n.params)) continue;
+        params.append(paramControl(n.params[pd.key], this.app, pd.key === 'model' ? { onchange: () => this.sync(true) } : undefined));
         const l = P.linkTo(n.id, 'p:' + pd.key);
         if (l) { const src = P.nodes.get(l.from); params.append(h('div', { class: 'linked' }, '⟵ driven by ' + (src ? src.label : '?'))); }
       }
