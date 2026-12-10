@@ -18,6 +18,9 @@
 // POST {action:"backfill"}           the same, every upcoming event (60 days) – Admin
 // POST {action:"sweep"}              header x-cron-secret: the daily run (archive old, make missing, update)
 // POST {action:"diag", event_id?}    header x-cron-secret: the connection and (optionally) one event synced – the answers as they are
+// POST {action:"channels", mode:"list"|"import", skip?:string[]}  header x-cron-secret: the Slack channels that are NOT event
+//                                    channels – listed (name, topic, members and how many of them are app members by e-mail), or
+//                                    made in the app's chat with the same name / topic / lock and the members found by e-mail
 // POST {action:"meeting", meeting_id, mode}  header x-cron-secret (push-notify): a common / private calendar meeting – #general or a
 //                                    private channel (made, the chosen members invited), the announcement with @channel
 // POST {action:"meet_tick"}         header x-cron-secret (pg_cron, every minute): the meetings' reminders that are due
@@ -675,6 +678,55 @@ async function caller(req: Request): Promise<{ id: string; role: string; level: 
   return { id: user.id, role: p.role, level: p.level || "", edit };
 }
 
+// ---- Slack channels (not the events') → the app's chat ----
+type SlackCh = { id: string; name: string; is_private?: boolean; is_archived?: boolean; is_general?: boolean; num_members?: number; topic?: { value?: string }; purpose?: { value?: string } };
+async function slackPaged(method: string, args: Record<string, string | number | boolean>, key: string): Promise<Record<string, unknown>[]> {
+  const out: Record<string, unknown>[] = []; let cursor = "";
+  for (let k = 0; k < 40; k++) {
+    const a = { ...args, limit: 1000 } as Record<string, string | number | boolean>; if (cursor) a.cursor = cursor;
+    const d = await slack(method, a);
+    if (!d.ok) throw new Error(`${method}: ${d.error}`);
+    out.push(...((d[key] || []) as Record<string, unknown>[]));
+    cursor = String(((d.response_metadata || {}) as { next_cursor?: string }).next_cursor || ""); if (!cursor) break;
+  }
+  return out;
+}
+async function slackChannelsToChat(mode: string, skip: string[]) {
+  let chans: SlackCh[] = [], privNote = "";
+  try { chans = await slackPaged("conversations.list", { exclude_archived: true, types: "public_channel,private_channel" }, "channels") as SlackCh[]; }
+  catch (e) { privNote = "privatūs kanalai neišvardinti: " + (e as Error).message; chans = await slackPaged("conversations.list", { exclude_archived: true, types: "public_channel" }, "channels") as SlackCh[]; }
+  const evRows = await db<{ channel_id: string }[]>("slack_channels?select=channel_id");
+  const evIds = new Set(evRows.map((r) => r.channel_id));
+  const isEvent = (c: SlackCh) => evIds.has(c.id) || /^\d{4}-\d{2}-\d{2}-/.test(c.name);
+  const users = await slackPaged("users.list", {}, "members") as { id: string; deleted?: boolean; is_bot?: boolean; profile?: { email?: string } }[];
+  const emailOf: Record<string, string> = {};
+  users.forEach((u) => { if (!u.deleted && !u.is_bot && u.profile?.email) emailOf[u.id] = u.profile.email.toLowerCase(); });
+  const profs = await loadMembers();
+  const byEmail: Record<string, string> = {}; profs.forEach((p) => { if (p.email) byEmail[String(p.email).toLowerCase()] = p.id; });
+  const convs = await db<{ id: string; title: string | null; kind: string; archived_at: string | null }[]>("conversations?select=id,title,kind,archived_at&kind=in.(channel,group,general)");
+  const have = new Set(convs.filter((c) => !c.archived_at).map((c) => String(c.title || "").toLowerCase()));
+  const slug = (n: string) => n.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+  const skipSet = new Set(skip.map((x) => slug(x)));
+  const list: Record<string, unknown>[] = [];
+  for (const c of chans.filter((c) => !isEvent(c) && !c.is_archived)) {
+    let mem: string[] = [];
+    try { mem = (await slackPaged("conversations.members", { channel: c.id }, "members")) as unknown as string[]; } catch { /* not readable */ }
+    const ids = [...new Set(mem.map((u) => byEmail[emailOf[u] || ""]).filter(Boolean))];
+    const name = slug(c.name), exists = have.has(name) || !!c.is_general;
+    const row: Record<string, unknown> = { name: c.name, private: !!c.is_private, general: !!c.is_general, slack_members: c.num_members ?? mem.length, app_members: ids.length,
+      topic: (c.topic?.value || c.purpose?.value || "").slice(0, 120), exists_in_app: exists };
+    if (mode === "import" && !exists && !skipSet.has(name)) {
+      const [cv] = await db<{ id: string }[]>("conversations", { method: "POST", headers: { Prefer: "return=representation" },
+        body: JSON.stringify({ kind: "channel", title: name, topic: (c.topic?.value || c.purpose?.value || "").slice(0, 500), is_private: !!c.is_private, created_by: null }) });
+      if (ids.length) await db("conversation_members?on_conflict=conversation_id,user_id", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
+        body: JSON.stringify(ids.map((u) => ({ conversation_id: cv.id, user_id: u }))) });
+      row.created = true; have.add(name);
+    }
+    list.push(row);
+  }
+  return { mode, channels: list, event_channels_skipped: chans.filter(isEvent).length, note: privNote };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "POST" }, 405);
@@ -714,6 +766,12 @@ Deno.serve(async (req) => {
       if (!E("SLACK_BOT_TOKEN")) return json({ ok: true, skipped: "no token" });
       if (action === "meet_tick") return json({ ok: true, sent: await meetTick() });
       return json(await onMeeting(String((b as { meeting_id?: string }).meeting_id || ""), String((b as { mode?: string }).mode || "new")));
+    }
+    if (action === "channels") {
+      const s6 = E("CRON_SECRET");
+      if (!s6 || req.headers.get("x-cron-secret") !== s6) return json({ error: "Unauthorized" }, 401);
+      const bb = b as { mode?: string; skip?: string[] };
+      return json({ ok: true, ...(await slackChannelsToChat(bb.mode === "import" ? "import" : "list", Array.isArray(bb.skip) ? bb.skip.map(String) : [])) });
     }
     // a system note of the app (#automobiliai / #sandėlio-raktas) → its Slack channel (database trigger, same secret)
     if (action === "mirror") {
