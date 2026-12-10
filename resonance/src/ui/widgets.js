@@ -82,7 +82,8 @@ export function paramControl(p, app, opts = {}) {
   }
   const fill = h('div', { class: 'fill' });
   const cur = h('div', { class: 'cur' });
-  const track = h('div', { class: 'track', title: 'Click / drag = set · mouse wheel = fine steps (Shift = finer) · Shift+drag = fine · double-click = reset · right-click = learn MIDI / key (Shift = clear)' }, fill, cur);
+  const dot = h('div', { class: 'dot' }); // the handle at the end of the slider: grab it and drag
+  const track = h('div', { class: 'track', title: 'Click / drag = set · mouse wheel = fine steps (Shift = finer) · Shift+drag = fine · double-click = reset · right-click = learn MIDI / key (Shift = clear)' }, fill, cur, dot);
   const val = h('span');
   const modBtn = h('button', { class: 'modbtn', title: 'Audio / LFO modulation' }, '~');
   const el = h('div', { class: 'param' }, h('span', { class: 'pl', title: p.label }, opts.label || p.label), h('span', { class: 'pv' }, val, opts.noMod ? null : modBtn), track);
@@ -94,7 +95,12 @@ export function paramControl(p, app, opts = {}) {
     el,
     update() {
       const v = p.value, c = p.current;
-      if (v !== lastV) { fill.style.width = (p.normalized * 100).toFixed(2) + '%'; val.textContent = opts.fmt ? opts.fmt(v) : fmt(p, v); lastV = v; }
+      if (v !== lastV) {
+        const n = Math.min(1, Math.max(0, p.normalized));
+        // the handle stays inside the track: its centre runs from 8 px to (width − 8 px)
+        fill.style.width = `calc(${(n * 100).toFixed(2)}% + ${(8 - n * 16).toFixed(2)}px)`;
+        dot.style.left = `calc(${(n * 100).toFixed(2)}% - ${(n * 16).toFixed(2)}px)`;
+        val.textContent = opts.fmt ? opts.fmt(v) : fmt(p, v); lastV = v; }
       if (opts.bg) { const g = opts.bg(); if (g !== lastBg) { track.style.background = g; lastBg = g; } }
       const modded = p.mod.src !== 'none';
       if (modded !== lastMod) { track.classList.toggle('modded', modded); modBtn.classList.toggle('on', modded); lastMod = modded; }
@@ -447,7 +453,7 @@ export function vFader(p, app, live) {
     el,
     update() {
       const n = p.normalized;
-      if (n !== lastV) { fill.style.height = (n * 100).toFixed(1) + '%'; knob.style.bottom = `calc(${(n * 100).toFixed(1)}% - 5px)`; val.textContent = Math.round(p.value * 100) + '%'; lastV = n; }
+      if (n !== lastV) { fill.style.height = (n * 100).toFixed(1) + '%'; knob.style.bottom = `calc(${(n * 100).toFixed(1)}% - 6px)`; val.textContent = Math.round(p.value * 100) + '%'; lastV = n; }
       const l = live ? live() : n;
       if (l !== lastL) { lvl.style.height = (Math.min(1, l) * 100).toFixed(1) + '%'; lastL = l; }
     },
