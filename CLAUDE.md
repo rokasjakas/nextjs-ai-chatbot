@@ -108,3 +108,8 @@
 - Chat photos (v896): a `thumb` (`<path>.t.jpg`, ≤800 px, `chatThumbPut`) is saved next to each new chat photo / image file and drawn in the
   message (`a.thumb||a.path`); the viewer and downloads use `a.path`. The files function signs picture URLs per 6-hour block (`r2ViewUrl`,
   valid 12 h, `response-cache-control`) so the same URL repeats and the browser cache works.
+- Slack history import (v897): `.github/workflows/slack-import.yml` → `site-tools/slack_import.py` runs on GitHub (secret `SLACK_IMPORT_TOKEN`,
+  user token xoxp-…), triggered by `supabase/slack-import.txt` (line 1 `dry`|`run`, line 2 optional channels). Messages carry `messages.ext`
+  {src:'slack', ts, uid, user, m} (unique per channel+ts, `supabase/sql/slack_import.sql`; `set_config('es.import','1')` makes the message
+  triggers skip push / Slack mirror / last_message_at). Files → R2 `chat-files/<conv>/slack_<id>`. Progress: app_config `slack_import`,
+  shown in Admin → Integracijos → Slack (`slackImpPaint`, Super Admin). Unmatched authors render by `ext.user` like guests (`chatMsgHtml`).

@@ -1,0 +1,57 @@
+# Slack istorija → programos chatas (site-tools/slack_import.py). Vyksta GitHub serveryje – žmogaus kompiuterio nereikia.
+# Paleidžiama, kai pasikeičia supabase/slack-import.txt (1 eilutė: dry – tik planas, run – įkelti; 2 eilutė: tik šie kanalai),
+# arba rankiniu būdu (Actions → „Slack importas“). Kartojant tęsia nuo ten, kur sustojo. Progresas – programoje:
+# Admin → Integracijos → Slack (app_config raktas slack_import).
+# Reikia GitHub paslapčių (Settings → Secrets and variables → Actions):
+#   SLACK_IMPORT_TOKEN – Slack vartotojo raktas xoxp-… (api.slack.com/apps → OAuth & Permissions → User Token Scopes:
+#                        channels:read, channels:history, users:read, users:read.email, files:read; privatiems – groups:read, groups:history)
+#   SUPABASE_DB_URL, R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_FILES_BUCKET – jau naudojamos naktinėms kopijoms
+name: Slack importas
+
+on:
+  push:
+    branches: [claude/wizardly-cori-j2tuff]
+    paths: ['supabase/slack-import.txt']
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'dry (tik planas) arba run (įkelti)'
+        required: true
+        default: dry
+      only:
+        description: 'Tik šie kanalai (per kablelį), tuščia – visi'
+        required: false
+
+concurrency:
+  group: slack-import
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Bibliotekos
+        run: pip install -q "psycopg[binary]>=3.2" boto3 pillow requests
+      - name: Importas
+        env:
+          SLACK_IMPORT_TOKEN: ${{ secrets.SLACK_IMPORT_TOKEN }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_FILES_BUCKET: ${{ secrets.R2_FILES_BUCKET }}
+          IN_MODE: ${{ inputs.mode }}
+          IN_ONLY: ${{ inputs.only }}
+          MAX_MIN: '330'
+        run: |
+          set -euo pipefail
+          if [ -n "${IN_MODE:-}" ]; then MODE="$IN_MODE"; ONLY="${IN_ONLY:-}";
+          else MODE=$(sed -n 1p supabase/slack-import.txt | tr -d '[:space:]'); ONLY=$(sed -n 2p supabase/slack-import.txt | grep -v '^#' || true); fi
+          case "$MODE" in dry|run) ;; *) echo "::error::Režimas turi būti dry arba run (ne „$MODE“)"; exit 1;; esac
+          export MODE ONLY
+          python3 site-tools/slack_import.py
