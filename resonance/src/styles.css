@@ -684,3 +684,27 @@ body:not(.pvw-edit) #pv-q, body:not(.pvw-edit) #pv-fps { opacity: .55; }
 .scroll { scrollbar-gutter: stable; padding-right: 8px; }
 #inspector { padding-right: 10px; }
 #global-fx { padding-right: 18px; }
+/* ---------- sequence mode (layers one after another) */
+.seq-bar { display: flex; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+.seq-bar button { flex: 1; font-size: 11px; letter-spacing: .06em; font-weight: 700; }
+.seq-next { position: relative; overflow: hidden; }
+.seq-next i { position: absolute; left: 0; bottom: 0; height: 3px; width: 0; background: #ff4a50; pointer-events: none; }
+body:not(.seq-on) .seq-next { opacity: .4; pointer-events: none; }
+.layer .badge { font-size: 9px; font-weight: 700; letter-spacing: .08em; padding: 1px 5px; border-radius: 3px; margin-left: 4px; }
+.layer .badge.live { background: #d0242b; color: #fff; }
+.layer .badge.out { background: #5a2022; color: #ffb3b5; }
+.layer .badge.off { background: #222; color: #777; }
+body.seq-on .layer.stopped { opacity: .62; }
+body.seq-on .layer.stopped:hover, body.seq-on .layer.stopped.sel { opacity: .9; }
+.layer.is-live { box-shadow: inset 3px 0 0 #d0242b; }
+.deck-pv { display: block; width: 100%; aspect-ratio: 16 / 9; margin-top: 5px; background: #000; border: 1px solid #333; border-radius: 3px; }
+button.icon.pvb.on { background: #1f9d4a; border-color: #3fdc74; color: #fff; }
+.seq-gap { display: flex; align-items: center; gap: 5px; padding: 3px 10px; background: #0f0f0f; border-bottom: 1px solid var(--line); font-size: 10px; color: var(--dim); }
+.seq-gap button { flex: 1; font-size: 10px; padding: 2px 6px; letter-spacing: .05em; position: relative; overflow: hidden; }
+.seq-gap button i { position: absolute; left: 0; bottom: 0; height: 2px; width: 0; background: #ff4a50; pointer-events: none; }
+.seq-gap.next button { border-color: #ff4a50; color: #ff8a8e; }
+.seq-gap input { width: 46px; font-size: 10px; padding: 1px 3px; }
+.layer .row { gap: 3px; }
+.layer .row > button.icon { flex: none; min-width: 21px; width: 21px; height: 21px; padding: 0; font-size: 11px; }
+.layer .name { min-width: 36px; }
+.layer .badge { flex: none; margin-left: 0; }

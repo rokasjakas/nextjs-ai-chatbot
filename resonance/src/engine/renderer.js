@@ -345,9 +345,10 @@ export class Renderer {
     // Preview mode: the show on the output is state.pvLive (the live set); the layers being edited
     // (state.layers) only show in the preview window until they are taken live (state.pvMix fades them in)
     const pv = state.pvLive;
+    this._rendered = new Set();
     let main;
     if (pv) {
-      const live = this.composeSet(pv.layers, pv.masterEffects || [], master, this.accA, this.accB, a, m, dt, now);
+      const live = this.composeSet(pv.layers, pv.masterEffects || [], master, this.accA, this.accB, a, m, dt, now, state);
       // the preview costs less: lower pixel size (pvQ) and frame rate (pvFps), and it waits while nobody
       // sees it. Taking it live switches it to full size and every frame.
       const t = state.pvMix || 0, taking = t > 0.0005;
@@ -361,7 +362,7 @@ export class Renderer {
         this.accC.resize(W, H); this.accD.resize(W, H);
         const s0 = this.scale, sw0 = this.sw, sh0 = this.sh;
         this.scale = s0 * q; this.sw = Math.max(16, Math.round(sw0 * q)); this.sh = Math.max(16, Math.round(sh0 * q));
-        try { this._pvLast = this.composeSet(layers, state.masterEffects || [], master, this.accC, this.accD, a, m, Math.min(this._pvAcc, 0.1), now); }
+        try { this._pvLast = this.composeSet(layers, state.masterEffects || [], master, this.accC, this.accD, a, m, Math.min(this._pvAcc, 0.1), now, state); }
         finally { this.scale = s0; this.sw = sw0; this.sh = sh0; }
         this._pvAcc = 0;
       } else if (!visible) this._pvAcc = 0; // hidden: the preview pauses
@@ -374,7 +375,7 @@ export class Renderer {
         main = this.xf;
       } else main = live;
     } else {
-      main = this.composeSet(layers, state.masterEffects || [], master, this.accA, this.accB, a, m, dt, now);
+      main = this.composeSet(layers, state.masterEffects || [], master, this.accA, this.accB, a, m, dt, now, state);
       this.pvTex = null; this._pvLast = null; this._pvAcc = 0;
     }
     const acc = main;
@@ -388,6 +389,7 @@ export class Renderer {
       this.quad.draw();
       v.draw(this.canvas, this.h - ph, pw, ph);
     }
+    this.drawDeckViews(state, a, m, dt, now);
     this.compTex = acc.tex;
     // mapping editor: grab the raw composition through the canvas before the final output is drawn on it
     if (this.compPreview) {
@@ -435,9 +437,58 @@ export class Renderer {
     this.ndiStep(now);
   }
 
-  // one set of layers + its global effects into the accumulators A/B; returns the FBO holding the result
-  composeSet(layers, mfx, master, A, B, a, m, dt, now) {
+  // layer list previews: a small, low-quality picture of each layer that has its preview on. A layer that is
+  // playing anyway shows what it renders; a stopped one is rendered alone, small, at ~15 fps.
+  drawDeckViews(state, a, m, dt, now) {
+    const views = this.deckViews;
+    if (!views || !views.length) return;
     const gl = this.gl;
+    this._dvAcc ||= new WeakMap();
+    for (const v of views) {
+      const D = v.D;
+      let ds = this.layerState.get(D.uid);
+      if (!this._rendered.has(D)) {
+        const acc = (this._dvAcc.get(D) || 0) + dt;
+        if (acc < 1 / 15 && ds?.out) { this._dvAcc.set(D, acc); continue; }
+        this._dvAcc.set(D, 0);
+        const q = Math.min(1, 400 / this.w);
+        const W = Math.max(16, Math.round(this.w * q)), H = Math.max(16, Math.round(this.h * q));
+        if (!this.accP) { this.accP = new FBO(gl, W, H, this.hq); this.accQ = new FBO(gl, W, H, this.hq); }
+        this.accP.resize(W, H); this.accQ.resize(W, H);
+        const s0 = this.scale, sw0 = this.sw, sh0 = this.sh;
+        this.scale = s0 * q; this.sw = W; this.sh = H;
+        try { this.composeSet([D], [], state.master, this.accP, this.accQ, a, m, Math.min(acc, 0.1), now, null); }
+        finally { this.scale = s0; this.sw = sw0; this.sh = sh0; }
+        ds = this.layerState.get(D.uid);
+      }
+      if (!ds?.out) continue;
+      const pw = Math.min(this.w, v.w), ph = Math.min(this.h, v.h);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, pw, ph);
+      this.copyP.use().tex('uTex', 0, ds.out.tex).f1('uFlip', 0);
+      this.quad.draw();
+      v.draw(this.canvas, this.h - ph, pw, ph);
+    }
+  }
+
+  // sequence mode: of a set, only the live layer (and during a transition the one going out) is rendered;
+  // returns [layers, weights] (null weights = stacked mode, every layer)
+  seqPick(layers, state) {
+    if (!state.seqOn || !layers.length) return [layers, null];
+    // (a set that lacks the live layer, e.g. the output while a new layer exists only in the preview, keeps the old one)
+    const to = layers.find((d) => d.tid === state.seqLive) || layers.find((d) => d.tid === state.seqFrom) || layers[0];
+    const from = state.seqFrom && state.seqFrom !== to.tid ? layers.find((d) => d.tid === state.seqFrom) : null;
+    const w = new Map();
+    if (!from) { w.set(to, 1); return [[to], w]; }
+    const e = Math.max(0, Math.min(1, state.seqMix || 0));
+    w.set(to, e); w.set(from, Math.min(1, 2 * (1 - e)));   // the old one stays full until halfway, the new one fades over it
+    return [[to, from], w];
+  }
+
+  // one set of layers + its global effects into the accumulators A/B; returns the FBO holding the result
+  composeSet(layersIn, mfx, master, A, B, a, m, dt, now, state) {
+    const gl = this.gl;
+    const [layers, seqW] = state ? this.seqPick(layersIn, state) : [layersIn, null];
     A.clear(0, 0, 0, 1);
     let acc = A, accNext = B;
     const anySolo = layers.some((l) => l.solo);
@@ -448,7 +499,8 @@ export class Renderer {
     // layers[0] is the top layer: render bottom-up. Each layer mixes its nodes at its own pixel size.
     for (let di = layers.length - 1; di >= 0; di--) {
       const D = layers[di];
-      const dop = D.params.opacity.evaluate(m);
+      const dop = D.params.opacity.evaluate(m) * (seqW ? seqW.get(D) ?? 0 : 1);
+      this._rendered?.add(D);
       const dActive = D.visible && (!anySolo || D.solo) && dop > 0.001;
       if (D.res) { this.sw = Math.max(16, Math.round(D.res.w * this.scale)); this.sh = Math.max(16, Math.round(D.res.h * this.scale)); }
       else { this.sw = baseW; this.sh = baseH; }
@@ -478,6 +530,7 @@ export class Renderer {
       if (!dActive || !any) continue;
       // layer effects
       [dacc, dnext] = this.applyEffects(D.effects, ds.hist, dacc, dnext, a, m, now, uP);
+      ds.out = dacc; // this layer alone (its preview in the layer list)
       // layer onto the composition (full resolution; a layer with another aspect is fitted inside)
       this.sw = baseW; this.sh = baseH;
       accNext.bind();

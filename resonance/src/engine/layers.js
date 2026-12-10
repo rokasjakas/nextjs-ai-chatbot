@@ -260,6 +260,7 @@ export class Deck {
     }
     if (!this.channels.length) this.channels.push(new Layer({ name: 'Node 1' }));
     this.selected = Math.min(saved.selected ?? 0, this.channels.length - 1);
+    this.transIn = saved.transIn ?? 2; // sequence mode: seconds this layer takes to fade in when it goes live
   }
 
   get channel() { return this.channels[this.selected] || this.channels[0]; }
@@ -292,6 +293,7 @@ export class Deck {
       effects: this.effects.map((e) => e.toJSON()),
       channels: this.channels.map((c) => c.toJSON()),
       selected: this.selected,
+      transIn: this.transIn,
     };
   }
 

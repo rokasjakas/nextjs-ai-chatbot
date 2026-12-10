@@ -54,6 +54,12 @@ export class Project {
     this.sceneFade = 1.5;
     // preview / live: while editing in preview, pvLive holds the set that is on the output and layers /
     // masterEffects are the copy being edited; pvMix (0..1) is the transition of the copy onto the output
+    // sequence mode: only the live layer plays (seqLive = its tid); NEXT fades to another layer
+    // (seqFrom = the one going out, seqMix 0..1); every other layer is stopped and holds nothing on the GPU
+    this.seqOn = true;
+    this.seqLive = null;
+    this.seqFrom = null;
+    this.seqMix = 0;
     this.pvLive = null;
     this.pvMix = 0;
     this.pvFade = 2;
@@ -110,6 +116,8 @@ export class Project {
       masterEffects: (this.pvLive ? this.pvLive.masterEffects : this.masterEffects).map((e) => e.toJSON()),
       pvWork: this.pvLive ? this.setJSON() : undefined,
       pvPresets: this.pvPresets,
+      seqOn: this.seqOn,
+      seqLive: this.seqLive || undefined,
       pvFade: this.pvFade,
       mapping: { slices: this.mapping.slices.map(sliceToJSON), testPattern: false },
       scenes: this.scenes,
@@ -136,6 +144,8 @@ export class Project {
     p.pvPresets = (j.pvPresets || []).concat(new Array(PV_PRESETS).fill(null)).slice(0, PV_PRESETS);
     p.pvFade = j.pvFade ?? 2;
     p.pvWork = j.pvWork || null;
+    p.seqOn = j.seqOn ?? false; // shows from before sequence mode keep all layers stacked
+    p.seqLive = j.seqLive || null;
     p.controls = j.controls || {};
     p.knobs = loadKnobs(j.knobs);
     p.timecode = newTimecode(j.timecode || {});

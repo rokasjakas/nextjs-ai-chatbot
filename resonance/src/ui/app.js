@@ -66,6 +66,7 @@ class App {
     this.beatInt = 0;
     this.lastPhase = 0;
     this.currentScene = -1;
+    this.deckPv = new Set(); // layers (tid) whose small preview is on in the layer list
     this.fps = 0; this._fpsAcc = 0; this._fpsN = 0;
     this.errEls = new Map();
     this.topMeters = [];
@@ -228,6 +229,7 @@ class App {
     this.syncAudioParams();
     this.project.stepTransition(dt);
     this.pvStep(dt);
+    this.seqStep(dt);
     if (clockBeat || dropHit) this.autoAdvance(clockBeat, dropHit);
 
     if (this.tab === 'map') {
@@ -249,6 +251,17 @@ class App {
       this.renderer.pvView = this._pvView || (this._pvView = { w, h: hh, draw: (src, sy, sw, sh) => this.pvCtx.drawImage(src, 0, sy, sw, sh, 0, 0, this._pvView.w, this._pvView.h) });
       this._pvView.w = w; this._pvView.h = hh;
     } else this.renderer.pvView = null;
+    // small previews in the layer list
+    const views = this._deckViews || (this._deckViews = []);
+    views.length = 0;
+    if (this.deckCanvas?.size) for (const [D, cv] of this.deckCanvas) {
+      if (!cv.isConnected || !cv.offsetParent || !this.project.layers.includes(D)) continue;
+      const w = Math.max(1, Math.round(cv.clientWidth)), hh = Math.max(1, Math.round(cv.clientHeight));
+      if (cv.width !== w || cv.height !== hh) { cv.width = w; cv.height = hh; }
+      const ctx = cv._ctx || (cv._ctx = cv.getContext('2d'));
+      views.push({ D, w, h: hh, draw: (src, sy, sw, sh) => ctx.drawImage(src, 0, sy, sw, sh, 0, 0, w, hh) });
+    }
+    this.renderer.deckViews = views;
 
     animateAll(dt, m.beats);
     try { this.tc.update(dt); } catch (e) { console.error(e); }
@@ -829,6 +842,7 @@ class App {
   setProject(p) {
     this.cmap.releaseAll();
     this.pvDrop();
+    this.seqT = null;
     this.renderer.releaseSet(this.project.layers, this.project.masterEffects);
     this.project.dispose();
     this.project = p;
@@ -1114,10 +1128,20 @@ class App {
     $('btn-add-layer').onclick = () => {
       const D = new Deck({ name: 'Layer ' + (layers.length + 1), blend: layers.length ? 1 : 0,
         channels: [{ name: 'Node 1', clips: [{ type: 'generator', genId: GENERATORS[Math.floor(Math.random() * GENERATORS.length)].id, params: {} }] }] });
-      layers.unshift(D);
+      if (this.project.seqOn) layers.push(D); else layers.unshift(D); // a sequence goes on downwards
       this.selectedUid = D.uid;
       this.renderAll();
     };
+    this.deckCanvas = new Map();
+    this._seqGapBar = null;
+    const P = this.project;
+    document.body.classList.toggle('seq-on', !!P.seqOn);
+    $('btn-seq').classList.toggle('on', !!P.seqOn);
+    $('btn-seq').onclick = () => this.seqToggle();
+    $('btn-next').onclick = () => this.seqNext();
+    this.cmap.bind($('btn-next'), this.cmap.action('seqNext', 'Next layer', () => this.seqNext()));
+    const liveTid = P.seqOn ? (layers.find((d) => d.tid === P.seqLive) || layers[0])?.tid : null;
+    const liveIdx = layers.findIndex((d) => d.tid === liveTid);
     layers.forEach((D, idx) => {
       const sel = D.uid === this.selectedUid;
       const vis = h('button', { class: 'icon vis' + (D.visible ? '' : ' off'), title: 'Show / hide layer' }, '👁');
@@ -1157,6 +1181,23 @@ class App {
         this.renderAll();
       };
       const res = D.res ? `${D.res.w}×${D.res.h}` : 'comp size';
+      // sequence: a transition button between this layer and the one above it
+      if (P.seqOn && idx > 0) {
+        const bar = h('i');
+        const go = h('button', { title: `Fade to "${D.name}" (from the live layer) over the time on the right` }, D.tid === liveTid ? '● LIVE' : `⇣ GO  ${D.name}`, bar);
+        if (D.tid === liveTid && this.seqT) this._seqGapBar = bar;
+        go.onclick = () => this.seqGo(D.tid);
+        const t = h('input', { type: 'number', min: 0, max: 60, step: 0.1, value: D.transIn, title: 'Transition time into this layer (s, 0 = cut)' });
+        t.onchange = () => { D.transIn = Math.max(0, Math.min(60, +t.value || 0)); this._seqTwin(D, (d) => { d.transIn = D.transIn; }); };
+        box.append(h('div', { class: 'seq-gap' + (idx === liveIdx + 1 ? ' next' : '') }, go, t, 's'));
+      }
+      const isLive = P.seqOn && D.tid === liveTid, isOut = P.seqOn && D.tid === P.seqFrom;
+      const badge = P.seqOn ? h('span', { class: 'badge ' + (isLive ? 'live' : isOut ? 'out' : 'off') }, isLive ? 'LIVE' : isOut ? 'OUT' : 'STOP') : null;
+      const pvOn = this.deckPv.has(D.tid);
+      const pvb = h('button', { class: 'icon pvb' + (pvOn ? ' on' : ''), title: 'Preview: a small low-quality picture of this layer (plays even while the layer is stopped)' }, '▣');
+      pvb.onclick = (e) => { e.stopPropagation(); this.deckPvToggle(D); };
+      const cv = pvOn ? h('canvas', { class: 'deck-pv' }) : null;
+      if (cv) this.deckCanvas.set(D, cv);
       const chips = h('div', { class: 'node-chips' });
       D.channels.forEach((ch, ci) => {
         const bar = h('i');
@@ -1165,8 +1206,9 @@ class App {
         chip.onclick = (e) => { e.stopPropagation(); this.selectNode(D, ch); };
         chips.append(chip);
       });
-      const row = h('div', { class: 'layer' + (sel ? ' sel' : '') },
-        h('div', { class: 'row' }, vis, name, solo, up, down, dup, del),
+      const row = h('div', { class: 'layer' + (sel ? ' sel' : '') + (isLive ? ' is-live' : '') + (P.seqOn && !isLive && !isOut ? ' stopped' : '') },
+        h('div', { class: 'row' }, vis, name, badge, pvb, solo, up, down, dup, del),
+        cv,
         h('div', { class: 'meta dim' }, `${D.channels.length}/${MAX_NODES} nodes · ${res} · ${BLEND_MODES[D.blend]}`),
         h('div', { class: 'row', style: 'margin-top:4px' }, h('div', { class: 'op' }, paramControl(D.params.opacity, this))),
         chips);
@@ -1174,6 +1216,72 @@ class App {
       box.append(row);
     });
     if (!layers.length) box.append(h('div', { class: 'hint', style: 'padding:12px' }, 'No layers. Click "+ Layer".'));
+  }
+
+  // ------------------------------------------------- sequence mode
+  // Only the live layer plays. NEXT LAYER / a GO button between layers fades to another layer over its
+  // transition time; the layer that went out is then stopped and gives its GPU memory back.
+  _seqSets() { const P = this.project; return P.pvLive ? [P.layers, P.pvLive.layers] : [P.layers]; }
+  _seqTwin(D, fn) { for (const L of this._seqSets()) for (const d of L) if (d !== D && d.tid === D.tid) fn(d); }
+  // free a stopped layer (in the output and the preview copy) unless it is live, going out or previewed
+  _seqFree(tid) {
+    const P = this.project;
+    if (!P.seqOn || !tid || tid === P.seqLive || tid === P.seqFrom || this.deckPv.has(tid)) return;
+    for (const L of this._seqSets()) for (const d of L) if (d.tid === tid) this.renderer.releaseDeck(d);
+  }
+  seqToggle() {
+    const P = this.project;
+    if (this.seqT) this.seqFinish();
+    P.seqOn = !P.seqOn;
+    if (P.seqOn) {
+      const D = this.deck || P.layers[0];
+      P.seqLive = D?.tid || null;
+      for (const d of P.layers) this._seqFree(d.tid);
+      this.toast('Sequence: only the live layer plays · NEXT LAYER fades to the next one');
+    }
+    this.renderLayers();
+  }
+  seqGo(tid) {
+    const P = this.project;
+    if (!P.seqOn) return;
+    if (this.seqT) this.seqFinish();
+    const cur = (P.layers.find((d) => d.tid === P.seqLive) || P.layers[0])?.tid;
+    if (!tid || tid === cur) return;
+    const D = P.layers.find((d) => d.tid === tid);
+    P.seqFrom = cur; P.seqLive = tid; P.seqMix = 0;
+    this.seqT = { t: 0, dur: D?.transIn ?? 2 };
+    if (this.seqT.dur <= 0.001) this.seqFinish(); else this.renderLayers();
+  }
+  seqNext() {
+    const P = this.project;
+    if (!P.seqOn || !P.layers.length) return;
+    const i = P.layers.findIndex((d) => d.tid === P.seqLive);
+    const next = P.layers[(i < 0 ? 0 : i) + 1];
+    if (!next) { this.toast('This is the last layer'); return; }
+    this.seqGo(next.tid);
+  }
+  seqStep(dt) {
+    const tr = this.seqT;
+    if (!tr) return;
+    tr.t = Math.min(1, tr.t + dt / Math.max(0.001, tr.dur));
+    this.project.seqMix = tr.t * tr.t * (3 - 2 * tr.t);
+    const w = (tr.t * 100).toFixed(1) + '%';
+    const b = $('btn-next').querySelector('i'); if (b) b.style.width = w;
+    if (this._seqGapBar) this._seqGapBar.style.width = w;
+    if (tr.t >= 1) this.seqFinish();
+  }
+  seqFinish() {
+    const P = this.project;
+    const from = P.seqFrom;
+    this.seqT = null; P.seqFrom = null; P.seqMix = 0;
+    const b = $('btn-next').querySelector('i'); if (b) b.style.width = '0';
+    this._seqFree(from);
+    this.renderLayers();
+  }
+  deckPvToggle(D) {
+    if (this.deckPv.has(D.tid)) { this.deckPv.delete(D.tid); this._seqFree(D.tid); }
+    else this.deckPv.add(D.tid);
+    this.renderLayers();
   }
 
   // ----------------------------------------------------------- mixer
