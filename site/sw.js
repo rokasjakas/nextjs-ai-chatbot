@@ -5,8 +5,8 @@
 // Libraries from the CDN are left to the browser's own cache (going through this
 // worker they failed to load on some phones: the vote page stayed on „Kraunama…“).
 // Data (Supabase) is never cached here.
-const CACHE = 'es-app-v901';
-const SHELL = ['./vendor/supabase-2.117.2.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png', './icons/badge-96.png', './fonts/Barlow-Regular.woff2', './fonts/Barlow-Medium.woff2'];
+const CACHE = 'es-app-v902';
+const SHELL = ['./vendor/supabase-2.117.2.js', './manifest.webmanifest', './chat.webmanifest', './icons/chat-192.png', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png', './icons/badge-96.png', './fonts/Barlow-Regular.woff2', './fonts/Barlow-Medium.woff2'];
 
 // Cloudflare Pages redirects /index.html to /: a redirected response can't answer a page load (the browser shows
 // ERR_FAILED), so the page is taken from ./ and every saved copy is made a plain (not redirected) response
@@ -81,7 +81,7 @@ self.addEventListener('fetch', e=>{
   // other pages (the voting page …): from the network, the saved copy only offline
   // (the app is only the root: a folder's page, e.g. /slack-emoji/, is another page – it used to open the app instead)
   const root = new URL('./', self.registration.scope).pathname;
-  if(req.mode==='navigate' && url.pathname!==root && url.pathname!==root+'index.html'){
+  if(req.mode==='navigate' && url.pathname!==root && url.pathname!==root+'index.html' && url.pathname!==root+'chat'){   // /chat = ES Chatas, the same page
     e.respondWith(fetch(req).then(res=>{ if(res.ok && !res.redirected){ const copy = res.clone(); caches.open(CACHE).then(c=>c.put(url.pathname, copy)); } return res; }).catch(()=>caches.match(url.pathname).then(plain)));
     return;
   }
@@ -170,7 +170,8 @@ self.addEventListener('notificationclick', e=>{
   const url = new URL((e.notification.data && e.notification.data.url) || './', self.registration.scope).href;
   const sp = new URL(url).searchParams, chat = sp.get('chat'), thread = sp.get('thread'), meeting = sp.get('meeting'), call = sp.get('call');
   e.waitUntil(self.clients.matchAll({type:'window', includeUncontrolled:true}).then(list=>{
-    const c = list.find(x=>x.url.startsWith(self.registration.scope));
+    // a chat notification goes to the ES Chatas window (/chat) when one is open
+    const c = (chat && list.find(x=>new URL(x.url).pathname===new URL('./chat', self.registration.scope).pathname)) || list.find(x=>x.url.startsWith(self.registration.scope));
     if(c){ if(chat) c.postMessage({type:'open-chat', chat, thread}); if(meeting) c.postMessage({type:'open-meeting', id:meeting}); if(call) c.postMessage({type:'open-call', call});
       if(['task','gear','event','invoice','feedback','leave','admin','tracker','mail'].some(k=>sp.get(k))) c.postMessage({type:'open-url', url});
       return c.focus(); }

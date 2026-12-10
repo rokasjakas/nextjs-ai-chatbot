@@ -55,6 +55,10 @@ open(headers_out, 'w').write(f"""/*
   Cache-Control: no-cache
 /index.html
   Cache-Control: no-cache
+/chat
+  Cache-Control: no-cache
+/chat.webmanifest
+  Cache-Control: no-cache
 /balsuoti
   Cache-Control: no-cache
 /balsuoti.html
