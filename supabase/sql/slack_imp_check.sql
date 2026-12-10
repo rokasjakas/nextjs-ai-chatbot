@@ -1,20 +1,14 @@
--- read-only: what the Slack history import must respect (triggers on messages, columns, channels)
-select 'trg: ' || string_agg(tgname || '→' || p.proname || case when t.tgenabled='D' then '(off)' else '' end, ', ') as info
-  from pg_trigger t join pg_proc p on p.oid = t.tgfoid where t.tgrelid = 'public.messages'::regclass and not t.tgisinternal
+-- read-only: channel titles (not personal data) for mapping Slack channels to app channels
+select 'general: ' || string_agg(coalesce(title,'') || ' [' || kind || ']', ', ') as info from public.conversations where kind = 'general'
 union all
-select 'msg cols: ' || string_agg(column_name || ':' || data_type, ', ' order by ordinal_position) from information_schema.columns where table_schema='public' and table_name='messages'
+select 'live: ' || string_agg(title, ' | ' order by title) from public.conversations where kind = 'channel' and archived_at is null
 union all
-select 'conv cols: ' || string_agg(column_name || ':' || data_type, ', ' order by ordinal_position) from information_schema.columns where table_schema='public' and table_name='conversations'
+select 'archived: ' || string_agg(title, ' | ' order by title) from public.conversations where kind = 'channel' and archived_at is not null
 union all
-select 'convs: ' || count(*) filter (where kind='channel') || ' channels, ' || count(*) filter (where kind='channel' and archived_at is not null) || ' archived' from public.conversations
+select 'events with chatId: ' || count(*) from public.events where coalesce(data->>'chatId','') <> ''
 union all
-select 'msgs: ' || count(*) from public.messages
+select 'slack_channels→event chat: ' || count(*) filter (where e.data->>'chatId' is not null) || ' of ' || count(*) from public.slack_channels s left join public.events e on e.id::text = s.event_id::text
 union all
-select 'slack_channels cols: ' || string_agg(column_name, ', ') from information_schema.columns where table_schema='public' and table_name='slack_channels'
+select 'profiles with email: ' || count(*) filter (where coalesce(email,'') <> '') || ' of ' || count(*) from public.profiles
 union all
-select 'slack_channels: ' || count(*) || ' rows, with event ' || count(event_id) from public.slack_channels
-union all
-select 'touch: ' || left(regexp_replace(pg_get_functiondef('public.messages_touch_conv'::regproc), '\s+', ' ', 'g'), 600)
-union all
-select 'other fn ' || p.proname || ': ' || left(regexp_replace(pg_get_functiondef(p.oid), '\s+', ' ', 'g'), 500)
-  from pg_trigger t join pg_proc p on p.oid = t.tgfoid where t.tgrelid = 'public.messages'::regclass and not t.tgisinternal and p.proname not in ('messages_touch_conv','messages_push_notify');
+select 'set replica allowed: ' || coalesce((select string_agg(privilege_type, ',') from information_schema.role_usage_grants limit 1), '?') || ' su=' || (select rolsuper::text from pg_roles where rolname = current_user) || ' user=' || current_user;
