@@ -254,7 +254,14 @@ export class NodeEditor {
       n.inputNames.forEach((name, i) => {
         const port = h('span', { class: 'ne-port in image', 'data-port': 'in' + i });
         ports.set('in' + i, port);
-        box.append(h('div', { class: 'ne-row' }, port, h('span', {}, name)));
+        const row = h('div', { class: 'ne-row' }, port, h('span', {}, name));
+        if (def.type === 'output' && n.inputCount > 1) {
+          // reorder the Output inputs: the wire (and the node's fader + bump number) moves with it
+          const mv = (d, t) => { const b = h('button', { class: 'ne-mini ne-mv', title: t, disabled: i + d < 0 || i + d >= n.inputCount }, d < 0 ? '▲' : '▼');
+            b.addEventListener('pointerdown', (e) => e.stopPropagation()); b.onclick = () => this.moveOutInput(n, i, d); return b; };
+          row.append(h('span', { class: 'ne-mvs' }, mv(-1, 'Move up (swaps with the input above; faders + bumps follow)'), mv(1, 'Move down (swaps with the input below; faders + bumps follow)')));
+        }
+        box.append(row);
       });
       if (def.multi) {
         const add = h('button', { class: 'ne-mini', title: 'Add an input', disabled: n.inputCount >= def.multi.max }, '+ input');
@@ -330,6 +337,23 @@ export class NodeEditor {
     return { el, ports, out: outPort, bars, val, prev };
   }
 
+  moveOutInput(n, i, d) {
+    const j = i + d;
+    if (j < 0 || j >= n.inputCount) return;
+    const pa = 'in' + i, pb = 'in' + j;
+    const moved = [];
+    for (const l of this.patch.links) {
+      if (l.to !== n.id) continue;
+      if (l.port === pa) { l.port = pb; moved.push([l.from, j]); } else if (l.port === pb) { l.port = pa; moved.push([l.from, i]); }
+    }
+    // a node wired straight into Output input k sits on fader k (+ bump k)
+    for (const [id, k] of moved) { const src = this.patch.nodes.get(id); if (src && src.type !== 'output' && this.patch.faders[k]) src.fader = k; }
+    this.patch.changed();
+    this.build();
+    this.app.mixMode = 'patch';
+    this.app.renderMixer();
+    this.app.renderInspector();
+  }
   setInputs(n, count) {
     this.patch.setInputCount(n.id, count);
     this.build();
