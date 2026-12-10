@@ -370,8 +370,7 @@ def main():
             if time.time() > DEADLINE:
                 break
         flush()
-        if newest:
-            db.execute("update public.conversations set last_message_at = greatest(coalesce(last_message_at, %s), %s) where id = %s", (newest, newest, cid))
+        # an existing channel keeps its place in the list (the history is already read); a new archived one got its date on creation
         done_chans[0] += 1
         progress('vyksta', name)
     print('\n'.join(plan), flush=True)
