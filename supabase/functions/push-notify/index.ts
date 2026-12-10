@@ -82,6 +82,8 @@ type Prefs = {
   gear?: boolean;
   leave?: boolean;
   muted?: string[];
+  // VIP: members whose chat messages always reach this member (past every switch, quiet hours, Netrukdyti, a muted chat)
+  vip?: string[];
   quiet?: { on?: boolean; from?: string; to?: string };
   // the member's own state in the app: "dnd" (Netrukdyti) – no notifications until `until` (or until changed)
   presence?: { st?: string; until?: string | null };
@@ -472,9 +474,11 @@ async function onMessage(uid: string, messageId: string, server = false) {
     );
     recipients = [...new Set(rows.map((r) => r.sender_id))];
   } else recipients = c.kind === "general" ? users.map((u) => u.id) : members;
-  const mentioned = mentionIds(m.body).filter((id) => id !== self && canSee(id));
+  // the members who made the sender their VIP: told always, in every chat they are in (a thread too)
+  const vip = guest ? [] : members.filter((id) => id !== self && canSee(id) && ((byId.get(id)!.notify_prefs ?? {}).vip ?? []).includes(uid));
+  const mentioned = mentionIds(m.body).filter((id) => id !== self && canSee(id) && !vip.includes(id));
   const pref = thread ? "threads" : c.kind === "channel" ? "group" : c.kind;
-  const to = recipients.filter((id) => id !== self && canSee(id) && !mentioned.includes(id) && wants(byId.get(id)!.notify_prefs, pref as never, c.id));
+  const to = recipients.filter((id) => id !== self && canSee(id) && !mentioned.includes(id) && !vip.includes(id) && wants(byId.get(id)!.notify_prefs, pref as never, c.id));
   const sender: Profile | undefined = guest ? ({ nickname: m.guest_name + " (per QR)" } as unknown as Profile) : byId.get(uid);
   const text = preview({ ...m, body: withNames(m.body, byId) });
   const where = c.kind === "direct" ? "" : c.kind === "general" ? "Bendras chatas" : "#" + (c.title || "kanalas");
@@ -486,7 +490,8 @@ async function onMessage(uid: string, messageId: string, server = false) {
   // @mentions reach the person even in a muted chat
   const mto = mentioned.filter((id) => wantsMention(byId.get(id)!.notify_prefs));
   const b = await sendTo(mto, { title: `${name(sender)} paminėjo tave${where ? " · " + where : ""}`, body: text, tag: "m-" + m.id, url });
-  return { sent: a.sent + b.sent, gone: a.gone + b.gone, mentioned: mto.length };
+  const v = await sendTo(vip, { title: `⭐ ${name(sender)}${thread ? " · gija" : ""}${where ? " · " + where : ""}`, body: text, tag: "vip-" + m.id, url });
+  return { sent: a.sent + b.sent + v.sent, gone: a.gone + b.gone + v.gone, mentioned: mto.length, vip: vip.length };
 }
 export function wantsMention(p: Prefs | null): boolean {
   const pr = p ?? {};
