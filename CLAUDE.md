@@ -122,3 +122,8 @@
   old `/?chatwin=1` moves to /chat); sw.js serves /chat like the app and sends chat notifications to an open /chat window.
   The separate installable „ES Chatas“ app and its sign-in by code (v902–v903) were REMOVED in v904 (the user changed their mind):
   no chat manifest / icons, no install bar or Parsisiųsti card. Function `app-login` and table `login_codes` stay unused – don't bring it back unasked.
+- Išdavimai / Paėmimai in the chat (v906, the user's wish): NO channel of its own per handover any more and NO handover rows in
+  Renginiai (`hvLink` makes none; the list filters `handoverId`). One channel `#isdavimai-paemimai` (`EQC_TITLE`, `eqcChannel`)
+  in the chat sidebar section „Išdavimai / Paėmimai“ (`eqcIs`: it + the older `isdavimas-*` channels). Each handover / pickup =
+  one message (`eqcHeadHv` / `eqcHeadRt`), its changes go into that message's thread (`eqcHv` status/dates diff via `eqcSnap`;
+  pickups: the history lines of `rtHistDiff` → `eqcRt`); the record keeps `eqcId` + `eqcMsg`; „💬 Chate“ = `eqcOpen`.
