@@ -5,7 +5,7 @@
 // Libraries from the CDN are left to the browser's own cache (going through this
 // worker they failed to load on some phones: the vote page stayed on „Kraunama…“).
 // Data (Supabase) is never cached here.
-const CACHE = 'es-app-v904';
+const CACHE = 'es-app-v905';
 const SHELL = ['./vendor/supabase-2.117.2.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png', './icons/badge-96.png', './fonts/Barlow-Regular.woff2', './fonts/Barlow-Medium.woff2'];
 
 // Cloudflare Pages redirects /index.html to /: a redirected response can't answer a page load (the browser shows
@@ -131,7 +131,9 @@ self.addEventListener('push', e=>{
       data: {url: d.url || './', kind: 'dial'}, actions: [{action: 'dial', title: '📞 Skambinti'}]
     });
     return self.registration.showNotification(title, Object.assign({
-      body: d.body || '', tag: d.tag || 'es', renotify: true,
+      // iPhone has no „renotify“: a notice with the same tag (the same chat) replaced the last one silently – the locked
+      // phone showed only the first message; there every message gets its own notice
+      body: d.body || '', tag: IOS && d.kind!=='call' ? (d.tag || 'es') + '-' + Date.now() : (d.tag || 'es'), renotify: true,
       ...NOTE_ICONS,
       data: {url: d.url || './', kind: d.kind || '', meet: d.meet || '', call: d.call_id || ''}
     }, call ? {
