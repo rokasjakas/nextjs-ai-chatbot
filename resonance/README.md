@@ -174,6 +174,10 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - 12 naujų generatorių pagal video (1 dalis): Eye Field, Point Cloud Passage, Overgrown Garden, Glitch Columns, Red Ink Fall, Resonance Sphere, Pathfinder Core, ASCII Glitch, String Creature, Halftone Squares, Blue Circuit Blocks, Red Eye Landscape
 - 14 naujų generatorių pagal video (2 dalis): Hand Photo Cards, Blue Ink Bubbles, Skin Collage, Blue Windows, Chromatic Dream, Doodle Eyes, Gradient Capsule, Ember Head, Scope Rings, Liquid Bubbles, Chladni Plate, Red Cross Flow, Hand Painted, Red CRT Star
 - 0.6.59: 15 naujų generatorių pagal video (3 dalis): tamsi gėlė, šviesos spinduliai, mėlynos bangų linijos, prizmės juostos, trikampių spiečius, dūmų šokėja, Dream HUD, juodosios skylės eskizas, šviesos lankai, stiklinis žiedas, retro gardelė, žydras tinklas, morfinė kolona, figūrų ratas, alkoholinis rašalas
+- 0.6.60: nauji 3D modeliai visiems 3D generatoriams: šokėja ir žmogus (su rigging, galima jų pačių poza „Model's own pose“), kaukolė, kuri išsiskleidžia į kaulus (Explode: slankiklis, kick, bass, level, atsidaro/užsidaro kas N taktų), rožė, akies obuolys, 12 kaukių su spalvomis
+- 0.6.60: naujas generatorius „Model Showcase“ (pagal ausinių video): bet kuris 3D modelis ant šviesaus studijos fono, siluetas su šviesos aureole, fokuso šuoliai per kick, trys kortelės, veidrodinė pora, stambus planas, rentgeno / brėžinio išvaizda; vėliau pridėti modeliai atsiranda patys
+- 0.6.60: Human Body nauja išvaizda „Nebula smoke“ (figūra iš švytinčių dūmų ir žvaigždžių)
+- 0.6.60: Eye Field: akys susiburia kas N taktų, rainelės spalva keičiasi kai akys susiliečia / su kiekvienu susibūrimu / kas taktą (natūralios arba ryškios spalvos)
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

@@ -28,23 +28,47 @@ export const VIDEO_GENERATORS = [
       P('count', 'Eyes', 6, 28, 22, { int: true }), P('speed', 'Drift', 0, 1, 0.15), P('size', 'Size', 0.3, 2, 1),
       P('look', 'Look around', 0, 1, 0.6), P('veins', 'Veins', 0, 1, 0.6), P('sky', 'Sky brightness', 0, 1.5, 1),
       P('jerk', 'Look jump on beat', 0, 1, 0.5), P('grain', 'Film grain', 0, 1, 0.35), P('pupil', 'Pupil by bass', 0, 1, 0.5),
+      { key: 'ccMode', label: 'Iris colour change', min: 0, max: 3, value: 1, int: true, options: [[0, 'Off'], [1, 'When eyes touch'], [2, 'With each gathering'], [3, 'Every beat']] },
+      P('gather', 'Gather together', 0, 1, 0.6), P('gatherN', 'Gather every N beats', 1, 32, 8, { int: true }),
+      { key: 'ccPal', label: 'New colours', min: 0, max: 1, value: 0, int: true, options: [[0, 'Natural eyes'], [1, 'Vivid (any hue)']] },
     ],
     frag: F(`
+vec3 eyePos(float fi, float t, float L, float g){
+  vec3 c = vec3((hash1(fi*3.1) - 0.5)*10.0, (hash1(fi*5.7) - 0.5)*6.5, 1.8 + mod(hash1(fi*7.3)*L - t*uP[1]*2.0, L));
+  c.xy += vec2(sin(t*0.3 + fi), cos(t*0.25 + fi*1.7))*0.3;
+  // gathered: a tight clump in front of the camera
+  vec3 q = vec3((hash1(fi*13.7) - 0.5)*3.2, (hash1(fi*17.3) - 0.5)*2.0, 4.5 + hash1(fi*19.1)*3.0);
+  q.xy += vec2(sin(t*0.5 + fi), cos(t*0.4 + fi))*0.15;
+  return mix(c, q, g); }
+float eyeR(float fi){ return (0.5 + 1.0*hash1(fi*11.1))*uP[2]; }
 void main(){
   vec2 p = centered();
   float t = uTime;
   vec3 ro = vec3(0.0);
   vec3 rd = normalize(vec3(p*0.55, 1.0));
   int N = int(uP[0] + 0.5);
+  // gathering: every N beats the eyes crowd together, then drift apart again
+  float GN = max(uP[11], 1.0), cyc = floor(uBeats/GN), ph = fract(uBeats/GN);
+  float g = uP[10]*smoothstep(0.0, 0.35, ph)*smoothstep(1.0, 0.65, ph);
   float L = 16.0, best = 1e9, bi = 0.0, br = 1.0; vec3 bc = vec3(0.0);
   for(int i = 0; i < 28; i++){
     if(i >= N) break;
     float fi = float(i);
-    vec3 c = vec3((hash1(fi*3.1) - 0.5)*10.0, (hash1(fi*5.7) - 0.5)*6.5, 1.8 + mod(hash1(fi*7.3)*L - t*uP[1]*2.0, L));
-    c.xy += vec2(sin(t*0.3 + fi), cos(t*0.25 + fi*1.7))*0.3;
-    float r = (0.5 + 1.0*hash1(fi*11.1))*uP[2];
+    vec3 c = eyePos(fi, t, L, g);
+    float r = eyeR(fi);
     vec3 oc = ro - c; float b = dot(oc, rd); float h = b*b - dot(oc, oc) + r*r;
     if(h > 0.0){ float d = -b - sqrt(h); if(d > 0.0 && d < best){ best = d; bc = c; bi = fi; br = r; } }
+  }
+  // how much the hit eye touches the others
+  float touch = 0.0;
+  int cm = int(uP[9] + 0.5);
+  if(best < 1e8 && cm == 1){
+    for(int i = 0; i < 28; i++){
+      if(i >= N) break;
+      float fi = float(i); if(fi == bi) continue;
+      float d = length(eyePos(fi, t, L, g) - bc) - eyeR(fi) - br;
+      touch = max(touch, smoothstep(0.35, -0.05, d));
+    }
   }
   vec3 sky = mix(vec3(0.70, 0.74, 0.79), vec3(0.83, 0.86, 0.89), clamp(p.y*0.4 + 0.5, 0.0, 1.0))*uP[5];
   vec3 col = sky;
@@ -63,6 +87,13 @@ void main(){
     float th = atan(dot(n, ty), dot(n, tx));
     float k = hash1(bi*9.3);
     vec3 ic = k < 0.3 ? vec3(0.30, 0.38, 0.20) : k < 0.5 ? vec3(0.62, 0.38, 0.10) : k < 0.8 ? vec3(0.27, 0.28, 0.28) : vec3(0.32, 0.42, 0.36);
+    // iris colour changes: while touching another eye / with each gathering / every beat
+    float ev = cm == 2 ? cyc + step(0.5, ph) : cm == 3 ? floor(uBeats) : 0.0;
+    float hk = hash1(bi*7.7 + ev*13.1);
+    vec3 alt = uP[12] < 0.5 ? (hk < 0.25 ? vec3(0.30, 0.38, 0.20) : hk < 0.5 ? vec3(0.62, 0.38, 0.10) : hk < 0.75 ? vec3(0.20, 0.30, 0.45) : vec3(0.32, 0.42, 0.36))
+                           : hsv(hk, 0.8, 0.75);
+    if(cm == 1) ic = mix(ic, uP[12] < 0.5 ? vec3(0.62, 0.38, 0.10) : hsv(hash1(bi*3.3 + 5.0), 0.85, 0.8), touch);
+    else if(cm >= 2 && (cm == 3 || ev > 0.0)) ic = alt;
     float fib = noise(vec2(th*9.0, rr*3.0 + bi))*0.55 + noise(vec2(th*38.0, rr*7.0 + bi))*0.45;
     vec3 iris = ic*(0.45 + 0.95*fib)*(0.65 + 0.55*rr);
     iris += ic*0.6*smoothstep(0.38, 0.5, rr)*smoothstep(0.7, 0.52, rr);

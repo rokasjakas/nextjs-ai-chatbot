@@ -5,13 +5,14 @@
 // rim + part id, muscles / bones of the anatomy model, glowing vessel and nerve lines) and finished by one of
 // several looks: rim-lit silhouette, light veins, cyber plating, x-ray, shaded, starry white, pixel dissolve.
 import { Program, FULLSCREEN_VS, createTexture } from './gl.js';
+import { EXTRA_MODELS, MODEL_EXTRA0 } from './models3d.js';
 
 const P = (key, label, min, max, value, extra = {}) => ({ key, label, min, max, value, ...extra });
 const OPT = (key, label, options, value = 0, extra = {}) => ({ key, label, min: 0, max: options.length - 1, value, int: true, options: options.map((o, i) => [i, o]), ...extra });
 
-export const BODY_MODELS = ['Man (anatomy)', 'Mannequin (male)', 'Wooden mannequin (female)', 'Wooden mannequin (male)', 'Head (digital face)', 'Face mask', 'Hand', 'Robot (woman)'];
-const MODEL_KEYS = ['anatomy', 'mannequin', 'woodF', 'woodM', 'head', 'face', 'hand', 'robot'];
-export const BODY_LOOKS = ['Solid + rim light', 'Light veins', 'Cyber plating', 'X-ray', 'Shaded 3D', 'Starry white', 'Pixel dissolve', 'Model colours (robot)'];
+export const BODY_MODELS = ['Man (anatomy)', 'Mannequin (male)', 'Wooden mannequin (female)', 'Wooden mannequin (male)', 'Head (digital face)', 'Face mask', 'Hand', 'Robot (woman)', ...EXTRA_MODELS.map((m) => m.name)];
+const MODEL_KEYS = ['anatomy', 'mannequin', 'woodF', 'woodM', 'head', 'face', 'hand', 'robot', ...EXTRA_MODELS.map((m) => m.key)];
+export const BODY_LOOKS = ['Solid + rim light', 'Light veins', 'Cyber plating', 'X-ray', 'Shaded 3D', 'Starry white', 'Pixel dissolve', 'Model colours (textured models)', 'Nebula smoke'];
 
 // ---------------------------------------------------------------- poses
 // every limb segment is a direction in the body frame: [abduction (sideways, away from the body), forward] degrees;
@@ -95,15 +96,40 @@ function boneM(R, J, Jw) {
 const dir = (a, f, s) => [s * Math.sin(a * D2R) * Math.cos(f * D2R), -Math.cos(a * D2R) * Math.cos(f * D2R), Math.sin(f * D2R)];
 
 // models without a skeleton (hand, head, face mask) move as one piece: tilt / turn / roll and a motion
-export const STATIC_IDX = [4, 5, 6];            // BODY_MODELS that are rigid
-export const RIGGED_IDX = [0, 1, 2, 3, 7];
+const xIdx = (f) => EXTRA_MODELS.map((m, i) => (f(m) ? MODEL_EXTRA0 + i : -1)).filter((i) => i >= 0);
+export const STATIC_IDX = [4, 5, 6, ...xIdx((m) => !m.rig)];            // BODY_MODELS that are rigid
+export const RIGGED_IDX = [0, 1, 2, 3, 7, ...xIdx((m) => m.rig)];
+export const PARTS_IDX = xIdx((m) => m.parts);                          // models that come apart (explode)
 export const STATIC_MOTIONS = ['Still', 'Sway', 'Nod', 'Float', 'Spin', 'Beat bounce', 'Wave', 'Look around', 'Shake on kick', 'Tilt on beat'];
 export const staticParams = (sec = 'Model motion') => [
   OPT('smotion', 'Motion', STATIC_MOTIONS, 1, { sec, models: STATIC_IDX }),
   P('samt', 'Motion amount', 0, 2, 1, { models: STATIC_IDX }), P('sspeed', 'Motion speed', 0, 4, 1, { models: STATIC_IDX }),
   P('stilt', 'Tilt (forward / back °)', -90, 90, 0, { models: STATIC_IDX }), P('sturn', 'Turn (°)', -180, 180, 0, { models: STATIC_IDX }),
   P('sroll', 'Roll (side °)', -90, 90, 0, { models: STATIC_IDX }),
+  P('explode', 'Explode (pieces apart)', 0, 2, 0, { models: PARTS_IDX }),
+  OPT('explOn', 'Explode on', ['Slider only', 'Kick', 'Bass', 'Level', 'Open / close every N beats', 'Breathing (slow)'], 0, { models: PARTS_IDX }),
+  P('explN', 'Every N beats', 1, 32, 4, { int: true, models: PARTS_IDX }), P('explSpin', 'Pieces tumble', 0, 2, 0.5, { models: PARTS_IDX }),
 ];
+// static models: the rigid bone, and for models that come apart one bone per piece group, pushed out along its
+// direction from the centre (and tumbling a little)
+export function staticBones(m, prm, t, a, bones) {
+  const S = staticBone(prm, t, a);
+  bones[0] = S;
+  if (!m.explode) return;
+  const mo = Math.round(prm.explOn ?? 0), N = Math.max(1, prm.explN ?? 4);
+  let e = prm.explode ?? 0;
+  if (mo === 1) e *= Math.exp(-(a.kickT ?? 9) * 4);
+  else if (mo === 2) e *= Math.min(1, (a.bass ?? 0) * 1.6);
+  else if (mo === 3) e *= Math.min(1, (a.level ?? 0) * 2);
+  else if (mo === 4) { const ph = ((a.clock || t * 2) / N) % 2; e *= ph < 1 ? 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, ph * 2)) : 0.5 + 0.5 * Math.cos(Math.PI * Math.min(1, (ph - 1) * 2)); }
+  else if (mo === 5) e *= 0.5 - 0.5 * Math.cos(t * 0.8);
+  const sp = (prm.explSpin ?? 0.5) * e;
+  for (const g of m.explode) {
+    const d = g.d, c = g.c, k = e * 45;
+    const R = R3.mul(R3.y(sp * g.r[0]), R3.x(sp * g.r[1]));
+    bones[g.bone] = mul(S, boneM(R, c, [c[0] + d[0] * k, c[1] + d[1] * k, c[2] + d[2] * k]));
+  }
+}
 export function staticBone(prm, t, a) {
   const mo = Math.round(prm.smotion ?? 1), A = prm.samt ?? 1, T = t * (prm.sspeed ?? 1);
   const k = Math.exp(-(a.kickT ?? 9) * 7), bt = (a.clock || t * 2);
@@ -239,6 +265,27 @@ void main(){
   vec2 px = 1.0/uRes;
   vec2 uv = vUv;
   float cellA = 1.0, cellShade = 1.0;
+  if(look == 8){
+    // nebula smoke: the figure dissolves into glowing smoke that drifts upward, stars behind
+    vec2 w = vec2(noise(vUv*6.0 + vec2(0.0, -uTime*0.4)), noise(vUv*6.0 + vec2(5.2, -uTime*0.35))) - 0.5;
+    vec2 w2 = vec2(noise(vUv*18.0 - uTime*0.6), noise(vUv*18.0 + 3.1 - uTime*0.5)) - 0.5;
+    vec2 q = vUv + w*0.05 + w2*0.012;
+    float d = 0.0;
+    for(int i = 0; i < 12; i++){ float a = float(i)*0.5236; vec2 dd = vec2(cos(a), sin(a));
+      d += texture(uG0, q + dd*px*6.0).r + texture(uG0, q + dd*px*20.0 + w*0.03).r*0.6 + texture(uG0, q + dd*px*45.0 + w*0.06 + vec2(0.0, -0.02)).r*0.35; }
+    d /= 12.0*1.95;
+    float core = texture(uG0, q).r;
+    float n = noise(vUv*9.0 + w*3.0 - vec2(0.0, uTime*0.5))*0.6 + noise(vUv*25.0 - uTime*0.3)*0.4;
+    float n2 = noise(vUv*40.0 + w*6.0 - vec2(0.0, uTime*0.8));
+    float D = (core*0.4 + d*0.75)*(0.2 + 1.1*n*n + 0.3*n2);
+    vec3 c1 = hsv(uHue, 0.6, 1.0), c2 = hsv(uHue - 0.08, 0.35, 1.0);
+    vec3 col = mix(c1*0.45, c2*0.8, n)*D*(1.0 + uKick*0.4)*(0.5 + uLines*0.3);
+    col += vec3(0.95, 0.95, 1.0)*smoothstep(0.7, 1.2, D)*0.35;
+    vec2 sc = floor(vUv*uRes/3.0);
+    float star = step(0.996, hash(sc))*(0.5 + 0.5*sin(uTime*3.0 + hash(sc + 1.0)*30.0))*uGlow*0.5;
+    col += star;
+    o = vec4(col, clamp(max(D*1.2, star), 0.0, 1.0)); return;
+  }
   if(look == 6){
     // pixel dissolve: square cells; on the right side they break off and drift away
     float cs = 14.0;
@@ -559,7 +606,7 @@ export { loadAsset as loadBodyAsset };
 const STATIC_P = {};
 function loadStatic(key) {
   if (STATIC_P[key]) return STATIC_P[key];
-  const idx = { head: 4, face: 5, hand: 6, robot: 7 }[key];
+  const idx = MODEL_KEYS.indexOf(key), ex = EXTRA_MODELS.find((e) => e.key === key);
   STATIC_P[key] = Promise.all([loadAsset(), import('./models3d.js').then((M) => M.loadModel(idx))]).then(([hdr, mesh]) => {
     const ref = hdr.models.find((x) => x.name === 'mannequin');
     const n = mesh.V.length / 3, posA = new Int16Array(n * 3), bwA = new Uint8Array(n * 4);
@@ -567,14 +614,57 @@ function loadStatic(key) {
       posA[i * 3] = Math.round(mesh.V[i * 3] * 85 * 100); posA[i * 3 + 1] = Math.round((mesh.V[i * 3 + 1] + 1) * 85 * 100); posA[i * 3 + 2] = Math.round(mesh.V[i * 3 + 2] * 85 * 100);
       bwA[i * 4 + 3] = 1;
     }
-    if (key === 'robot') return robotModel(hdr, mesh);
+    if (key === 'robot') return rigModel(hdr, mesh, 'robot', ROBOT_J);
+    if (ex?.rig) return rigModel(hdr, mesh, key, RIGS[key]);
     const m = { name: key, joints: ref.joints, rest: ref.rest, y0: 0, y1: 170, static: true,
-      layers: [{ name: 'skin', type: 'tri', posA, idxA: mesh.F, bwA, verts: n, count: mesh.F.length, u32: true }] };
+      layers: [{ name: 'skin', type: 'tri', posA, idxA: mesh.F, bwA, colA: mesh.C ? Uint8Array.from(mesh.C) : undefined, verts: n, count: mesh.F.length, u32: true }] };
+    if (ex?.parts && mesh.PART) partBones(m, mesh, posA, bwA);
     hdr.models.push(m);
     return m;
   });
   return STATIC_P[key];
 }
+
+// a model in pieces (the skull's bones): the pieces are grouped onto bones 1..15 (the smallest piece joins the
+// piece nearest to it until 15 are left); each group flies out from the centre along its own direction
+function partBones(m, mesh, posA, bwA) {
+  const n = posA.length / 3, np = (mesh.parts?.length || 1);
+  const sum = Array.from({ length: np }, () => [0, 0, 0, 0]);
+  for (let i = 0; i < n; i++) { const s = sum[mesh.PART[i]]; s[0] += posA[i * 3] / 100; s[1] += posA[i * 3 + 1] / 100; s[2] += posA[i * 3 + 2] / 100; s[3]++; }
+  let groups = sum.map((s, k) => ({ parts: [k], n: s[3], c: s[3] ? [s[0] / s[3], s[1] / s[3], s[2] / s[3]] : [0, 0, 0] })).filter((g) => g.n);
+  while (groups.length > 15) {
+    groups.sort((a, b) => b.n - a.n);
+    const g = groups.pop();
+    let bi = 0, bd = 1e9;
+    groups.forEach((h, k) => { const d = Math.hypot(h.c[0] - g.c[0], h.c[1] - g.c[1], h.c[2] - g.c[2]); if (d < bd) { bd = d; bi = k; } });
+    const h = groups[bi], t = h.n + g.n;
+    h.c = h.c.map((x, j) => (x * h.n + g.c[j] * g.n) / t); h.n = t; h.parts.push(...g.parts);
+  }
+  let cx = 0, cy = 0, cz = 0, tn = 0;
+  for (const g of groups) { cx += g.c[0] * g.n; cy += g.c[1] * g.n; cz += g.c[2] * g.n; tn += g.n; }
+  const C = [cx / tn, cy / tn, cz / tn], boneOf = new Uint8Array(np);
+  m.explode = groups.map((g, k) => {
+    g.parts.forEach((p) => { boneOf[p] = k + 1; });
+    const d = norm(sub(g.c, C)), h = (x) => { const s = Math.sin(x * 127.1) * 43758.5; return (s - Math.floor(s)) * 2 - 1; };
+    return { bone: k + 1, c: g.c, d, r: [h(k + 1.3), h(k + 7.7)] };
+  });
+  for (let i = 0; i < n; i++) { const b = boneOf[mesh.PART[i]]; bwA[i * 4] = b; bwA[i * 4 + 1] = b; bwA[i * 4 + 2] = 0; }
+}
+
+// joints of the rigged model files (cm, feet at 0, measured on each model; +x is the figure's left, it faces +z)
+const RIGS = {
+  dancer: { root: [0, 52, 32], waist: [0, 75.6, 37.8], chest: [-1.7, 94, 30], neck: [-5, 102.5, 18.5], top: [-8.4, 117.6, -4],
+    shL: [11.8, 98, 32], elL: [17.6, 115, 42], wrL: [16.8, 132, 55.4], tipL: [16.8, 137, 67],
+    shR: [-14.3, 100.8, 27.7], elR: [-16, 130, 32], wrR: [-11.8, 157, 34.4], tipR: [-10, 167, 36],
+    hipL: [6.7, 46, 30], knL: [5, 31, -18.5], anL: [4.2, 11.8, -52], toeL: [4.2, 1.7, -67],
+    hipR: [-6.7, 46, 35], knR: [-7.6, 11.8, 47], anR: [-4.2, 8.4, 0], toeR: [-4.2, 2.5, -16.8] },
+  man2: { root: [0, 90.7, 0], waist: [0, 105, 0], chest: [0, 122, 0], neck: [0, 143, 0], top: [0, 168, 0],
+    shL: [16.8, 136, -1.7], elL: [37, 108.4, -3.4], wrL: [45, 87.4, 0], tipL: [46, 75.6, 1.7],
+    shR: [-16.8, 136, -1.7], elR: [-37, 108.4, -3.4], wrR: [-45, 87.4, 0], tipR: [-46, 75.6, 1.7],
+    hipL: [8.4, 86.5, 0], knL: [8.4, 42, 1.7], anL: [10, 8.4, -2.5], toeL: [11, 1.7, 10],
+    hipR: [-8.4, 86.5, 0], knR: [-8.4, 42, 1.7], anR: [-10, 8.4, -2.5], toeR: [-11, 1.7, 10],
+    rad: [12, 10, 8.5, 6, 7, 4.8, 4.5, 7, 4.8, 4.5, 8.5, 5.5, 4, 8.5, 5.5, 4] },
+};
 
 // the robot: a standing figure without a skeleton, rigged here onto the body rig (joints measured on the model,
 // cm, feet at 0): every vertex goes to the nearest limb (distance in units of that limb's thickness, so the
@@ -584,14 +674,15 @@ const ROBOT_J = {
   shL: [14, 132, -5], elL: [17, 108, -7.5], wrL: [19.3, 84, -2.5], tipL: [18, 70, -1.5],
   shR: [-14, 132, -5], elR: [-17, 108, -7.5], wrR: [-19.3, 84, -2.5], tipR: [-18, 70, -1.5],
   hipL: [7.5, 86, -3], knL: [6.5, 47, -5.5], anL: [6.5, 9, -7], toeL: [6.5, 1, 7],
-  hipR: [-7.5, 86, -3], knR: [-6.5, 47, -5.5], anR: [-6.5, 9, -7], toeR: [-6.5, 1, 7],
+  hipR: [-7.5, 86, -3], knR: [-6.5, 47, -5.5], anR: [-6.5, 9, -7], toeR: [-6.5, 1, 7], top: [0, 168, -2],
 };
-function robotModel(hdr, mesh) {
-  const J = ROBOT_J, top = [0, 168, -2];
+function rigModel(hdr, mesh, name, J) {
+  const top = J.top;
   // bone: [from, to, radius, parent]
   const B = [[J.root, J.waist, 12, -1], [J.waist, J.chest, 10, 0], [J.chest, J.neck, 11, 1], [J.neck, top, 7, 2],
     [J.shL, J.elL, 4.2, 2], [J.elL, J.wrL, 4, 4], [J.wrL, J.tipL, 4.5, 5], [J.shR, J.elR, 4.2, 2], [J.elR, J.wrR, 4, 7], [J.wrR, J.tipR, 4.5, 8],
     [J.hipL, J.knL, 7.5, 0], [J.knL, J.anL, 5, 10], [J.anL, J.toeL, 4, 11], [J.hipR, J.knR, 7.5, 0], [J.knR, J.anR, 5, 13], [J.anR, J.toeR, 4, 14]];
+  if (J.rad) J.rad.forEach((r, k) => { B[k][2] = r; });
   const segD = (p, a, b) => {
     const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], ap = [p[0] - a[0], p[1] - a[1], p[2] - a[2]];
     const t = Math.max(0, Math.min(1, (ab[0] * ap[0] + ab[1] * ap[1] + ab[2] * ap[2]) / (ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2])));
@@ -642,8 +733,8 @@ function robotModel(hdr, mesh) {
   const keep = [];
   for (let t = 0; t < F.length; t += 3) { const a = lab[F[t]], b = lab[F[t + 1]], c = lab[F[t + 2]]; if (rel(a, b) && rel(b, c) && rel(a, c)) keep.push(F[t], F[t + 1], F[t + 2]); }
   const idxA = Uint32Array.from(keep);
-  const m = { name: 'robot', joints: J, rest: restVec(J), y0: 0, y1: 168,
-    layers: [{ name: 'skin', type: 'tri', posA, idxA, bwA, colA: col, verts: n, count: idxA.length, u32: true }] };
+  const m = { name, joints: J, rest: restVec(J), y0: 0, y1: 168,
+    layers: [{ name: 'skin', type: 'tri', posA, idxA, bwA, colA: mesh.C ? col : undefined, verts: n, count: idxA.length, u32: true }] };
   hdr.models.push(m);
   return m;
 }
@@ -743,7 +834,8 @@ export class HumanBody {
 
   // pose vector for this frame from the pose / motion settings
   _animate(prm, a, dt, mdl) {
-    const base = PV[POSE_KEYS[Math.round(prm.pose ?? 1)]] || PV.palms;
+    const pi = Math.round(prm.pose ?? 1);
+    const base = pi === 7 && mdl?.rest ? mdl.rest : PV[POSE_KEYS[pi]] || PV.palms;   // 7: the model's own pose
     const mo = Math.round(prm.motion ?? 1);
     // motion speed: free motions (walk, run, wave...) run faster / slower; beat motions stay on the beat and
     // move twice / half as often (the speed is snapped to x0.25 .. x4); 0 = frozen in place
@@ -925,7 +1017,7 @@ export class HumanBody {
       // boil: every stop-motion frame the joints wobble a little, like a redrawn frame
       const v = PV[key].map((x, j) => x + (hs(frame * 1.31 + j * 7.7 + i * 31.1) - 0.5) * 7 * boil);
       const bones = rigPose(m.joints, v);
-      if (m.static) bones[0] = staticBone(prm, this.t + i * 1.7, a);
+      if (m.static) staticBones(m, prm, this.t + i * 1.7, a, bones);
       figs.push({ bones, v });
     }
     const sc = (prm.scale ?? 1) * (nf === 3 ? 0.72 : nf === 2 ? 0.8 : 1);
@@ -1005,7 +1097,7 @@ export class HumanBody {
     const rest = m.rest;
     // pose vectors are absolute directions; joints come from the model, so pass them straight
     const bones = rigPose(m.joints, v, off);
-    if (m.static) bones[0] = staticBone(prm, this.t, a);
+    if (m.static) staticBones(m, prm, this.t, a, bones);
     const BB = new Float32Array(256);
     for (let i = 0; i < 16; i++) BB.set(bones[i] || ident(), i * 16);
     void rest;
@@ -1121,7 +1213,7 @@ export const BODY_GENERATOR = {
   id: 'silhouette', name: 'Human Body (3D silhouette)', particles: true,
   params: [
     OPT('model', 'Model', BODY_MODELS, 1),
-    OPT('pose', 'Pose', ['Standing', 'Palms out', 'Arms open (floating)', 'Arms raised', 'T-pose', 'Hands on hips', 'Arms crossed'], 1, { models: RIGGED_IDX }),
+    OPT('pose', 'Pose', ['Standing', 'Palms out', 'Arms open (floating)', 'Arms raised', 'T-pose', 'Hands on hips', 'Arms crossed', "Model's own pose (as built)"], 1, { models: RIGGED_IDX }),
     OPT('motion', 'Motion', ['Still', 'Breathing', 'Walk cycle', 'Run', 'Dance on kick', 'Floating', 'Wave hand', 'Arms up on beat', 'Jumping jacks (beat)', 'Head bang (beat)', 'Side sway (beat)', 'Robot (beat)', 'Arm circles'], 1, { models: RIGGED_IDX }),
     P('mspeed', 'Motion speed', 0, 4, 1, { models: RIGGED_IDX }),
     ...staticParams('Model motion (hand / head / face)').map((d, i) => (i ? d : { ...d, sec: null })),
