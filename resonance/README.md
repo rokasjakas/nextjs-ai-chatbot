@@ -172,6 +172,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Human Body: running lights spalva (taip pat balta) keičia tik pačias bėgančias linijas, nebe visą vaizdą; nauja „Saturation“
 - Spalvos: pasirinkus baltą ar pilką spalvą, keičiasi tik tos spalvos elementai, o ne visas vaizdas
 - 12 naujų generatorių pagal video (1 dalis): Eye Field, Point Cloud Passage, Overgrown Garden, Glitch Columns, Red Ink Fall, Resonance Sphere, Pathfinder Core, ASCII Glitch, String Creature, Halftone Squares, Blue Circuit Blocks, Red Eye Landscape
+- 14 naujų generatorių pagal video (2 dalis): Hand Photo Cards, Blue Ink Bubbles, Skin Collage, Blue Windows, Chromatic Dream, Doodle Eyes, Gradient Capsule, Ember Head, Scope Rings, Liquid Bubbles, Chladni Plate, Red Cross Flow, Hand Painted, Red CRT Star
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**
