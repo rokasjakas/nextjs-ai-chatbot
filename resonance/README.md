@@ -178,6 +178,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - 0.6.60: naujas generatorius „Model Showcase“ (pagal ausinių video): bet kuris 3D modelis ant šviesaus studijos fono, siluetas su šviesos aureole, fokuso šuoliai per kick, trys kortelės, veidrodinė pora, stambus planas, rentgeno / brėžinio išvaizda; vėliau pridėti modeliai atsiranda patys
 - 0.6.60: Human Body nauja išvaizda „Nebula smoke“ (figūra iš švytinčių dūmų ir žvaigždžių)
 - 0.6.60: Eye Field: akys susiburia kas N taktų, rainelės spalva keičiasi kai akys susiliečia / su kiekvienu susibūrimu / kas taktą (natūralios arba ryškios spalvos)
+- 0.6.61: Skin Collage perdarytas: fragmentai dabar iš tikrų 3D modelių (besisukanti ranka + judantis žmogus) su odos šešėliais, iškarpos, ištempti ruožai, tinklelis; galima pasirinkti abu modelius (Model A / B), fragmentų priartinimą ir ištempimą
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

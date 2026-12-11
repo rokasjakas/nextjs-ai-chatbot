@@ -158,3 +158,104 @@ export const SHOWCASE_GENERATOR = {
     ...staticParams(),
   ],
 };
+
+// Skin Collage (from the hand-fragment video): real 3D bodies from the model library (a turning hand and a
+// moving figure) rendered with skin shading, then cut into rectangles that are copied, shifted, scaled and
+// smeared across a thin grid on black; the arrangement reshuffles every N beats.
+const SKIN_FS = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 o;
+uniform sampler2D uA, uB; uniform vec2 uRes; uniform float uTime, uSeg, uN, uGrid, uSpread, uTone, uGlitch, uSmear, uKick, uZoom;
+float h1(float n){ return fract(sin(n*12.9898)*43758.5453); }
+float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7)))*43758.5453); }
+float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0 - 2.0*f);
+  return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
+// shaded grey -> skin (deep reddish shadows, pink mids, pale highlights), pores and a little mottling
+vec3 skin(vec4 s, vec2 uv){
+  float l = clamp((dot(s.rgb, vec3(0.333)) - 0.12)*1.35, 0.0, 1.0); l = l*l*(3.0 - 2.0*l);
+  vec3 sh = mix(vec3(0.28, 0.16, 0.17), vec3(0.36, 0.22, 0.2), uTone);
+  vec3 md = mix(vec3(0.6, 0.44, 0.46), vec3(0.7, 0.5, 0.45), uTone);
+  vec3 hi = mix(vec3(0.86, 0.74, 0.74), vec3(0.92, 0.8, 0.72), uTone);
+  vec3 c = l < 0.5 ? mix(sh, md, l*2.0) : mix(md, hi, (l - 0.5)*2.0);
+  c *= 0.97 + 0.05*vn(uv*uRes/1.5);
+  c *= 0.94 + 0.1*vn(uv*7.0);
+  return c; }
+void main(){
+  vec2 uv = vUv; float ar = uRes.x/uRes.y;
+  vec2 p = (uv - 0.5)*vec2(ar, 1.0);
+  vec3 col = vec3(0.0);
+  // the base figure (partly), as in the video the whole thing is built from fragments
+  float N = uN;
+  for(int i = 0; i < 48; i++){
+    float fi = float(i); if(fi >= N) break;
+    float s = uSeg*7.13 + fi*3.71;
+    vec2 c = (vec2(h1(s), h1(s + 1.3)) - 0.5)*vec2(ar*0.75, 0.8)*uSpread*(0.4 + 0.6*h1(s + 9.0));
+    vec2 sz = vec2(0.02 + 0.22*pow(h1(s + 2.1), 1.6), 0.02 + 0.24*pow(h1(s + 3.3), 1.6));
+    if(h1(s + 4.4) < 0.25) sz.y *= 0.15;      // thin slivers
+    if(h1(s + 4.9) < 0.15) sz.x *= 0.12;
+    vec2 q = p - c;
+    vec2 gq = abs(q) - sz;
+    float inside = step(max(gq.x, gq.y), 0.0);
+    // grid / frame lines around every fragment (also the empty ones)
+    float px = 1.0/uRes.y;
+    float fr = (1.0 - smoothstep(0.0, px*1.2, abs(max(gq.x, gq.y))));
+    col = mix(col, vec3(0.22, 0.2, 0.21), fr*uGrid*0.45*(1.0 - inside*0.5));
+    if(inside < 0.5) continue;
+    // which body, where from, how big
+    float src = h1(s + 5.5);
+    vec2 off = (vec2(h1(s + 6.1), h1(s + 6.7)) - 0.5)*0.35*uSpread;
+    float zm = mix(0.55, 1.5, pow(h1(s + 7.7), 1.5))*uZoom;
+    vec2 lq = q/zm + c*0.25 + off;
+    if(h1(s + 8.1) < uSmear*0.5){ // smear: one column / row stretched across the fragment
+      if(h1(s + 8.3) < 0.5) lq.x = c.x*0.25 + off.x + sz.x*0.3; else lq.y = c.y*0.25 + off.y;
+    }
+    vec2 suv = lq/vec2(ar, 1.0) + 0.5;
+    vec4 t = src < 0.5 ? texture(uA, suv) : texture(uB, suv);
+    if(t.a < 0.05) { if(h1(s + 10.0) < 0.35) col = mix(col, skin(vec4(vec3(0.55 + 0.3*vn(q*3.0 + fi)), 1.0), uv), 0.95); continue; }
+    vec3 sk = skin(t, suv);
+    if(h1(s + 9.9) < uGlitch*0.08) sk = mix(sk, vec3(0.08, 0.15, 0.55)*2.0*dot(sk, vec3(0.4)), 0.85);
+    col = mix(col, sk, t.a);
+    col += vec3(0.5)*fr*0.15;
+  }
+  col *= 1.0 + 0.15*uKick;
+  o = vec4(col, 1.0);
+}`;
+
+class SkinCollage {
+  constructor(gl) {
+    this.gl = gl;
+    this.bodyA = new HumanBody(gl); this.bodyB = new HumanBody(gl);
+    this.prog = new Program(gl, FULLSCREEN_VS, SKIN_FS, 'skin-collage');
+    this.fa = null; this.fb = null; this.t = 0;
+  }
+  step(prm, a, dt, time, quad, target, hsv) {
+    const gl = this.gl, w = target.w, h = target.h, sp = prm.speed ?? 1;
+    this.t += dt * sp;
+    const rw = Math.max(64, Math.round(w * 0.75)), rh = Math.max(64, Math.round(h * 0.75));
+    if (!this.fa) { this.fa = new FBO(gl, rw, rh); this.fb = new FBO(gl, rw, rh); } else { this.fa.resize(rw, rh); this.fb.resize(rw, rh); }
+    const base = { look: 4, rimHue: 0, rim: 0.2, glow: 0, body: 1, lit: 0, litOn: 0, decay: 0.35, x: 0, y: 0, speed: sp, view: 0,
+      smotion: 3, samt: 1.2, sspeed: 0.8, stilt: 0, sturn: 0, sroll: 0 };
+    this.bodyA.step({ ...base, model: Math.round(prm.modelA ?? 6), pose: 1, motion: 6, mspeed: 1, spin: prm.spin ?? 0.3, scale: 1.6 }, a, dt, time, quad, this.fa, hsv);
+    this.bodyB.step({ ...base, model: Math.round(prm.modelB ?? 9), pose: 3, motion: 4, mspeed: 1, spin: -(prm.spin ?? 0.3) * 0.5, scale: 1.25 }, a, dt, time, quad, this.fb, hsv);
+    if (this.bodyA.error || this.bodyB.error) throw new Error(this.bodyA.error || this.bodyB.error);
+    const seg = Math.floor((a.clock || this.t * 2) / Math.max(0.25, prm.every ?? 1));
+    target.bind();
+    this.prog.use().tex('uA', 0, this.fa.tex).tex('uB', 1, this.fb.tex).f2('uRes', w, h).f1('uTime', this.t).f1('uSeg', seg)
+      .f1('uN', prm.pieces ?? 26).f1('uGrid', prm.grid ?? 0.6).f1('uSpread', prm.spread ?? 0.8).f1('uTone', prm.tone ?? 0.5)
+      .f1('uGlitch', prm.glitch ?? 0.3).f1('uSmear', prm.smear ?? 0.5).f1('uKick', Math.exp(-(a.kickT ?? 9) / 0.2)).f1('uZoom', prm.zoom ?? 1);
+    quad.draw();
+  }
+  dispose() { this.bodyA.dispose(); this.bodyB.dispose(); this.prog.dispose(); this.fa?.dispose(); this.fb?.dispose(); }
+}
+
+export const SKIN_COLLAGE_GENERATOR = {
+  // replaces the earlier 2D version (same id, so old shows open)
+  id: 'v_skincollage', name: 'Skin Collage (3D hand + body fragments, grid)', particles: true,
+  create: (gl) => new SkinCollage(gl),
+  params: [
+    P('pieces', 'Fragments', 4, 48, 26, { int: true }), P('every', 'Shuffle every N beats', 0.25, 8, 1), P('grid', 'Grid lines', 0, 1, 0.6),
+    P('spread', 'Spread', 0.3, 1.5, 0.8), P('tone', 'Skin tone', 0, 1, 0.4), P('glitch', 'Colour glitch', 0, 1, 0.3),
+    P('smear', 'Stretched smears', 0, 1, 0.5), P('zoom', 'Fragment zoom', 0.4, 3, 1), P('spin', 'Turn speed', -1, 1, 0.3),
+    OPT('modelA', 'Model A', BODY_MODELS, 6), OPT('modelB', 'Model B', BODY_MODELS, 9),
+  ],
+};

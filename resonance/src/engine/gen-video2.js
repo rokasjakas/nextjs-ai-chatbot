@@ -122,44 +122,6 @@ void main(){
   fragColor = vec4(col, 1.0); }`),
   },
 
-  // ------------------------------------------------------------------ 16. Skin collage (hands windows)
-  {
-    id: 'v_skincollage', name: 'Skin Collage (hand fragments, grid)',
-    params: [
-      P('pieces', 'Fragments', 4, 40, 22, { int: true }), P('every', 'Shuffle every N beats', 0.5, 8, 1), P('grid', 'Grid lines', 0, 1, 0.6),
-      P('spread', 'Spread', 0.3, 1.5, 0.8), P('tone', 'Skin tone', 0, 1, 0.5), P('glitch', 'Colour glitch', 0, 1, 0.3),
-    ],
-    frag: F(HAND + `
-void main(){
-  vec2 p = centered();
-  float seg = floor(uBeats/uP[1]);
-  vec3 col = vec3(0.0);
-  int N = int(uP[0] + 0.5);
-  vec3 skinA = mix(vec3(0.72, 0.56, 0.55), vec3(0.85, 0.68, 0.62), uP[4]);
-  for(int i = 0; i < 40; i++){
-    if(i >= N) break;
-    float fi = float(i);
-    float h = hash1(fi*3.3 + seg*7.1);
-    vec2 c = (vec2(hash1(fi*1.1 + seg), hash1(fi*2.3 + seg*1.3)) - 0.5)*vec2(1.6, 1.2)*uP[3];
-    vec2 sz = vec2(0.04 + 0.2*hash1(fi*4.7 + seg), 0.04 + 0.22*hash1(fi*6.1 + seg));
-    vec2 q = p - c;
-    if(abs(q.x) < sz.x && abs(q.y) < sz.y){
-      vec2 tq = q/max(sz.x, sz.y);
-      float k = hash1(fi*8.8 + seg);
-      vec3 sk = skinA*(0.65 + 0.45*fbm(q*9.0 + fi));
-      if(k < 0.4){ float hd = handSD(rot(k*20.0)*tq*0.7, fi + seg, 0.8); sk = mix(sk*0.25, sk*(1.0 + 0.2*smoothstep(0.0, -0.05, hd)), 1.0 - smoothstep(-0.01, 0.01, hd)); }
-      else if(k < 0.7){ sk *= 0.7 + 0.4*sin(tq.x*8.0 + fbm(tq*3.0)*3.0); }
-      else sk *= 0.8 + 0.3*smoothstep(-1.0, 1.0, tq.y);
-      if(hash1(fi*9.9 + seg) < uP[5]*0.2) sk = vec3(0.1, 0.2, 0.6)*sk*2.0;
-      col = sk;
-    }
-    vec2 gq = abs(q) - sz;
-    float gl = min(abs(gq.x), abs(gq.y));
-    col += vec3(0.35)*lineA(gl, PX()*0.4)*step(max(gq.x, gq.y), 0.08)*uP[2]*0.5;
-  }
-  fragColor = vec4(col, 1.0); }`),
-  },
-
   // ------------------------------------------------------------------ 17. Blue windows (glitch rectangles)
   {
     id: 'v_bluewindows', name: 'Blue Windows (rect glitch, stripes)',
