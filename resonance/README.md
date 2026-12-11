@@ -171,6 +171,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Nodes: Output įėjimus galima perkelti aukštyn / žemyn (▲▼); kartu persikelia ir node fader bei bump numeris
 - Human Body: running lights spalva (taip pat balta) keičia tik pačias bėgančias linijas, nebe visą vaizdą; nauja „Saturation“
 - Spalvos: pasirinkus baltą ar pilką spalvą, keičiasi tik tos spalvos elementai, o ne visas vaizdas
+- 12 naujų generatorių pagal video (1 dalis): Eye Field, Point Cloud Passage, Overgrown Garden, Glitch Columns, Red Ink Fall, Resonance Sphere, Pathfinder Core, ASCII Glitch, String Creature, Halftone Squares, Blue Circuit Blocks, Red Eye Landscape
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**
