@@ -1,5 +1,5 @@
 // Node editor (TouchDesigner / Notch style) for the selected layer's node patch.
-import { NODE_DEFS, NODE_CATEGORIES, PATCH_PRESETS, CAT_COLORS } from '../engine/nodes.js';
+import { NODE_DEFS, NODE_CATEGORIES, PATCH_PRESETS, CAT_COLORS, PatchNode } from '../engine/nodes.js';
 const catColor = (d) => CAT_COLORS[d.type === 'output' ? 'Output' : d.cat] || (d.kind === 'value' ? CAT_COLORS.Animate : '#9a9a9a');
 import { askConfirm, h, field, paramControl, openPopover, closePopover, askText } from './widgets.js';
 import { shownParam } from '../engine/params.js';
@@ -321,7 +321,16 @@ export class NodeEditor {
         const dx = (ev.clientX - sx) / this.zoom, dy = (ev.clientY - sy) / this.zoom;
         for (const [m, x, y] of start) { m.x = x + dx; m.y = y + dy; const r = this.els.get(m.id); if (r) { r.el.style.left = m.x + 'px'; r.el.style.top = m.y + 'px'; } }
       };
-      const up = () => { head.removeEventListener('pointermove', move); head.removeEventListener('pointerup', up); };
+      const up = (ev) => {
+        head.removeEventListener('pointermove', move); head.removeEventListener('pointerup', up);
+        // one unwired node dropped onto a wire goes into it
+        if (start.length === 1 && Math.hypot(ev.clientX - sx, ev.clientY - sy) > 4) {
+          const r = el.getBoundingClientRect();
+          let re = this.spliceAt(n, r.left + r.width / 2, r.top + r.height / 2) || this.spliceAt(n, ev.clientX, ev.clientY);
+          if (this.adoptIntoGroup(n, ev.clientX, ev.clientY)) re = true;
+          if (re) this.build();
+        }
+      };
       head.addEventListener('pointermove', move);
       head.addEventListener('pointerup', up);
     });
@@ -496,6 +505,7 @@ export class NodeEditor {
     view.addEventListener('pointerdown', (e) => {
       if (e.target.closest('.ne-node') || e.target.closest('.ne-empty')) return;
       if (e.target.classList.contains('hit')) {
+        if (e.button === 2) return;   // right-click on a wire: the add menu, the new node goes into the wire
         const l = this.patch.links[+e.target.dataset.i];
         if (l) { this.patch.disconnect(l.to, l.port); this.builtVersion = this.patch.version; this.app.renderInspector(); }
         return;
@@ -549,14 +559,14 @@ export class NodeEditor {
       e.preventDefault();
       const anchor = h('div', { style: `position:fixed;left:${e.clientX}px;top:${e.clientY}px;width:1px;height:1px` });
       document.body.append(anchor);
-      this.addMenu(anchor, this.toCanvas(e.clientX, e.clientY));
+      this.addMenu(anchor, this.toCanvas(e.clientX, e.clientY), [e.clientX, e.clientY]);
       setTimeout(() => anchor.remove(), 0);
     };
     view.addEventListener('contextmenu', menuAt);
     view.addEventListener('dblclick', menuAt);
   }
 
-  addMenu(anchor, pos) {
+  addMenu(anchor, pos, client) {
     if (!this.patch) { this.app.toast('Create a node patch first'); return; }
     const at = pos || this.toCanvas(this.view.getBoundingClientRect().left + 200, this.view.getBoundingClientRect().top + 120);
     openPopover(anchor, (pop) => {
@@ -566,13 +576,26 @@ export class NodeEditor {
       // empty search: categories first; click one to see its nodes. Typing searches everything.
       let cat = null;
       const CAT_NAMES = { Generate: 'Generate (shapes, noise…)', Generators: 'Generators (scenes, particles…)', Transform: 'Transform', Color: 'Color', Combine: 'Combine / mix', Filter: 'Effects / filters', Animate: 'Animate (LFO, audio, random…)', Input: 'Input (camera / capture)' };
-      const item = (d, showCat) => h('button', { class: 'ne-item ' + d.kind, title: d.help || '', style: '--cc:' + catColor(d), onclick: () => {
-        closePopover();
-        const n = this.patch.addNode(d.type, at[0], at[1]);
-        this.build();
-        this.setMulti([n.id]);
-        this.select(n.id);
-      } }, d.label, showCat ? h('span', { class: 'ne-icat' }, d.cat) : null);
+      const item = (d, showCat) => {
+        const b = h('button', { class: 'ne-item ' + d.kind, title: d.help || '', style: '--cc:' + catColor(d), onclick: () => {
+          this.hidePreview();
+          closePopover();
+          const n = this.patch.addNode(d.type, at[0], at[1]);
+          this.build();
+          // added on top of a wire: it goes into that wire
+          let re = client && this.spliceAt(n, client[0], client[1]);
+          if (client && this.adoptIntoGroup(n, client[0], client[1])) re = true;
+          if (re) this.build();
+          this.setMulti([n.id]);
+          this.select(n.id);
+        } }, d.label, showCat ? h('span', { class: 'ne-icat' }, d.cat) : null);
+        // sources (generators, shapes, noise…): hold the mouse on one for a moment to see it live
+        if (d.kind === 'image' && !(d.inputs || []).length && d.cat !== 'Input' && d.type !== 'output') {
+          b.addEventListener('mouseenter', () => { clearTimeout(this._pvTimer); this._pvTimer = setTimeout(() => this.showPreview(d, b), 1500); });
+          b.addEventListener('mouseleave', () => { clearTimeout(this._pvTimer); this.hidePreview(); });
+        }
+        return b;
+      };
       const render = () => {
         list.innerHTML = '';
         const q = search.value.trim().toLowerCase();
@@ -604,6 +627,79 @@ export class NodeEditor {
       pop.append(search, list);
       setTimeout(() => search.focus(), 0);
     });
+  }
+
+  // ------------------------------------------------------------ live preview of a node type (menu hover)
+  showPreview(d, btn) {
+    this.hidePreview();
+    if (!this.patch || !this.layer || !this.layer.patchPreviews) return;
+    const node = new PatchNode(d, { id: '__pv' + Date.now().toString(36), x: -99999, y: -99999 });
+    const cv = h('canvas', { width: 320, height: 180 });
+    const r = btn.getBoundingClientRect();
+    const box = h('div', { class: 'ne-hoverpv' }, cv, h('div', { class: 'ne-hoverpv-l' }, d.label));
+    document.body.append(box);
+    const bw = 332, left = r.right + 8 + bw > innerWidth ? r.left - bw - 8 : r.right + 8;
+    box.style.left = Math.max(4, left) + 'px';
+    box.style.top = Math.max(4, Math.min(innerHeight - 220, r.top - 60)) + 'px';
+    // a node outside the patch's wiring (no version bump, so the editor does not rebuild): the renderer draws it
+    // like the others and fills its thumbnail; it goes away with the popup
+    this.patch.nodes.set(node.id, node); this.patch._order = null;
+    this.layer.patchPreviews = new Map([[node.id, cv], ...this.layer.patchPreviews]);
+    this._pv = { node, box, btn };
+    const watch = () => { if (!this._pv) return; if (!btn.isConnected) { this.hidePreview(); return; } this._pvWatch = setTimeout(watch, 200); };
+    watch();
+  }
+  hidePreview() {
+    clearTimeout(this._pvTimer); clearTimeout(this._pvWatch);
+    const p = this._pv; this._pv = null;
+    if (!p) return;
+    p.box.remove();
+    if (this.patch && this.patch.nodes.get(p.node.id) === p.node) { this.patch.nodes.delete(p.node.id); this.patch._order = null; p.node.dispose(); }
+    this.layer?.patchPreviews?.delete(p.node.id);
+  }
+
+  // a node placed inside an open group's frame (or into a wire between two of its nodes) joins that group
+  adoptIntoGroup(n, cx, cy) {
+    if (!this.patch || n.type === 'output') return false;
+    const cur = this.groupOf(n.id);
+    let target = null;
+    for (const g of this.patch.groups) {
+      if (g.collapsed) continue;
+      const r = this.groupEls.get(g.id)?.el.getBoundingClientRect();
+      if (r && cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom) { target = g; break; }
+    }
+    if (!target) {
+      const ins = this.patch.links.filter((l) => l.to === n.id && !l.port.startsWith('p:')).map((l) => this.groupOf(l.from));
+      const outs = this.patch.links.filter((l) => l.from === n.id).map((l) => this.groupOf(l.to));
+      const g = ins[0];
+      if (g && outs.length && outs.every((x) => x === g)) target = g;
+    }
+    if (!target || target === cur) return false;
+    if (cur) { cur.nodes = cur.nodes.filter((x) => x !== n.id); this.patch.groups = this.patch.groups.filter((x) => x.nodes.length); }
+    target.nodes.push(n.id);
+    return true;
+  }
+
+  // ------------------------------------------------------------ drop a node onto a wire: it goes in between
+  // (the wire's source feeds the node's first input, the node feeds where the wire went)
+  spliceAt(n, cx, cy) {
+    if (!this.patch || n.def.kind !== 'image' || !(n.inputNames || []).length) return false;
+    if (this.patch.links.some((l) => l.from === n.id || l.to === n.id)) return false;
+    const v = this.view.getBoundingClientRect(), x = cx - v.left, y = cy - v.top;
+    let best = null, bd = 14;
+    for (const pe of this.svg.querySelectorAll('path.hit')) {
+      const l = this.patch.links[+pe.dataset.i];
+      if (!l || l.port.startsWith('p:')) continue;
+      const L = pe.getTotalLength();
+      for (let s = 0; s <= L; s += 6) { const p = pe.getPointAtLength(s); const d = Math.hypot(p.x - x, p.y - y); if (d < bd) { bd = d; best = l; } }
+    }
+    if (!best) return false;
+    const { from, to, port } = best;
+    if (this.patch.connect(from, n.id, 'in0')) return false;
+    const err = this.patch.connect(n.id, to, port);
+    if (err) { this.patch.disconnect(n.id, 'in0'); this.patch.connect(from, to, port); return false; }
+    this.app.toast?.(`${n.def.label} inserted into the wire`);
+    return true;
   }
 
   onKey(e) {
@@ -649,7 +745,7 @@ export class NodeEditor {
           '• White wires carry images: generators → transforms → color → Output.',
           '• Blue wires carry values: LFO, Wander, Random, Audio, Envelope drive any parameter (its little bar turns blue).',
           '• Automation speed: wire a value into an LFO\'s Speed, or change Speed here.',
-          '• Right-click / double-click empty space to add nodes. Click a wire to remove it. Del deletes, Ctrl+D duplicates.',
+          '• Right-click / double-click empty space to add nodes (hold the mouse on a generator to preview it). Right-click a wire (or drop a node on it) to put a node into it. Click a wire to remove it. Del deletes, Ctrl+D duplicates.',
           '• Groups: Shift+drag a box (or Ctrl+click) to select several nodes, right-click → Group (Ctrl+G). Click a group to open / fold it.',
         ].join('\n')),
       ));

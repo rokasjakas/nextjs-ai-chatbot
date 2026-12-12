@@ -179,6 +179,9 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - 0.6.60: Human Body nauja išvaizda „Nebula smoke“ (figūra iš švytinčių dūmų ir žvaigždžių)
 - 0.6.60: Eye Field: akys susiburia kas N taktų, rainelės spalva keičiasi kai akys susiliečia / su kiekvienu susibūrimu / kas taktą (natūralios arba ryškios spalvos)
 - 0.6.61: Skin Collage perdarytas: fragmentai dabar iš tikrų 3D modelių (besisukanti ranka + judantis žmogus) su odos šešėliais, iškarpos, ištempti ruožai, tinklelis; galima pasirinkti abu modelius (Model A / B), fragmentų priartinimą ir ištempimą
+- Node meniu (dešinys pelės klavišas → Generators): palaikius pelę ant generatoriaus ~1.5 s, iššoka gyva peržiūra
+- Efektas, įdėtas ant laido (numestas ant jo arba dešiniu pelės klavišu ant laido), automatiškai įsiterpia į tą grandinę
+- Atidarytame grupės rėmelyje pridėti nodes/efektai automatiškai tampa grupės dalimi ir gali būti sujungti grandinėje
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**
