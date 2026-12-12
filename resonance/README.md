@@ -182,6 +182,9 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Node meniu (dešinys pelės klavišas → Generators): palaikius pelę ant generatoriaus ~1.5 s, iššoka gyva peržiūra
 - Efektas, įdėtas ant laido (numestas ant jo arba dešiniu pelės klavišu ant laido), automatiškai įsiterpia į tą grandinę
 - Atidarytame grupės rėmelyje pridėti nodes/efektai automatiškai tampa grupės dalimi ir gali būti sujungti grandinėje
+- Naujas generatorius „Lidar Street“: tavo gatvės 3D modelis kaip lidar taškų debesis (700k taškų): kamera iš viršaus / gatvės lygyje / orbita, kadrai keičiasi kas N taktų, skenavimo banga ant kick, elektros laidai, skraidančios dalelės; spalvos pilka, raudona/žalia, pagal aukštį arba modelio
+- „Smoke Dancer“ dabar naudoja tikrą 3D šokėjos modelį (vietoj 2D figūros), ištirpusį į ūko dūmus su žvaigždėmis
+- „Ghost Ring“ figūros dabar tikri 3D modeliai (pasirenkamas modelis, poza, judesys)
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

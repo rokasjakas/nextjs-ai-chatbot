@@ -259,3 +259,159 @@ export const SKIN_COLLAGE_GENERATOR = {
     OPT('modelA', 'Model A', BODY_MODELS, 6), OPT('modelB', 'Model B', BODY_MODELS, 9),
   ],
 };
+
+// Smoke Dancer (from the nebula dancer video): the user's dancer model (rigged) dancing, dissolved into glowing
+// nebula smoke that drifts upward, with stars behind and a ground cloud that swells on the bass.
+// Replaces the earlier 2D version (same id).
+const SMOKE_FS = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 o;
+uniform sampler2D uObj; uniform vec2 uRes; uniform float uTime, uSmoke, uStars, uHue, uBright, uGround, uBass, uKick;
+float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x*p.y); }
+float nz(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0 - 2.0*f);
+  return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
+float fbm(vec2 p){ float s = 0.0, a = 0.5; for(int i = 0; i < 5; i++){ s += a*nz(p); p = p*2.03 + 1.7; a *= 0.5; } return s; }
+vec3 hsv(float h, float s, float v){ vec3 k = clamp(abs(mod(h*6.0 + vec3(0,4,2), 6.0) - 3.0) - 1.0, 0.0, 1.0); return v*mix(vec3(1.0), k, s); }
+void main(){
+  vec2 p = (vUv - 0.5)*vec2(uRes.x/uRes.y, 1.0);
+  // smoke: the figure layer pulled upward and sideways by a slow flow field
+  vec4 c = texture(uObj, vUv);
+  vec4 sm = vec4(0.0);
+  for(int i = 1; i <= 6; i++){
+    float f = float(i)/6.0;
+    vec2 w = vec2(fbm(p*3.0 + vec2(0.0, -uTime*0.3) + f), fbm(p*3.0 + vec2(4.0, -uTime*0.25) - f)) - 0.5;
+    vec2 q = vUv + (w*0.06 + vec2(0.0, -0.035*f))*uSmoke;
+    sm += texture(uObj, q)*(1.0 - f*0.7);
+  }
+  sm /= 3.6;
+  vec3 col = c.rgb + sm.rgb*0.7*uSmoke;
+  // ground cloud on the bass
+  float g = smoothstep(0.32, 0.0, vUv.y)*fbm(p*vec2(3.0, 6.0) + vec2(uTime*0.15, 0.0))*(0.25 + uBass*1.5)*uGround;
+  col += mix(hsv(uHue, 0.6, 0.7), hsv(uHue - 0.08, 0.35, 1.0), fbm(p*4.0 - uTime*0.1))*g;
+  // faint nebula behind + stars
+  col += hsv(uHue, 0.7, 0.18)*fbm(p*1.5 + 9.0 + uTime*0.02);
+  vec2 sc = floor(gl_FragCoord.xy/3.0);
+  col += step(0.996, h21(sc))*(0.5 + 0.5*sin(uTime*3.0 + h21(sc + 1.0)*30.0))*uStars*(1.0 - c.a);
+  col *= uBright*(1.0 + uKick*0.25);
+  o = vec4(1.0 - exp(-col*1.5), 1.0);
+}`;
+
+class SmokeDancer {
+  constructor(gl) {
+    this.gl = gl; this.body = new HumanBody(gl);
+    this.prog = new Program(gl, FULLSCREEN_VS, SMOKE_FS, 'smoke-dancer');
+    this.fb = null; this.t = 0;
+  }
+  step(prm, a, dt, time, quad, target, hsv) {
+    const gl = this.gl, w = target.w, h = target.h;
+    this.t += dt;
+    if (!this.fb) this.fb = new FBO(gl, w, h); else this.fb.resize(w, h);
+    this.body.step({
+      model: Math.round(prm.model ?? 8), pose: Math.round(prm.pose ?? 7), motion: Math.round(prm.motion ?? 4), mspeed: prm.dance ?? 0.8,
+      look: 8, view: prm.view ?? 0, spin: prm.spin ?? 0, rimHue: prm.hue ?? 0.68, rim: 1.4 * (prm.bright ?? 1), glow: 0, body: 1,
+      lit: 0, litOn: 0, decay: 0.35, scale: prm.size ?? 1, x: 0, y: 0, speed: 1,
+      smotion: 4, samt: 1, sspeed: prm.dance ?? 0.8, stilt: 0, sturn: 0, sroll: 0,
+    }, a, dt, time, quad, this.fb, hsv);
+    if (this.body.error) throw new Error(this.body.error);
+    target.bind();
+    this.prog.use().tex('uObj', 0, this.fb.tex).f2('uRes', w, h).f1('uTime', this.t).f1('uSmoke', prm.smoke ?? 1)
+      .f1('uStars', prm.stars ?? 0.6).f1('uHue', prm.hue ?? 0.68).f1('uBright', prm.bright ?? 1).f1('uGround', prm.ground ?? 1)
+      .f1('uBass', a.bass ?? 0).f1('uKick', Math.exp(-(a.kickT ?? 9) / 0.25));
+    quad.draw();
+  }
+  dispose() { this.body.dispose(); this.prog.dispose(); this.fb?.dispose(); }
+}
+
+const MOTIONS = ['Still', 'Breathing', 'Walk cycle', 'Run', 'Dance on kick', 'Floating', 'Wave hand', 'Arms up on beat', 'Jumping jacks (beat)', 'Head bang (beat)', 'Side sway (beat)', 'Robot (beat)', 'Arm circles'];
+const POSES = ['Standing', 'Palms out', 'Arms open (floating)', 'Arms raised', 'T-pose', 'Hands on hips', 'Arms crossed', "Model's own pose (as built)"];
+
+export const SMOKE_DANCER_GENERATOR = {
+  id: 'v_smokedancer', name: 'Smoke Dancer (3D dancer as nebula smoke)', particles: true,
+  create: (gl) => new SmokeDancer(gl),
+  params: [
+    P('dance', 'Dance speed', 0, 2, 0.8), P('smoke', 'Smoke spread', 0, 2, 1), P('stars', 'Stars', 0, 1, 0.6),
+    P('hue', 'Colour', 0, 1, 0.68), P('bright', 'Brightness', 0.3, 2, 1), P('ground', 'Ground cloud on bass', 0, 2, 1), P('size', 'Figure size', 0.5, 1.5, 1),
+    OPT('model', 'Model', BODY_MODELS, 8), OPT('motion', 'Motion (rigged models)', MOTIONS, 4, { models: RIGGED_IDX }),
+    OPT('pose', 'Pose (rigged models)', POSES, 7, { models: RIGGED_IDX }), P('spin', 'Turn', -1, 1, 0),
+  ],
+};
+
+// Ghost Ring (from the floating figures video): a real 3D figure floating, copied around one to three rings
+// that turn in opposite directions, each copy standing on the ring (head outward), soft glow, a figure in the middle.
+const GHOST_FS = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 o;
+uniform sampler2D uObj; uniform vec2 uRes; uniform float uTime, uCount, uRings, uSpin, uGlow, uBlur, uPulse, uSize, uKick;
+#define TAU 6.2831853
+float h11(float x){ return fract(sin(x*12.9898)*43758.5453); }
+mat2 rot(float a){ float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
+float fig(vec2 lp, float sc, float flip, float bl){
+  vec2 uv = vec2(lp.x*flip, lp.y)/sc*vec2(uRes.y/uRes.x, 1.0) + 0.5;
+  if(uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 0.0;
+  if(bl < 0.001) return texture(uObj, uv).r;
+  float s = 0.0;
+  for(int i = 0; i < 5; i++) s += texture(uObj, clamp(uv + vec2(float(i - 2)*bl, 0.0), 0.0, 1.0)).r;
+  return s/5.0; }
+void main(){
+  vec2 p = (vUv - 0.5)*vec2(uRes.x/uRes.y, 1.0);
+  float r = length(p), a = atan(p.y, p.x);
+  float col = 0.0, glow = 0.0;
+  float pk = 1.0 + uKick*0.15*uPulse;
+  int NR = int(uRings + 0.5);
+  for(int k = 0; k < 3; k++){
+    if(k >= NR) break;
+    float fk = float(k);
+    float n = floor(uCount*(1.0 - fk*0.3));
+    float rr = (0.35 + fk*0.42)*pk;
+    float dir = mod(fk, 2.0) < 0.5 ? 1.0 : -1.0;
+    float sa = a + uTime*uSpin*(fk + 1.0)*dir;
+    float id = floor(sa/TAU*n + 0.5);
+    float la = sa - id/n*TAU;
+    id = mod(id, n);
+    vec2 lp = vec2(la*r, r - rr);
+    lp = rot(-(h11(id + fk*9.0)*1.2 - 0.6))*vec2(lp.x, lp.y);
+    float sc = min(0.24*uSize*(1.0 + 0.25*fk), 1.25*TAU*rr/n/(uRes.x/uRes.y));
+    float v = fig(lp, sc, h11(id*3.1 + fk) < 0.5 ? 1.0 : -1.0, uBlur*0.02*abs(uSpin)*(fk + 1.0));
+    col += v;
+    glow += fig(lp*0.85, sc, 1.0, 0.03)*0.5;
+  }
+  col += fig(p, 0.32*pk, 1.0, 0.0);
+  vec3 c = vec3(0.95)*col + vec3(0.7, 0.75, 0.8)*glow*0.4*uGlow;
+  o = vec4(1.0 - exp(-c*1.4), 1.0);
+}`;
+
+class GhostRing {
+  constructor(gl) {
+    this.gl = gl; this.body = new HumanBody(gl);
+    this.prog = new Program(gl, FULLSCREEN_VS, GHOST_FS, 'ghost-ring');
+    this.fb = null; this.t = 0;
+  }
+  step(prm, a, dt, time, quad, target, hsv) {
+    const gl = this.gl, w = Math.max(64, Math.round(target.w * 0.5)), h = Math.max(64, Math.round(target.h * 0.5));
+    this.t += dt;
+    if (!this.fb) this.fb = new FBO(gl, w, h); else this.fb.resize(w, h);
+    this.body.step({
+      model: Math.round(prm.model ?? 1), pose: Math.round(prm.pose ?? 2), motion: Math.round(prm.motion ?? 5), mspeed: prm.mspeed ?? 1,
+      look: 4, view: 0, spin: prm.turn ?? 0.2, rimHue: 0.6, rim: 0.3, glow: 0, body: 1, lit: 0, litOn: 0, decay: 0.35,
+      scale: 1, x: 0, y: 0, speed: 1, smotion: 3, samt: 1, sspeed: 1, stilt: 0, sturn: 0, sroll: 0,
+    }, a, dt, time, quad, this.fb, hsv);
+    if (this.body.error) throw new Error(this.body.error);
+    target.bind();
+    this.prog.use().tex('uObj', 0, this.fb.tex).f2('uRes', target.w, target.h).f1('uTime', this.t).f1('uCount', prm.count ?? 12)
+      .f1('uRings', prm.rings ?? 2).f1('uSpin', prm.spin ?? 0.15).f1('uGlow', prm.glow ?? 1).f1('uBlur', prm.blur ?? 0.4)
+      .f1('uPulse', prm.pulse ?? 0.5).f1('uSize', prm.size ?? 1).f1('uKick', Math.exp(-(a.kickT ?? 9) / 0.25));
+    quad.draw();
+  }
+  dispose() { this.body.dispose(); this.prog.dispose(); this.fb?.dispose(); }
+}
+
+export const GHOST_RING_GENERATOR = {
+  id: 'v_ghostring', name: 'Ghost Ring (3D figures floating in a circle)', particles: true,
+  create: (gl) => new GhostRing(gl),
+  params: [
+    P('count', 'Figures per ring', 4, 24, 12, { int: true }), P('rings', 'Rings', 1, 3, 2, { int: true }), P('spin', 'Spin', -1, 1, 0.15),
+    P('glow', 'Glow', 0, 2, 1), P('blur', 'Motion blur', 0, 1, 0.4), P('pulse', 'Pulse on kick', 0, 1, 0.5), P('size', 'Figure size', 0.3, 2, 1),
+    OPT('model', 'Model', BODY_MODELS, 1), OPT('motion', 'Motion (rigged models)', MOTIONS, 5, { models: RIGGED_IDX }),
+    OPT('pose', 'Pose (rigged models)', POSES, 2, { models: RIGGED_IDX }), P('mspeed', 'Motion speed', 0, 3, 1), P('turn', 'Figure turn', -1, 1, 0.2),
+  ],
+};

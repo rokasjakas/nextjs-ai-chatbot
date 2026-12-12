@@ -243,55 +243,6 @@ void main(){
   fragColor = vec4(col, 1.0); }`),
   },
 
-  // ------------------------------------------------------------------ 34. Smoke dancer
-  {
-    id: 'v_smokedancer', name: 'Smoke Dancer (nebula figure)',
-    params: [
-      P('dance', 'Dance speed', 0, 2, 0.8), P('smoke', 'Smoke spread', 0, 2, 1), P('stars', 'Stars', 0, 1, 0.6),
-      P('hue', 'Colour', 0, 1, 0.68), P('bright', 'Brightness', 0.3, 2, 1), P('ground', 'Ground cloud on bass', 0, 2, 1), P('size', 'Figure size', 0.5, 1.5, 1),
-    ],
-    frag: F(`
-float capS(vec2 p, vec2 a, vec2 b, float r){ return sdSeg(p, a, b) - r; }
-float smin3(float a, float b, float k){ float h = clamp(0.5 + 0.5*(b - a)/k, 0.0, 1.0); return mix(b, a, h) - k*h*(1.0 - h); }
-float body(vec2 p, float t){
-  float bob = sin(t*2.0)*0.03;
-  vec2 hip = vec2(0.05*sin(t), -0.1 + bob), chest = hip + vec2(0.06*sin(t*0.7), 0.32), head = chest + vec2(0.03*sin(t*1.3), 0.17);
-  float d = capS(p, hip, chest, 0.08);
-  d = smin3(d, length(p - head) - 0.075, 0.03);
-  for(int s = 0; s < 2; s++){
-    float sg = s == 0 ? -1.0 : 1.0;
-    vec2 sh = chest + vec2(0.1*sg, -0.02);
-    float a1 = sg*(0.6 + 0.9*sin(t*1.1 + float(s)*2.0)) - PI*0.5*sg*0.2;
-    vec2 el = sh + vec2(sin(a1)*sg*0.9, cos(a1))*0.17*vec2(1.0, sign(sin(t + float(s)))*0.8 + 0.2);
-    vec2 ha = el + vec2(sg*0.12*cos(t*1.7 + float(s)), 0.14*sin(t*1.3 + float(s)));
-    d = smin3(d, capS(p, sh, el, 0.035), 0.03);
-    d = smin3(d, capS(p, el, ha, 0.03), 0.03);
-    vec2 hp = hip + vec2(0.06*sg, 0.0);
-    vec2 kn = hp + vec2(0.08*sg + 0.1*sin(t*1.5 + float(s)*3.0), -0.22);
-    vec2 ft = kn + vec2(0.04*sg + 0.1*sin(t*1.5 + float(s)*3.0 + 1.0), -0.24 + 0.08*max(sin(t*1.5 + float(s)*3.0), 0.0));
-    d = smin3(d, capS(p, hp, kn, 0.05), 0.03);
-    d = smin3(d, capS(p, kn, ft, 0.04), 0.03);
-  }
-  return d; }
-void main(){
-  vec2 p = centered()/uP[6];
-  float t = uTime*uP[0];
-  vec2 w = vec2(fbm(p*3.0 + vec2(0.0, -uTime*0.3)), fbm(p*3.0 + vec2(4.0, -uTime*0.25))) - 0.5;
-  float d = body(p + w*0.12*uP[1], t);
-  float dens = smoothstep(0.06, -0.06, d)*(0.6 + 0.6*fbm(p*6.0 + uTime*0.2));
-  float wisp = exp(-max(d, 0.0)*7.0/uP[1])*fbm(p*4.0 + w*2.0 - vec2(0.0, uTime*0.3))*0.9;
-  float g = smoothstep(-0.5, -0.85, p.y)*fbm(p*vec2(3.0, 6.0) + uTime*0.2)*uBass*uP[5]*1.5;
-  float D = dens + wisp + g;
-  vec3 c1 = hsv(uP[3], 0.6, 1.0), c2 = hsv(uP[3] - 0.1, 0.5, 1.0);
-  vec3 col = mix(c1*0.6, c2, fbm(p*5.0 - uTime*0.1))*D*uP[4];
-  col += vec3(0.95, 0.95, 1.0)*smoothstep(0.7, 1.3, D)*0.5*uP[4];
-  col += hsv(uP[3], 0.7, 0.25)*fbm(p*1.5 + 9.0)*0.5;
-  vec2 sg = gl_FragCoord.xy/3.0; vec2 sid = floor(sg);
-  col += step(0.996, hash(sid))*(0.5 + 0.5*sin(uTime*3.0 + hash(sid + 1.0)*30.0))*uP[2];
-  col = 1.0 - exp(-col*1.5);
-  fragColor = vec4(col, 1.0); }`),
-  },
-
   // ------------------------------------------------------------------ 35. Dream HUD
   {
     id: 'v_dreamhud', name: 'Dream HUD (contour moiré, brackets, orbs)',
@@ -627,53 +578,6 @@ void main(){
     float sp = step(0.7, h)*kickE(4.0);
     col += vec3(0.8)*sp*fill*rim;
   }
-  fragColor = vec4(col, 1.0); }`),
-  },
-
-  // ------------------------------------------------------------------ 42. Floating figures (radial ghost bodies)
-  {
-    id: 'v_ghostring', name: 'Ghost Ring (floating figures in a circle)',
-    params: [
-      P('count', 'Figures per ring', 4, 24, 12, { int: true }), P('rings', 'Rings', 1, 3, 2, { int: true }), P('spin', 'Spin', -1, 1, 0.15),
-      P('glow', 'Glow', 0, 2, 1), P('blur', 'Motion blur', 0, 1, 0.4), P('pulse', 'Pulse on kick', 0, 1, 0.5), P('size', 'Figure size', 0.3, 2, 1),
-    ],
-    frag: F(`
-float figSD(vec2 p, float ph){
-  float d = length(p - vec2(0.0, 0.32)) - 0.07;
-  d = min(d, sdSeg(p, vec2(0.0, 0.22), vec2(0.0, -0.05)) - 0.06);
-  d = min(d, sdSeg(p, vec2(0.0, 0.18), vec2(-0.14 - 0.05*sin(ph), 0.05 + 0.08*sin(ph*1.3))) - 0.03);
-  d = min(d, sdSeg(p, vec2(0.0, 0.18), vec2(0.14 + 0.05*cos(ph), 0.0 + 0.08*cos(ph*1.1))) - 0.03);
-  d = min(d, sdSeg(p, vec2(-0.03, -0.05), vec2(-0.06 + 0.04*sin(ph*0.8), -0.35)) - 0.035);
-  d = min(d, sdSeg(p, vec2(0.03, -0.05), vec2(0.07 + 0.04*cos(ph*0.9), -0.33)) - 0.035);
-  return d; }
-void main(){
-  vec2 p = centered();
-  float r = length(p), a = atan(p.y, p.x);
-  vec3 col = vec3(0.0);
-  int NR = int(uP[1] + 0.5);
-  float pk = 1.0 + kickE(4.0)*0.15*uP[5];
-  for(int k = 0; k < 3; k++){
-    if(k >= NR) break;
-    float fk = float(k);
-    float n = floor(uP[0]*(1.0 - fk*0.3));
-    float rr = (0.35 + fk*0.42)*pk;
-    float sa = a + uTime*uP[2]*(fk + 1.0)*(mod(fk, 2.0) < 0.5 ? 1.0 : -1.0);
-    float id = floor(sa/TAU*n + 0.5);
-    float ca = id/n*TAU;
-    float la = sa - ca;
-    vec2 lp = vec2(la*r, r - rr);
-    lp = rot(-PI*0.5 + hash1(id + fk*9.0)*1.2 - 0.6)*lp;
-    float sc = 0.33*uP[6]*(0.6 + 0.4*fk);
-    float d = figSD(lp/sc, uTime*1.5 + id*2.0 + fk)*sc;
-    float bl = uP[4]*0.03;
-    float a1 = 1.0 - smoothstep(-0.002 - bl, 0.004 + bl, d);
-    float tex = 0.7 + 0.3*noise(lp*80.0);
-    col += vec3(0.95)*a1*tex;
-    col += vec3(0.7, 0.75, 0.8)*exp(-max(d, 0.0)*60.0)*0.35*uP[3];
-  }
-  float cd = figSD(p/0.22, uTime*2.0)*0.22;
-  col += vec3(0.95)*(1.0 - smoothstep(-0.002, 0.004, cd));
-  col = 1.0 - exp(-col*1.4);
   fragColor = vec4(col, 1.0); }`),
   },
 
