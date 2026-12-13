@@ -197,18 +197,31 @@ export class Renderer {
     if (native) native.ndi.onFrame((f) => this.ndiFrames.set(f.id, { ...f, fresh: true }));
   }
 
+  // composition size (layers, effects, mapping input). The output (after mapping: the canvas, the output window)
+  // can have its own size: setOutputSize(); null = the same as the composition.
   setSize(w, h) {
     if (w === this.w && h === this.h) return;
     this.w = w; this.h = h;
-    this.canvas.width = w; this.canvas.height = h;
     const gl = this.gl;
     if (!this.accA) {
-      this.accA = new FBO(gl, w, h, this.hq); this.accB = new FBO(gl, w, h, this.hq); this.out = new FBO(gl, w, h, 'rgba8'); this.test = new FBO(gl, w, h, 'rgba8');
+      this.accA = new FBO(gl, w, h, this.hq); this.accB = new FBO(gl, w, h, this.hq); this.test = new FBO(gl, w, h, 'rgba8');
       this.accC = new FBO(gl, w, h, this.hq); this.accD = new FBO(gl, w, h, this.hq); this.xf = new FBO(gl, w, h, this.hq);
     }
-    else { for (const f of [this.accA, this.accB, this.out, this.test, this.accC, this.accD, this.xf]) f.resize(w, h); }
+    else { for (const f of [this.accA, this.accB, this.test, this.accC, this.accD, this.xf]) f.resize(w, h); }
+    this.setOutputSize(this._outReq?.w, this._outReq?.h);
     this.resizeWork();
   }
+  setOutputSize(ow, oh) {
+    this._outReq = ow && oh ? { w: ow, h: oh } : null;
+    ow = ow || this.w; oh = oh || this.h;
+    if (this.out && ow === this.ow && oh === this.oh) return;
+    this.ow = ow; this.oh = oh;
+    if (!this.out) this.out = new FBO(this.gl, ow, oh, 'rgba8'); else this.out.resize(ow, oh);
+    // the canvas shows the output; it is also the scratch area for the previews, so never smaller than they need
+    this.canvas.width = ow; this.canvas.height = oh;
+  }
+  get cw() { return this.canvas.width; }
+  get ch() { return this.canvas.height; }
 
   // scale 0.25..1 of the composition size for every layer / node buffer
   setScale(s) {
@@ -428,12 +441,12 @@ export class Renderer {
       this._pvViewAcc = 0;
       const k = pBegin('preview window (waits for the GPU)');
       const v = this.pvView;
-      const pw = Math.min(this.w, v.w), ph = Math.min(this.h, v.h);
+      const pw = Math.min(this.cw, v.w), ph = Math.min(this.ch, v.h);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, pw, ph);
       this.copyP.use().tex('uTex', 0, this.pvTex || main.tex).f1('uFlip', 0);
       this.quad.draw();
-      v.draw(this.canvas, this.h - ph, pw, ph);
+      v.draw(this.canvas, this.ch - ph, pw, ph);
       pEnd(k);
     }
     const dk = pBegin('layer list previews');
@@ -444,12 +457,12 @@ export class Renderer {
     if (this.compPreview) {
       const k = pBegin('mapping preview');
       const cp = this.compPreview;
-      const pw = Math.min(this.w, cp.w), ph = Math.min(this.h, cp.h);
+      const pw = Math.min(this.cw, cp.w), ph = Math.min(this.ch, cp.h);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, pw, ph);
       this.copyP.use().tex('uTex', 0, acc.tex).f1('uFlip', 0);
       this.quad.draw();
-      cp.draw(this.canvas, this.h - ph, pw, ph);
+      cp.draw(this.canvas, this.ch - ph, pw, ph);
       pEnd(k);
     }
 
@@ -485,7 +498,7 @@ export class Renderer {
     const masks = (state.mapping.masks || []).filter((k) => k.enabled && k.points.length >= 3);
     if (masks.length) {
       gl.blendFunc(gl.ZERO, gl.SRC_COLOR);
-      this.maskP.use().f2('uRes', this.w, this.h).f1('uAspect', this.w / this.h);
+      this.maskP.use().f2('uRes', this.ow, this.oh).f1('uAspect', this.ow / this.oh);
       for (const k of masks) {
         this.maskP.i1('uPolyN', Math.min(MAX_POLY, k.points.length)).v2('uPoly', polyUniform(k.points)).f1('uPolyInv', k.invert ? 1 : 0).f1('uPolyFeather', k.feather || 0);
         this.quad.draw();
@@ -495,7 +508,7 @@ export class Renderer {
 
     // 5. present
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, this.w, this.h);
+    gl.viewport(0, 0, this.ow, this.oh);
     this.copyP.use().tex('uTex', 0, this.out.tex).f1('uFlip', 0);
     this.quad.draw();
 
@@ -536,12 +549,12 @@ export class Renderer {
       const ca = (this._dvCopy.get(D) || 0) + dt;
       if (ca < 1 / 12) { this._dvCopy.set(D, ca); continue; }
       this._dvCopy.set(D, 0);
-      const pw = Math.min(this.w, v.w), ph = Math.min(this.h, v.h);
+      const pw = Math.min(this.cw, v.w), ph = Math.min(this.ch, v.h);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, pw, ph);
       this.copyP.use().tex('uTex', 0, ds.out.tex).f1('uFlip', 0);
       this.quad.draw();
-      v.draw(this.canvas, this.h - ph, pw, ph);
+      v.draw(this.canvas, this.ch - ph, pw, ph);
     }
   }
 
@@ -1138,7 +1151,7 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
     const list = [...map].filter(([, cv]) => cv.isConnected);
     if (!list.length) return;
     const pw = 160, ph = Math.max(1, Math.round((pw * this.h) / this.w));
-    const cols = Math.max(1, Math.floor(this.w / pw)), rows = Math.max(1, Math.floor(this.h / ph));
+    const cols = Math.max(1, Math.floor(this.cw / pw)), rows = Math.max(1, Math.floor(this.ch / ph));
     const max = Math.min(list.length, cols * rows);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     this.copyP.use().f1('uFlip', 0);
@@ -1160,12 +1173,12 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
     if (!this._atlas) { this._atlas = document.createElement('canvas'); this._atlasCtx = this._atlas.getContext('2d'); }
     if (this._atlas.width !== aw || this._atlas.height !== ah) { this._atlas.width = aw; this._atlas.height = ah; }
     // GL origin is bottom-left; canvas origin is top-left
-    this._atlasCtx.drawImage(this.canvas, 0, this.h - ah, aw, ah, 0, 0, aw, ah);
+    this._atlasCtx.drawImage(this.canvas, 0, this.ch - ah, aw, ah, 0, 0, aw, ah);
     for (const [cv, cx, cy] of tiles) {
       const ctx = cv.getContext('2d');
       ctx.drawImage(this._atlas, cx, ah - cy - ph, pw, ph, 0, 0, cv.width, cv.height);
     }
-    gl.viewport(0, 0, this.w, this.h);
+    gl.viewport(0, 0, this.cw, this.ch);
   }
 
   drawCopyAlpha(tex, target) {

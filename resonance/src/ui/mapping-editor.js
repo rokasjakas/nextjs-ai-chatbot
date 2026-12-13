@@ -71,7 +71,7 @@ export class MappingEditor {
     let best = v, bd = tol, guide = null;
     if (G.snapPts) for (const t of d.targets) { const q = t[ax]; if (Math.abs(q - v) < bd) { bd = Math.abs(q - v); best = q; guide = q; } }
     if (G.snapGrid) {
-      const res = this.app.project.resolution, st = Math.max(1, G.size) / (ax ? res.h : res.w);
+      const res = d.view === 'out' ? this.app.project.outRes : this.app.project.resolution, st = Math.max(1, G.size) / (ax ? res.h : res.w);
       const q = Math.round(v / st) * st;
       if (Math.abs(q - v) < bd) { bd = Math.abs(q - v); best = q; guide = q; }
     }
@@ -110,7 +110,18 @@ export class MappingEditor {
   }
 
   bind(c, kind) {
+    // right-click a slice: duplicate / copy / paste / delete (menu built by the app)
+    c.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      const [x, y] = this.norm(c, e);
+      const rev = [...this.mapping.slices].reverse();
+      const hit = kind === 'out'
+        ? (rev.find((s) => s.points.some((p) => Math.hypot(p[0] - x, p[1] - y) < 0.02)) || rev.find((s) => this.insideOut(s, x, y)))
+        : rev.find((s) => x >= s.input.x && x <= s.input.x + s.input.w && y >= s.input.y && y <= s.input.y + s.input.h);
+      this.app.sliceMenu?.(e, hit || null);
+    });
     c.addEventListener('pointerdown', (e) => {
+      if (e.button === 2) return;
       const [x, y, r] = this.norm(c, e);
       const tol = 9 / r.width, tolY = 9 / r.height;
       this.drag = null;
@@ -215,7 +226,7 @@ export class MappingEditor {
     if (mpts && /^Arrow/.test(e.key)) {
       e.preventDefault();
       const v2 = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-      const { w, h } = this.app.project.resolution, st = e.shiftKey ? 10 : 1;
+      const { w, h } = this.target === 'mask' ? this.app.project.outRes : this.app.project.resolution, st = e.shiftKey ? 10 : 1;
       const list = this.selMPoint >= 0 ? [mpts[this.selMPoint]] : mpts;
       for (const p of list) { p[0] += (v2[0] * st) / w; p[1] += (v2[1] * st) / h; }
       this.changed();
@@ -227,7 +238,7 @@ export class MappingEditor {
     const v = map[e.key];
     if (!v) return;
     e.preventDefault();
-    const { w, h } = this.app.project.resolution;
+    const { w, h } = this.app.project.outRes;   // slice points live on the output
     const step = e.shiftKey ? 10 : 1;
     const dx = (v[0] * step) / w, dy = (v[1] * step) / h;
     if (this.selPoint >= 0) { const p = s.points[this.selPoint]; p[0] += dx; p[1] += dy; }
@@ -261,7 +272,7 @@ export class MappingEditor {
 
   // background grid (every N project pixels, centre lines brighter) and the snap guides of the current drag
   drawGrid(g, W, H, dpr, view) {
-    const G = this.grid, res = this.app.project.resolution;
+    const G = this.grid, res = view === 'out' ? this.app.project.outRes : this.app.project.resolution;
     if (G.show) {
       const sx = (Math.max(1, G.size) / res.w) * W, sy = (Math.max(1, G.size) / res.h) * H;
       g.save(); g.lineWidth = 1;

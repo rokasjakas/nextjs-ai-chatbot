@@ -66,6 +66,7 @@ export class Project {
     this.pvPresets = new Array(PV_PRESETS).fill(null);
     this.pvWork = null; // preview work found in a saved show (the app opens it in preview again)
     this.resolution = { w: 1920, h: 1080 };
+    this.outputRes = null; // advanced output size in pixels (null = the composition size)
     this.ndi = { name: 'Resonance', w: 1920, h: 1080, fps: 30 };
     this.audio = { gain: 1, smoothing: 0.6, agc: true, sens: { bass: 1, mid: 1, high: 1 }, iso: { bass: 0, mid: 0, high: 0 }, ranges: { bass: [20, 150], mid: [150, 2000], high: [2000, 12000] } };
     this.controls = {}; // MIDI / keyboard mappings of buttons (scenes, tap...): id -> {midi, kbd}
@@ -103,11 +104,14 @@ export class Project {
   // the layers + global effects being worked on, as saved data (preview presets, copies)
   setJSON(layers = this.layers, mfx = this.masterEffects) { return { layers: layers.map((l) => l.toJSON()), masterEffects: mfx.map((e) => e.toJSON()) }; }
 
+  get outRes() { return this.outputRes || this.resolution; }
+
   toJSON() {
     return {
       app: 'resonance',
       format: 1,
       resolution: this.resolution,
+      outputRes: this.outputRes || undefined,
       ndi: this.ndi,
       audio: this.audio,
       master: paramsToJSON(this.master),
@@ -132,6 +136,7 @@ export class Project {
     const p = new Project();
     if (!j || j.app !== 'resonance') throw new Error('Not a Resonance project');
     p.resolution = j.resolution || p.resolution;
+    p.outputRes = j.outputRes && j.outputRes.w > 0 && j.outputRes.h > 0 ? { w: j.outputRes.w, h: j.outputRes.h } : null;
     p.ndi = { ...p.ndi, ...(j.ndi || {}) };
     p.audio = { ...p.audio, ...(j.audio || {}) };
     p.audio.ranges = { ...new Project().audio.ranges, ...(p.audio.ranges || {}) };

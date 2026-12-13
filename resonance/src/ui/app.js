@@ -56,6 +56,7 @@ class App {
     this.project = (!this.fresh && this.loadAutosave()) || new Project();
     this.renderer = new Renderer($('gl'), this);
     this.renderer.setSize(this.project.resolution.w, this.project.resolution.h);
+    this.renderer.setOutputSize(this.project.outputRes?.w, this.project.outputRes?.h);
     perfInit(this.renderer.gl, native?.perfLog ? (txt) => native.perfLog(txt) : null, navigator.userAgent.match(/Electron\/[\d.]+|Chrome\/[\d.]+/g)?.join(' ') || '');
     native?.version?.().then((v) => perfEvent('info', 'Resonance ' + v, 0, true)).catch(() => {});
     // UI work that can block the page shows up in the performance log by name
@@ -884,6 +885,8 @@ class App {
     this.tc.pause(); this.tc.active = null; this.tc.state.clear(); this.tc.setSource(p.timecode.source);
     if (this.tab === 'tc') this.tcPage.build();
     this.renderer.setSize(p.resolution.w, p.resolution.h);
+    this.renderer.setOutputSize(p.outputRes?.w, p.outputRes?.h);
+    this.layoutStage?.();
     this.selectedUid = p.layers[0]?.uid || null;
     if (p.pvWork) { const w = p.pvWork; p.pvWork = null; this.pvEnter(w, true); }
     this.pvUI();
@@ -917,7 +920,7 @@ class App {
   }
   layoutStage() {
     const { w, h: hh } = this.project.resolution;
-    const ar = w / hh;
+    const ar = w / hh, oar = this.project.outRes.w / this.project.outRes.h;
     // preview screen beside the output: the divider sets how the width is shared
     const pvOn = document.body.classList.contains('pvw-show') && this.tab === 'comp';
     const r = Math.max(0.15, Math.min(0.85, this.pvSplit ?? 0.5));
@@ -929,8 +932,9 @@ class App {
       const head = pane === 'pane-preview' || (pvOn && pane === 'pane-output') ? 22 : 0;
       const pw = p.clientWidth - (getComputedStyle(p).position === 'absolute' ? 8 : 0);
       const ph = p.clientHeight - (this.tab === 'map' ? 16 : 0) - head - (getComputedStyle(p).position === 'absolute' ? 8 : 0);
-      let fw = pw, fh = pw / ar;
-      if (fh > ph) { fh = ph; fw = ph * ar; }
+      const a = fit === 'fit-output' ? oar : ar;
+      let fw = pw, fh = pw / a;
+      if (fh > ph) { fh = ph; fw = ph * a; }
       $(fit).style.width = Math.floor(fw) + 'px';
       $(fit).style.height = Math.floor(fh) + 'px';
     }
@@ -1936,13 +1940,34 @@ class App {
   // ------------------------------------------------------- settings
   async openSettings() {
     const p = this.project;
-    const resSel = select(RESOLUTIONS.map(([w, hh]) => [`${w}x${hh}`, `${w} × ${hh}`]), `${p.resolution.w}x${p.resolution.h}`, (v) => {
-      const [w, hh] = v.split('x').map(Number);
-      p.resolution = { w, h: hh };
-      this.renderer.setSize(w, hh);
-      this.layoutStage();
+    // sizes in pixels: presets or Custom… (any width × height)
+    const askSize = async (title, cur) => {
+      const r = await askFields(title + ' (pixels)', [{ label: 'Width', value: cur.w, type: 'number', min: 16, max: 16384, step: 1 }, { label: 'Height', value: cur.h, type: 'number', min: 16, max: 16384, step: 1 }]);
+      if (!r || !(+r[0] > 0) || !(+r[1] > 0)) return null;
+      return { w: Math.max(16, Math.min(16384, Math.round(+r[0]))), h: Math.max(16, Math.min(16384, Math.round(+r[1]))) };
+    };
+    const sizeSel = (cur, first, onPick) => {
+      const opts = [...(first ? [first] : []), ...RESOLUTIONS.map(([w, hh]) => [`${w}x${hh}`, `${w} × ${hh}`]), ['custom', 'Custom…']];
+      const val = cur ? `${cur.w}x${cur.h}` : first ? first[0] : '';
+      if (cur && !opts.some((o) => o[0] === val)) opts.splice(first ? 1 : 0, 0, [val, `${cur.w} × ${cur.h}`]);
+      return select(opts, val, onPick);
+    };
+    const resSel = sizeSel(p.resolution, null, async (v) => {
+      let r;
+      if (v === 'custom') { r = await askSize('Composition size', p.resolution); if (!r) { this.openSettings(); return; } }
+      else { const [w, hh] = v.split('x').map(Number); r = { w, h: hh }; }
+      p.resolution = r;
+      this.renderer.setSize(r.w, r.h);
+      this.layoutStage(); this.openSettings();
     });
-    if (![...resSel.options].some((o) => o.value === resSel.value)) { resSel.append(h('option', { value: `${p.resolution.w}x${p.resolution.h}` }, `${p.resolution.w} × ${p.resolution.h}`)); resSel.value = `${p.resolution.w}x${p.resolution.h}`; }
+    const outSel = sizeSel(p.outputRes, ['', 'Same as composition'], async (v) => {
+      if (v === 'custom') { const r = await askSize('Output size', p.outRes); if (!r) { this.openSettings(); return; } p.outputRes = r; }
+      else if (!v) p.outputRes = null;
+      else { const [w, hh] = v.split('x').map(Number); p.outputRes = { w, h: hh }; }
+      this.renderer.setOutputSize(p.outputRes?.w, p.outputRes?.h);
+      p.mapping.version = (p.mapping.version || 0) + 1;
+      this.layoutStage(); this.openSettings();
+    });
     const nd = p.ndi;
     const apply = () => { if (this.renderer.ndi.enabled) this.renderer.ndiConfigure({ w: nd.w, h: nd.h, fps: nd.fps }); };
     const ndiRes = select(RESOLUTIONS.map(([w, hh]) => [`${w}x${hh}`, `${w} × ${hh}`]), `${nd.w}x${nd.h}`, (v) => { [nd.w, nd.h] = v.split('x').map(Number); apply(); });
@@ -1965,7 +1990,8 @@ class App {
       (r.gpuSoftware ? ' — SOFTWARE rendering! Update your graphics driver.' : r.gpuIntegrated ? ' — integrated graphics. On a laptop with NVIDIA/AMD: Windows Settings → System → Display → Graphics → Resonance → High performance, then restart.' : ''));
     this.openModal('Settings', [
       h('div', { class: 'grid2' },
-        h('div', { class: 'sec-body' }, h('b', {}, 'Composition / output'), field('Resolution', resSel), h('div', { class: 'hint' }, 'Rendering resolution for the composition, mapping, the output window and NDI.'),
+        h('div', { class: 'sec-body' }, h('b', {}, 'Composition / output'), field('Composition size', resSel), h('div', { class: 'hint' }, 'Pixel size of the composition: every layer, effect and the mapping input (left view of Mapping).'),
+          field('Output size', outSel), h('div', { class: 'hint' }, 'Pixel size of the advanced output after mapping: the right view of Mapping, the output window and the projector. E.g. a 3840 × 1080 output for two projectors from a 1920 × 1080 composition.'),
           field('Frame rate limit', capSel), h('div', { class: 'hint' }, 'Frames above this are never rendered: less GPU/CPU load, cooler laptop, smoother UI.'),
           field('Render quality', qSel), h('div', { class: 'hint' }, 'Internal resolution of layers and nodes. 150% / 200% render bigger and scale down: smooth, anti-aliased lines and particles (needs a strong GPU). Lower = faster; the output stays at full resolution.'), gpuHint),
         h('div', { class: 'sec-body' }, h('b', {}, 'Audio bands (Hz)'),
@@ -1984,6 +2010,49 @@ class App {
   }
 
   // -------------------------------------------------------- mapping
+  // slice actions (buttons, right-click on the list or on a slice in the editor)
+  sliceChanged() { this.project.mapping.version++; this.renderInspector(); }
+  sliceDuplicate(s) {
+    const mp = this.project.mapping, c = makeSlice({ ...JSON.parse(JSON.stringify(s)), name: s.name + ' copy' });
+    c.points = c.points.map((p) => [p[0] + 0.03, p[1] + 0.03]);
+    mp.slices.splice(mp.slices.indexOf(s) + 1, 0, c); this.mapEditor.select(c.id); this.sliceChanged();
+  }
+  sliceCopy(s) { this._sliceClip = JSON.parse(JSON.stringify(s)); this.toast('Slice copied'); }
+  slicePaste(target) {
+    const c = this._sliceClip; if (!c) return;
+    const mp = this.project.mapping;
+    if (target) {   // paste the settings onto this slice (shape, crop, edges, colour…), keep its name
+      const keep = { id: target.id, name: target.name };
+      Object.assign(target, JSON.parse(JSON.stringify(c)), keep);
+    } else { const n = makeSlice({ ...JSON.parse(JSON.stringify(c)), name: c.name + ' (pasted)' }); mp.slices.push(n); this.mapEditor.select(n.id); }
+    this.sliceChanged();
+  }
+  sliceDelete(s) {
+    const mp = this.project.mapping, i = mp.slices.indexOf(s);
+    if (i < 0) return;
+    if (mp.slices.length <= 1) { this.toast('The last slice cannot be deleted'); return; }
+    mp.slices.splice(i, 1); this.mapEditor.select(mp.slices[Math.max(0, i - 1)].id); this.sliceChanged();
+  }
+  sliceMenu(e, s) {
+    e.preventDefault();
+    if (s && s.id !== this.mapEditor.selectedId) { this.mapEditor.select(s.id); this.renderInspector(); }
+    const anchor = h('div', { style: `position:fixed;left:${e.clientX}px;top:${e.clientY}px;width:1px;height:1px` });
+    document.body.append(anchor); setTimeout(() => anchor.remove(), 0);
+    const item = (label, fn, cls) => h('button', { class: cls || '', onclick: () => { closePopover(); fn(); } }, label);
+    openPopover(anchor, (pop) => {
+      pop.append(h('div', { style: 'font-weight:700' }, s ? s.name : 'Slices'),
+        h('div', { class: 'ne-menu' },
+          s ? item('Duplicate', () => this.sliceDuplicate(s)) : null,
+          s ? item('Copy', () => this.sliceCopy(s)) : null,
+          this._sliceClip ? item('Paste as new slice', () => this.slicePaste(null)) : null,
+          s && this._sliceClip ? item('Paste settings onto this slice', () => this.slicePaste(s)) : null,
+          s ? item('Rename…', async () => { const n = await askText('Rename slice', s.name); if (n) { s.name = n; this.sliceChanged(); } }) : null,
+          s ? item(s.enabled ? 'Disable' : 'Enable', () => { s.enabled = !s.enabled; this.sliceChanged(); }) : null,
+          item('+ New slice', () => { const mp = this.project.mapping, n = makeSlice({ name: 'Slice ' + (mp.slices.length + 1), out: { x0: 0.3, y0: 0.3, x1: 0.7, y1: 0.7 }, input: { x: 0.25, y: 0.25, w: 0.5, h: 0.5 } }); mp.slices.push(n); this.mapEditor.select(n.id); this.sliceChanged(); }),
+          s ? item('Delete', () => this.sliceDelete(s), 'danger') : null));
+    });
+  }
+
   renderMappingInspector(box) {
     const mp = this.project.mapping;
     const ed = this.mapEditor;
@@ -1995,13 +2064,16 @@ class App {
       const en = h('input', { type: 'checkbox', checked: s.enabled, onclick: (e) => e.stopPropagation(), onchange: (e) => { s.enabled = e.target.checked; changed(); } });
       const item = h('div', { class: 'slice-item' + (s.id === ed.selectedId ? ' sel' : '') }, en, h('span', { style: 'flex:1' }, s.name), h('span', { class: 'dim' }, `${s.cols}×${s.rows}`));
       item.onclick = () => { ed.select(s.id); this.renderInspector(); };
+      item.oncontextmenu = (e) => this.sliceMenu(e, s);
       list.append(item);
     });
     const addBtn = h('button', { onclick: () => { const s = makeSlice({ name: 'Slice ' + (mp.slices.length + 1), out: { x0: 0.3, y0: 0.3, x1: 0.7, y1: 0.7 }, input: { x: 0.25, y: 0.25, w: 0.5, h: 0.5 } }); mp.slices.push(s); ed.select(s.id); changed(true); } }, '+ Slice');
     box.append(sec('SLICES', list, h('div', { class: 'group' }, addBtn,
-      h('button', { onclick: () => { const s = ed.slice; if (!s) return; const c = makeSlice({ ...JSON.parse(JSON.stringify(s)), name: s.name + ' copy' }); c.points = c.points.map((p) => [p[0] + 0.03, p[1] + 0.03]); mp.slices.push(c); ed.select(c.id); changed(true); } }, 'Duplicate'),
-      h('button', { class: 'danger', onclick: () => { const i = mp.slices.findIndex((x) => x.id === ed.selectedId); if (i < 0 || mp.slices.length <= 1) return; mp.slices.splice(i, 1); ed.select(mp.slices[0].id); changed(true); } }, 'Delete')),
-      h('div', { class: 'hint' }, 'Each slice crops a region of the composition (left view) and warps it onto the output (right view). Use several slices for multiple surfaces / projectors; soft edges blend overlaps.')));
+      h('button', { onclick: () => { if (ed.slice) this.sliceDuplicate(ed.slice); } }, 'Duplicate'),
+      h('button', { onclick: () => { if (ed.slice) this.sliceCopy(ed.slice); } }, 'Copy'),
+      h('button', { onclick: () => this.slicePaste(null) }, 'Paste'),
+      h('button', { class: 'danger', onclick: () => { if (ed.slice) this.sliceDelete(ed.slice); } }, 'Delete')),
+      h('div', { class: 'hint' }, 'Each slice crops a region of the composition (left view) and warps it onto the output (right view). Use several slices for multiple surfaces / projectors; soft edges blend overlaps. Right-click a slice (here or in the views): duplicate, copy / paste, rename, delete.')));
 
     // grid & snapping
     const G = ed.grid, gch = () => { ed.saveGrid(); mp.version++; };
@@ -2027,8 +2099,29 @@ class App {
         select([2, 3, 4, 5, 6, 8].map((n) => [String(n), String(n)]), String(s.cols), (v) => { resampleSlice(s, +v, s.rows); changed(true); }), '×',
         select([2, 3, 4, 5, 6, 8].map((n) => [String(n), String(n)]), String(s.rows), (v) => { resampleSlice(s, s.cols, +v); changed(true); }))),
       h('div', { class: 'hint' }, '2×2 = perspective corner pin. More points = curved/bezier mesh warp (domes, columns, curved screens).'),
-      h('b', {}, 'Input crop'),
-      h('div', { class: 'grid2' }, field('X', num(s.input, 'x', 0, 1, 0.01)), field('Y', num(s.input, 'y', 0, 1, 0.01)), field('W', num(s.input, 'w', 0.01, 1, 0.01)), field('H', num(s.input, 'h', 0.01, 1, 0.01))),
+      h('b', {}, `Input crop (composition px, ${this.project.resolution.w} × ${this.project.resolution.h})`),
+      h('div', { class: 'grid2' }, ...[['X', 'x', 'w'], ['Y', 'y', 'h'], ['W', 'w', 'w'], ['H', 'h', 'h']].map(([L, k, ax]) => {
+        const R0 = this.project.resolution[ax];
+        return field(L, h('input', { type: 'number', step: 1, value: Math.round(s.input[k] * R0), onchange: (e) => {
+          let v = Math.round(+e.target.value) / R0; if (!isFinite(v)) return;
+          if (k === 'w' || k === 'h') v = Math.max(1 / R0, v);
+          s.input[k] = v; changed(true); } }));
+      })),
+      h('b', {}, `Output position / size (output px, ${this.project.outRes.w} × ${this.project.outRes.h})`),
+      (() => {
+        // the bounding box of the warp points, in output pixels; editing it moves / scales the whole shape
+        const O = this.project.outRes, xs = s.points.map((p) => p[0]), ys = s.points.map((p) => p[1]);
+        const bb = { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+        const set = (k, px) => {
+          const ax = k === 'x' || k === 'w' ? 'w' : 'h', v = px / O[ax];
+          const nb = { ...bb, [k]: k === 'w' || k === 'h' ? Math.max(1 / O[ax], v) : v };
+          s.points = s.points.map(([x, y]) => [nb.x + (bb.w > 1e-9 ? (x - bb.x) / bb.w : 0) * nb.w, nb.y + (bb.h > 1e-9 ? (y - bb.y) / bb.h : 0) * nb.h]);
+          changed(true);
+        };
+        return h('div', { class: 'grid2' }, ...[['X', 'x', 'w'], ['Y', 'y', 'h'], ['W', 'w', 'w'], ['H', 'h', 'h']].map(([L, k, ax]) =>
+          field(L, h('input', { type: 'number', step: 1, value: Math.round(bb[k] * O[ax]), onchange: (e) => { const v = Math.round(+e.target.value); if (isFinite(v)) set(k, v); } }))));
+      })(),
+      h('div', { class: 'hint' }, 'Pixel sizes. The output box is the outline of the slice on the output: changing it moves / stretches the whole warp shape.'),
       h('b', {}, 'Soft edge / edge blend'),
       range('Left', s.feather, 'l', 0, 0.5, 0.005), range('Right', s.feather, 'r', 0, 0.5, 0.005),
       range('Top', s.feather, 't', 0, 0.5, 0.005), range('Bottom', s.feather, 'b', 0, 0.5, 0.005),

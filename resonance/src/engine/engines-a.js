@@ -401,7 +401,7 @@ class FireEngine {
   }
   _alloc(W, H) {
     const gl = this.gl;
-    for (const k of ['v0', 'v1', 'f0', 'f1', 'p0', 'p1', 'dv', 'cu', 'img']) freeTarget(gl, this[k]);
+    for (const k of ['v0', 'v1', 'f0', 'f1', 'p0', 'p1', 'dv', 'cu']) freeTarget(gl, this[k]);
     const T = () => target(gl, W, H, [ftex(gl, W, H)]);
     Object.assign(this, { v0: T(), v1: T(), f0: T(), f1: T(), p0: T(), p1: T(), dv: T(), cu: T() });
     this.W = W; this.H = H;
