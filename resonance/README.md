@@ -193,6 +193,11 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Kompozicijos lange (8 langeliai) sugrupuoti node'ai rodomi kaip vienas langelis; paspaudus šone atsidaro grupės sąrašas, paspaudus elementą – jo parametrai
 - Advanced Output (Mapping): kiekvienam slice – Flip H / Flip V, pasukimas 90°/180°/270°, kontrastas ir R/G/B (projektorių suderinimui), įvesties poligono kaukė (invert, minkštas kraštas); išvesties kaukės (juodi poligonai virš viso vaizdo, invert, minkštas kraštas). Dvigubas paspaudimas ant krašto – naujas taškas, Delete – ištrinti tašką
 - Užsikrovus programai pagroja garsas (išjungiama Settings → App)
+- „Point Cloud Passage“ dabar tikras lazeriu nuskenuotas viduramžių vienuolynas (1,5 mln. spalvotų taškų): kamera be galo eina per kambarius, skrenda virš pastato arba sukasi aplink; spalvos (tikros / balta / pagal aukštį / gintarinė), taškai „Solid“ arba švytintys, skenavimo žiedas ant kick
+- Naujas generatorius „City Blocks“ (v46): begalinis 3D sci-fi miestas iš tavo modelio – skrydis virš stogų, tarp aukštų, kilimas aukštyn, vaizdas iš aukštai; išvaizdos „Golden haze“, „Night neon“ (miesto šviesos pulsuoja su muzika), „Grey concrete“, „Ink“
+- Naujas generatorius „Bust & Masks“ (v51): 3D biustas su spalvotu kontūro švytėjimu, šonuose plaukiojančios kaukės keičiasi kas N taktų, kartais kaukė užslenka ant veido
+- Naujas generatorius „Chrome Totem“ (v54): chromuota 3D statula (mąstytojas), atspindinti raudoną / žydrą šviesą, veidrodinė simetrija ir totemas iš sukrautų atspindžių; tinka bet kuris modelis
+- Į 3D modelių biblioteką pridėti „Bust“ ir „Seated thinker (chrome statue)“ – juos galima rinktis visuose 3D generatoriuose
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

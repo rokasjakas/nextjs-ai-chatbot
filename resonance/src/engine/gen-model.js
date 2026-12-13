@@ -506,3 +506,87 @@ export const EMBER_HEAD_GENERATOR = {
     P('view', 'View (0 front, 0.5 profile)', -1, 1, 0.5), OPT('model', 'Model', BODY_MODELS, 4),
   ],
 };
+
+// ---------------------------------------------------------------- Bust & Masks (v51)
+// A man's bust lit from behind (a coloured rim light around the head and shoulders), two masks floating at his
+// sides. Every few beats the masks change (any of the 12 mask models); now and then one glides over his face and
+// back. The rim colour swings pink / red / white with the music.
+const BUST_FS = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 o;
+uniform sampler2D uB, uL, uR; uniform vec3 uBT; uniform vec2 uRes; uniform float uGlow, uHue, uKick, uLevel, uFront, uBright, uTime;
+vec3 hsv(float h, float s, float v){ vec3 k = clamp(abs(mod(h*6.0 + vec3(0,4,2), 6.0) - 3.0) - 1.0, 0.0, 1.0); return v*mix(vec3(1.0), k, s); }
+void main(){
+  vec4 b = texture(uB, vUv), l = texture(uL, vUv), r = texture(uR, vUv);
+  // outer glow: blurred coverage of the bust, minus the bust itself
+  float g = 0.0; vec2 px = 1.0/uRes;
+  for(int i = 0; i < 16; i++){ float a = float(i)*0.3927; for(int k = 1; k <= 3; k++){ g += texture(uB, vUv + vec2(cos(a), sin(a))*px*float(k)*7.0).a; } }
+  g = g/48.0;
+  float halo = max(g - b.a*0.85, 0.0);
+  vec3 rc = mix(hsv(uHue, 0.55, 1.0), vec3(1.0, 0.92, 0.95), 0.3 + 0.4*uKick);
+  vec3 col = vec3(0.0);
+  b.rgb *= uBT;
+  vec4 m = l + r*(1.0 - l.a);
+  if(uFront < 0.5){ col = m.rgb*(1.0 - b.a) + b.rgb; }
+  else { col = b.rgb*(1.0 - m.a) + m.rgb; }
+  col += rc*halo*uGlow*(1.6 + 1.4*uLevel + 1.5*uKick);
+  col *= uBright;
+  o = vec4(col, 1.0);
+}`;
+class BustMasks {
+  constructor(gl) {
+    this.gl = gl; this.t = 0; this.seg = -1;
+    this.bust = new HumanBody(gl); this.ml = new HumanBody(gl); this.mr = new HumanBody(gl);
+    this.prog = new Program(gl, FULLSCREEN_VS, BUST_FS, 'bust-masks');
+    this.pick = [MASK0, MASK0 + 3]; this.over = 0; this.overSide = 0;
+  }
+  step(prm, a, dt, time, quad, target, hsv) {
+    const gl = this.gl, w = target.w, h = target.h;
+    this.t += dt;
+    for (const k of ['fb', 'fl', 'fr']) { if (!this[k]) this[k] = new FBO(gl, w, h); else this[k].resize(w, h); }
+    const every = Math.max(1, prm.every ?? 8), seg = Math.floor((a.clock || this.t * 2) / every);
+    if (seg !== this.seg) {
+      this.seg = seg;
+      const fixed = Math.round(prm.mask ?? 0);
+      const r = (x) => { const v = Math.sin(x * 12.9898) * 43758.5453; return v - Math.floor(v); };
+      this.pick = fixed > 0 ? [MASK0 + fixed - 1, MASK0 + fixed - 1] : [MASK0 + Math.floor(r(seg + 0.3) * 12), MASK0 + Math.floor(r(seg + 5.1) * 12)];
+      this.overStart = r(seg * 2.7) < (prm.over ?? 0.35) ? this.t : -99; this.overSide = r(seg * 9.3) < 0.5 ? 0 : 1;
+    }
+    // a mask over the face: glides in, stays, glides back (about 3 s)
+    const ot = this.t - this.overStart, ov = ot >= 0 && ot < 3.2 ? Math.sin(Math.min(1, ot / 3.2) * Math.PI) : 0;
+    const ovS = Math.min(1, ov * 1.6);
+    const by = prm.y ?? -0.3, sz = prm.size ?? 0.85;
+    const base = { pose: 0, motion: 1, mspeed: 0.5, spin: 0, glow: 0, lit: 0, litOn: 0, decay: 0.35, speed: 1, sspeed: 0.5, sturn: 0, sroll: 0 };
+    this.bust.step({ ...base, model: BUST, look: Math.round(prm.look ?? 1) === 1 ? 4 : 0, view: 0, rimHue: prm.hue ?? 0.92, rim: (prm.rim ?? 1.3) * (1 + 0.6 * Math.exp(-(a.kickT ?? 9) / 0.2)), body: prm.body ?? 0.38,
+      scale: 1.15 * sz, x: 0, y: by, smotion: 1, samt: 0.25, stilt: 0 }, a, dt, time, quad, this.fb, hsv);
+    const mk = (side, fb, i) => {
+      const s = side < 0 ? 0 : 1, isOver = ov > 0 && s === this.overSide;
+      const sp = (prm.spread ?? 0.55) * sz;
+      const x = isOver ? side * sp * (1 - ovS) : side * sp, y = by + 0.42 * sz * (isOver ? 1 - 0.15 * ovS : 1) + Math.sin(this.t * 0.7 + s * 2) * 0.03;
+      this[i].step({ ...base, model: this.pick[s], look: 7, view: isOver ? -side * 0.4 * (1 - ovS) : -side * (prm.turn ?? 0.42), rimHue: prm.hue ?? 0.92, rim: 0.6, body: 1,
+        scale: 0.36 * sz * (isOver ? 1 + 0.1 * ovS : 1), x, y, smotion: 3, samt: 0.6, stilt: 0 }, a, dt, time, quad, fb, hsv);
+    };
+    mk(-1, this.fl, 'ml'); mk(1, this.fr, 'mr');
+    for (const b of [this.bust, this.ml, this.mr]) if (b.error) throw new Error(b.error);
+    target.bind(); gl.viewport(0, 0, w, h);
+    this.prog.use().tex('uB', 0, this.fb.tex).tex('uL', 1, this.fl.tex).tex('uR', 2, this.fr.tex).f2('uRes', w, h)
+      .f1('uGlow', prm.glow ?? 1).f1('uHue', (prm.hue ?? 0.92) + (a.bass || 0) * 0.05 * (prm.react ?? 1)).f1('uKick', Math.exp(-(a.kickT ?? 9) / 0.2) * (prm.react ?? 1))
+      .f3('uBT', ...[0.5, 0.58, 0.85].map((v) => v * (prm.body ?? 0.38) * 1.7)).f1('uLevel', (a.level || 0) * (prm.react ?? 1)).f1('uFront', ov > 0.3 ? 1 : 0).f1('uBright', prm.bright ?? 1.1).f1('uTime', this.t);
+    quad.draw();
+    gl.activeTexture(gl.TEXTURE0);
+  }
+  dispose() { for (const b of [this.bust, this.ml, this.mr]) b.dispose(); this.prog.dispose(); this.fb?.dispose(); this.fl?.dispose(); this.fr?.dispose(); }
+}
+const BUST = BODY_MODELS.indexOf('Bust (man, shoulders up)'), MASK0 = BODY_MODELS.findIndex((n) => n.startsWith('Mask: '));
+const MASK_NAMES = BODY_MODELS.filter((n) => n.startsWith('Mask: ')).map((n) => n.slice(6));
+export const BUST_MASKS_GENERATOR = {
+  id: 'v_bustmasks', name: 'Bust & Masks (rim-lit 3D bust, floating masks)', particles: true,
+  create: (gl) => new BustMasks(gl),
+  params: [
+    OPT('mask', 'Masks', ['Change every N beats', ...MASK_NAMES], 0), P('every', 'Change every N beats', 1, 64, 8, { int: true }),
+    P('over', 'Mask over the face (chance)', 0, 1, 0.35), OPT('look', 'Bust look', ['Glass + rim light', 'Shaded'], 1),
+    P('hue', 'Rim colour', 0, 1, 0.92), P('rim', 'Rim light', 0, 3, 1.3), P('glow', 'Halo', 0, 3, 1), P('body', 'Bust brightness', 0, 2, 0.38),
+    P('react', 'Music reaction', 0, 2, 1), P('spread', 'Masks apart', 0.2, 1.2, 0.55), P('turn', 'Masks turned in', 0, 1, 0.42),
+    P('size', 'Size', 0.4, 2, 0.85), P('y', 'Height', -1, 1, -0.3), P('bright', 'Brightness', 0.3, 3, 1.1),
+  ],
+};

@@ -16,6 +16,8 @@ export const EXTRA_MODELS = [
   { key: 'eyeball', name: 'Eyeball', file: 'eyeball.bin', col: true },
   ...['Oni (orange)', 'Silver filigree', 'Stone spirit', 'Red demon', 'Antler spirit', 'Plague doctor', 'Jester', 'Clown', 'Bronze face', 'Cyber armour', 'Alien skull', 'Zombie']
     .map((n, i) => ({ key: 'mask' + (i + 1), name: 'Mask: ' + n, file: 'mask' + (i + 1) + '.bin', col: true })),
+  { key: 'bust', name: 'Bust (man, shoulders up)', file: 'bust.bin' },
+  { key: 'chrome', name: 'Seated thinker (chrome statue)', file: 'chrome.bin' },
 ];
 export const MODEL_EXTRA0 = 8;
 export const MODEL_NAMES = ['Man (anatomy)', 'Man (mannequin)', 'Woman (wooden mannequin)', 'Man (wooden mannequin)', 'Head (digital face)', 'Face mask', 'Hand', 'Robot (woman)', ...EXTRA_MODELS.map((m) => m.name)];
