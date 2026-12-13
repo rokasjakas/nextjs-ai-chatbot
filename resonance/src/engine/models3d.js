@@ -59,14 +59,15 @@ export function normalise(pos, scale = 1) {
 export function vertexNormals(V, F, out) {
   const N = out || new Float32Array(V.length);
   if (out) N.fill(0);
-  for (let t = 0; t < F.length; t += 3) {
+  for (let t = 0, nf = F.length; t < nf; t += 3) {
     const a = F[t] * 3, b = F[t + 1] * 3, c = F[t + 2] * 3;
-    const ux = V[b] - V[a], uy = V[b + 1] - V[a + 1], uz = V[b + 2] - V[a + 2];
-    const vx = V[c] - V[a], vy = V[c + 1] - V[a + 1], vz = V[c + 2] - V[a + 2];
+    const ax = V[a], ay = V[a + 1], az = V[a + 2];
+    const ux = V[b] - ax, uy = V[b + 1] - ay, uz = V[b + 2] - az;
+    const vx = V[c] - ax, vy = V[c + 1] - ay, vz = V[c + 2] - az;
     const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-    for (const k of [a, b, c]) { N[k] += nx; N[k + 1] += ny; N[k + 2] += nz; }
+    N[a] += nx; N[a + 1] += ny; N[a + 2] += nz; N[b] += nx; N[b + 1] += ny; N[b + 2] += nz; N[c] += nx; N[c + 1] += ny; N[c + 2] += nz;
   }
-  for (let i = 0; i < N.length; i += 3) { const l = Math.hypot(N[i], N[i + 1], N[i + 2]) || 1; N[i] /= l; N[i + 1] /= l; N[i + 2] /= l; }
+  for (let i = 0, n = N.length; i < n; i += 3) { const x = N[i], y = N[i + 1], z = N[i + 2], l = 1 / (Math.sqrt(x * x + y * y + z * z) || 1); N[i] = x * l; N[i + 1] = y * l; N[i + 2] = z * l; }
   return N;
 }
 

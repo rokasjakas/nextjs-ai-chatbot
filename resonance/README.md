@@ -223,6 +223,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Modelio peržiūra: paspaudus „Model“ sąrašą, užvedus pelę ant modelio matosi besisukanti (ir animuota) jo peržiūra, yra paieška ir „+ Import your own model…“
 - Importuoti modeliai talpinami pagal didžiausią matmenį (ilgi gyvūnai nebeiškrenta iš kadro)
 - Importuojant 3D modelį automatiškai pašalinamas fonas (dangaus / fono sfera, studijos fonas, didžiulės grindys) – anksčiau toks modelis atrodydavo kaip rutulys. Išjungiama varnele „Remove the background“
+- Animuoti modeliai 3D Object Engine'e daug greitesni: animacijos poza perduodama vaizdo plokštei tekstūra (~1,4 MB per kadrą vietoje ~12 MB), procesoriaus laikas kadrui sumažėjo apie 4 kartus
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

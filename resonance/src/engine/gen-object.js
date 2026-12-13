@@ -25,28 +25,33 @@ mat3 axisRot(vec3 a, float ang){ float c = cos(ang), s = sin(ang), k = 1.0 - c;
 // the mesh as separate triangles: each knows its piece (centre + random numbers) and its corner (barycentric)
 const MESH_VS = `#version 300 es
 layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec3 aC; layout(location=3) in vec4 aR;
-layout(location=4) in vec4 aCol; layout(location=5) in vec3 aB;
+layout(location=4) in vec4 aCol; layout(location=5) in vec3 aB; layout(location=6) in vec2 aVid;
 uniform mat4 uM, uVP; uniform float uTime, uRelief, uRScale, uShat, uDist, uSpin, uShrink, uGrav, uSweep, uSweepW, uDissolve;
 out vec3 vN, vW, vB, vL; out vec4 vCol; out float vPiece, vCut;
 ${NOISE}
+// an animated model: its current pose in float textures (position, normal; piece centres), read by vertex index
+uniform highp sampler2D uPoseP, uPoseN, uPoseC; uniform int uPose, uPoseW;
+vec3 pf(highp sampler2D s, float i){ int k = int(i + 0.5); return texelFetch(s, ivec2(k % uPoseW, k / uPoseW), 0).xyz; }
 void main(){
-  vec3 p = aP, n = aN;
+  vec3 p = aP, n = aN, C = aC;
+  if(uPose == 1){ p = pf(uPoseP, aVid.x); n = pf(uPoseN, aVid.x); C = pf(uPoseC, aVid.y); }
+  vec3 p0 = p;
   // relief along the surface
   float d = (fbm3(p*uRScale + vec3(0.0, uTime*0.4, 0.0)) - 0.45)*uRelief;
   p += n*d;
   // shards fly from the centre, spin around their own centre, shrink and fall
   float s = uShat*(0.55 + 0.9*aR.w);
   if(s > 0.0){
-    vec3 dir = normalize(aC*1.2 + (aR.xyz - 0.5)*0.9 + vec3(0.0, 0.15, 0.0));
+    vec3 dir = normalize(C*1.2 + (aR.xyz - 0.5)*0.9 + vec3(0.0, 0.15, 0.0));
     mat3 R = axisRot(normalize(aR.zxy - 0.5 + 1e-3), s*uSpin*6.0*(aR.x - 0.3));
-    vec3 c = aC + n*d;
+    vec3 c = C + n*d;
     p = c + R*(p - c)*max(0.0, 1.0 - uShrink*s) + dir*s*uDist - vec3(0.0, 1.0, 0.0)*s*s*uGrav;
     n = R*n;
   }
   // dissolve sweep (bottom to top): the surface ahead of the sweep is cut away (particles take over)
-  vCut = (aC.y + (aR.y - 0.5)*uSweepW) - (uSweep*2.4 - 1.2);
+  vCut = (C.y + (aR.y - 0.5)*uSweepW) - (uSweep*2.4 - 1.2);
   vec4 w = uM*vec4(p, 1.0);
-  vW = w.xyz; vN = mat3(uM)*n; vB = aB; vCol = aCol; vPiece = aR.w; vL = aP;
+  vW = w.xyz; vN = mat3(uM)*n; vB = aB; vCol = aCol; vPiece = aR.w; vL = p0;
   gl_Position = uVP*w;
 }`;
 const MESH_FS = `#version 300 es
@@ -114,16 +119,22 @@ void main(){
 // arc position on the path, the path's random numbers); a screen-space quad gives it a width in pixels.
 const TRACE_VS = `#version 300 es
 layout(location=0) in vec3 aA; layout(location=1) in vec3 aB; layout(location=2) in vec3 aNA; layout(location=3) in vec3 aNB;
-layout(location=4) in vec2 aS; layout(location=5) in vec4 aR;
+layout(location=4) in vec2 aS; layout(location=5) in vec4 aR; layout(location=6) in vec2 aIdx;
 uniform mat4 uM, uVP; uniform vec2 uRes; uniform float uWidth, uTime, uRelief, uRScale, uLift;
 out float vS, vSide; out vec4 vR;
 ${NOISE}
+// an animated model: its current pose in float textures (position, normal; piece centres), read by vertex index
+uniform highp sampler2D uPoseP, uPoseN, uPoseC; uniform int uPose, uPoseW;
+vec3 pf(highp sampler2D s, float i){ int k = int(i + 0.5); return texelFetch(s, ivec2(k % uPoseW, k / uPoseW), 0).xyz; }
+
 vec3 disp(vec3 p, vec3 n){ float d = (fbm3(p*uRScale + vec3(0.0, uTime*0.4, 0.0)) - 0.45)*uRelief; return p + n*(d + uLift); }
 void main(){
   int k = gl_VertexID % 6;
   float e = (k == 1 || k == 2 || k == 4) ? 1.0 : 0.0;
   float side = (k == 0 || k == 1 || k == 3) ? -1.0 : 1.0;
-  vec4 ca = uVP*(uM*vec4(disp(aA, aNA), 1.0)), cb = uVP*(uM*vec4(disp(aB, aNB), 1.0));
+  vec3 A = aA, B = aB, NA = aNA, NB = aNB;
+  if(uPose == 1){ A = pf(uPoseP, aIdx.x); B = pf(uPoseP, aIdx.y); NA = pf(uPoseN, aIdx.x); NB = pf(uPoseN, aIdx.y); }
+  vec4 ca = uVP*(uM*vec4(disp(A, NA), 1.0)), cb = uVP*(uM*vec4(disp(B, NB), 1.0));
   vec2 sa = ca.xy/max(ca.w, 1e-4), sb = cb.xy/max(cb.w, 1e-4);
   vec2 dv = (sb - sa)*uRes; float l = length(dv); vec2 dir = l > 1e-5 ? dv/l : vec2(1.0, 0.0), nrm = vec2(-dir.y, dir.x);
   vec4 c = e < 0.5 ? ca : cb;
@@ -159,13 +170,20 @@ void main(){
 // surface particles: dissolve, swarm / drift, trails that follow the object (drawn with older matrices)
 const PT_VS = `#version 300 es
 layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec4 aR; layout(location=3) in vec4 aCol;
+layout(location=4) in vec3 aVi; layout(location=5) in vec2 aUV;
 uniform mat4 uM, uVP; uniform float uTime, uSize, uDrift, uSweep, uSweepW, uDissolve, uRelief, uRScale, uTrail, uRes, uLive, uShat, uDist, uGrav;
 out vec4 vCol; out float vA;
 ${NOISE}
+// an animated model: its current pose in float textures (position, normal; piece centres), read by vertex index
+uniform highp sampler2D uPoseP, uPoseN, uPoseC; uniform int uPose, uPoseW;
+vec3 pf(highp sampler2D s, float i){ int k = int(i + 0.5); return texelFetch(s, ivec2(k % uPoseW, k / uPoseW), 0).xyz; }
 void main(){
-  vec3 p = aP;
+  vec3 p = aP, nn = aN;
+  if(uPose == 1){ float w = 1.0 - aUV.x - aUV.y;
+    p = pf(uPoseP, aVi.x)*w + pf(uPoseP, aVi.y)*aUV.x + pf(uPoseP, aVi.z)*aUV.y;
+    nn = pf(uPoseN, aVi.x)*w + pf(uPoseN, aVi.y)*aUV.x + pf(uPoseN, aVi.z)*aUV.y; }
   float d = (fbm3(p*uRScale + vec3(0.0, uTime*0.4, 0.0)) - 0.45)*uRelief;
-  p += aN*d;
+  p += nn*d;
   // the particles ride along with the shards
   float s = uShat*(0.55 + 0.9*aR.w);
   vec3 dir = normalize(p*1.2 + (aR.xyz - 0.5)*0.9 + vec3(0.0, 0.15, 0.0));
@@ -320,6 +338,7 @@ class ObjectEngine {
       const r = rng(np + 17), pr = new Uint8Array(np * 4);
       for (let k = 0; k < np; k++) { const c = pc[k * 4 + 3] || 1; pc[k * 4] /= c; pc[k * 4 + 1] /= c; pc[k * 4 + 2] /= c; for (let j = 0; j < 4; j++) pr[k * 4 + j] = Math.floor(r() * 255); }
       const nv = nt * 3, aP = new Float32Array(nv * 3), aN = new Float32Array(nv * 3), aC = new Float32Array(nv * 3), aR = new Uint8Array(nv * 4), aCol = new Uint8Array(nv * 4), aB = new Uint8Array(nv * 4);
+      const aVid = m.A ? new Float32Array(nv * 2) : null;   // animated: vertex index + piece index (the pose comes from textures)
       for (let t = 0; t < nt; t++) {
         const k = piece[t];
         for (let j = 0; j < 3; j++) {
@@ -329,6 +348,7 @@ class ObjectEngine {
           aR.set(pr.subarray(k * 4, k * 4 + 4), o * 4);
           if (C) aCol.set(C.subarray(v * 4, v * 4 + 4), o * 4); else aCol.fill(255, o * 4, o * 4 + 4);
           aB[o * 4 + j] = 255;
+          if (aVid) { aVid[o * 2] = v; aVid[o * 2 + 1] = k; }
         }
       }
       const gl = this.gl;
@@ -337,10 +357,11 @@ class ObjectEngine {
       const bufs = [];
       const att = (loc, data, size, type, norm) => { const b = gl.createBuffer(); bufs.push(b); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, type, norm, 0, 0); };
       att(0, aP, 3, gl.FLOAT, false); att(1, aN, 3, gl.FLOAT, false); att(2, aC, 3, gl.FLOAT, false); att(3, aR, 4, gl.UNSIGNED_BYTE, true); att(4, aCol, 4, gl.UNSIGNED_BYTE, true); att(5, aB, 3, gl.UNSIGNED_BYTE, true);
+      if (aVid) att(6, aVid, 2, gl.FLOAT, false);
       gl.bindVertexArray(null);
       this.m = { vao, bufs, count: nv }; this.hasCol = !!C;
       // an animated model: the buffers are rewritten from the pose every frame
-      this.anm = m.A ? { m, F, piece, np, nt, aP, aN, aC, cnt: Float32Array.from({ length: np }, (_, k) => pc[k * 4 + 3] || 1), pc: new Float32Array(np * 3), key: '' } : null;
+      this.anm = m.A ? { m, F, piece, np, nt, cnt: Float32Array.from({ length: np }, (_, k) => pc[k * 4 + 3] || 1), key: '' } : null;
       this.ready = true;
     }).catch((e) => { this.error = 'model: ' + e.message; });
   }
@@ -359,7 +380,7 @@ class ObjectEngine {
         tot += Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2; cum[t] = tot;
       }
       const r = rng(count + nt), P = new Float32Array(count * 3), Nn = new Float32Array(count * 3), R = new Uint8Array(count * 4), Cl = new Uint8Array(count * 4);
-      const tri = m.A ? new Uint32Array(count) : null, uvs = m.A ? new Float32Array(count * 2) : null;
+      const tri = m.A ? new Float32Array(count * 3) : null, uvs = m.A ? new Float32Array(count * 2) : null;
       for (let i = 0; i < count; i++) {
         const x = r() * tot; let lo = 0, hi = nt - 1; while (lo < hi) { const mid = (lo + hi) >> 1; if (cum[mid] < x) lo = mid + 1; else hi = mid; }
         let u = r(), v = r(); if (u + v > 1) { u = 1 - u; v = 1 - v; } const w = 1 - u - v;
@@ -367,7 +388,7 @@ class ObjectEngine {
         for (let k = 0; k < 3; k++) { P[i * 3 + k] = V[ia * 3 + k] * w + V[ib * 3 + k] * u + V[ic * 3 + k] * v; Nn[i * 3 + k] = N[ia * 3 + k] * w + N[ib * 3 + k] * u + N[ic * 3 + k] * v; }
         for (let k = 0; k < 4; k++) R[i * 4 + k] = Math.floor(r() * 255);
         if (C) for (let k = 0; k < 4; k++) Cl[i * 4 + k] = C[ia * 4 + k] * w + C[ib * 4 + k] * u + C[ic * 4 + k] * v; else Cl.fill(255, i * 4, i * 4 + 4);
-        if (tri) { tri[i] = lo; uvs[i * 2] = u; uvs[i * 2 + 1] = v; }
+        if (tri) { tri[i * 3] = ia; tri[i * 3 + 1] = ib; tri[i * 3 + 2] = ic; uvs[i * 2] = u; uvs[i * 2 + 1] = v; }
       }
       const gl = this.gl;
       this._free('p');
@@ -375,9 +396,10 @@ class ObjectEngine {
       const bufs = [];
       const att = (loc, data, size, type, norm) => { const b = gl.createBuffer(); bufs.push(b); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, type, norm, 0, 0); };
       att(0, P, 3, gl.FLOAT, false); att(1, Nn, 3, gl.FLOAT, false); att(2, R, 4, gl.UNSIGNED_BYTE, true); att(3, Cl, 4, gl.UNSIGNED_BYTE, true);
+      if (tri) { att(4, tri, 3, gl.FLOAT, false); att(5, uvs, 2, gl.FLOAT, false); }
       gl.bindVertexArray(null);
       this.p = { vao, bufs, count };
-      this.ptAn = m.A ? { m, F, tri, uvs, P, Nn, key: '' } : null;
+      this.ptAn = m.A ? { m } : null;
       this.ptReady = true;
     }).catch((e) => { this.error = 'model: ' + e.message; });
   }
@@ -394,9 +416,10 @@ class ObjectEngine {
       const bufs = [];
       const att = (loc, data, size, type, norm) => { const b = gl.createBuffer(); bufs.push(b); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, type, norm, 0, 0); gl.vertexAttribDivisor(loc, 1); };
       att(0, t.A, 3, gl.FLOAT, false); att(1, t.B, 3, gl.FLOAT, false); att(2, t.NA, 3, gl.FLOAT, false); att(3, t.NB, 3, gl.FLOAT, false); att(4, t.S, 2, gl.FLOAT, false); att(5, t.R, 4, gl.UNSIGNED_BYTE, true);
+      if (m.A) att(6, Float32Array.from(t.seg), 2, gl.FLOAT, false);
       gl.bindVertexArray(null);
       this.tr = { vao, bufs, count: t.n };
-      this.trAn = m.A ? { m, t, key: '' } : null;
+      this.trAn = m.A ? { m } : null;
       this.trReady = true;
     }).catch((e) => { this.error = 'model: ' + e.message; });
   }
@@ -410,37 +433,57 @@ class ObjectEngine {
     if (mode === 3) { const q = (this.at / dur) % 2; return (q < 1 ? q : 2 - q) * dur * 0.999; }
     return this.at;
   }
-  _animate(ci, t) {
+  // the pose of a model (shared by the mesh, the points and the traces when they use the same model) -> its textures
+  _poseTex(m, ci, t) {
     const gl = this.gl, key = ci + ':' + t.toFixed(4);
-    const up = (buf, data) => { gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, data); };
+    this.poses ||= new Map();
+    for (const [mm, e0] of this.poses) if (mm !== this.anm?.m && mm !== this.ptAn?.m && mm !== this.trAn?.m) { gl.deleteTexture(e0.P); gl.deleteTexture(e0.N); this.poses.delete(mm); }
+    let e = this.poses.get(m);
+    if (!e) {
+      const n = m.V.length / 3, W = 1024, H = Math.ceil(n / W);
+      const mk = () => { const tx = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tx); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGB32F, W, H); return tx; };
+      e = { P: mk(), N: mk(), W, H, buf: new Float32Array(W * H * 3), key: '' };
+      this.poses.set(m, e);
+    }
+    if (e.key !== key) {
+      e.key = key;
+      const ps = modelPose(m, ci, t);
+      gl.bindTexture(gl.TEXTURE_2D, e.P); e.buf.set(ps.V); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, e.W, e.H, gl.RGB, gl.FLOAT, e.buf);
+      gl.bindTexture(gl.TEXTURE_2D, e.N); e.buf.set(ps.N); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, e.W, e.H, gl.RGB, gl.FLOAT, e.buf);
+    }
+    return e;
+  }
+  _animate(ci, t) {
+    const gl = this.gl;
+    this.pose = {};
     const an = this.ready && this.anm;
-    if (an && an.key !== key) {
-      an.key = key;
-      const { V, N } = modelPose(an.m, ci, t), F = an.F, aP = an.aP, aN = an.aN, aC = an.aC, pc = an.pc.fill(0), piece = an.piece;
-      for (let o = 0; o < an.nt * 3; o++) { const v = F[o] * 3; aP[o * 3] = V[v]; aP[o * 3 + 1] = V[v + 1]; aP[o * 3 + 2] = V[v + 2]; aN[o * 3] = N[v]; aN[o * 3 + 1] = N[v + 1]; aN[o * 3 + 2] = N[v + 2]; }
-      for (let t3 = 0; t3 < an.nt; t3++) { const k = piece[t3] * 3, o = t3 * 9; pc[k] += (aP[o] + aP[o + 3] + aP[o + 6]) / 3; pc[k + 1] += (aP[o + 1] + aP[o + 4] + aP[o + 7]) / 3; pc[k + 2] += (aP[o + 2] + aP[o + 5] + aP[o + 8]) / 3; }
-      for (let k = 0; k < an.np; k++) { const c = an.cnt[k]; pc[k * 3] /= c; pc[k * 3 + 1] /= c; pc[k * 3 + 2] /= c; }
-      for (let t3 = 0; t3 < an.nt; t3++) { const k = piece[t3] * 3; for (let j = 0; j < 3; j++) { const o = (t3 * 3 + j) * 3; aC[o] = pc[k]; aC[o + 1] = pc[k + 1]; aC[o + 2] = pc[k + 2]; } }
-      up(this.m.bufs[0], aP); up(this.m.bufs[1], aN); up(this.m.bufs[2], aC);
-    }
-    const pa = this.ptReady && this.p && this.ptAn;
-    if (pa && pa.key !== key) {
-      pa.key = key;
-      const { V, N } = modelPose(pa.m, ci, t), F = pa.F, P = pa.P, Nn = pa.Nn, n = pa.tri.length;
-      for (let i = 0; i < n; i++) {
-        const tr = pa.tri[i] * 3, u = pa.uvs[i * 2], v = pa.uvs[i * 2 + 1], w = 1 - u - v, ia = F[tr] * 3, ib = F[tr + 1] * 3, ic = F[tr + 2] * 3;
-        for (let k = 0; k < 3; k++) { P[i * 3 + k] = V[ia + k] * w + V[ib + k] * u + V[ic + k] * v; Nn[i * 3 + k] = N[ia + k] * w + N[ib + k] * u + N[ic + k] * v; }
+    if (an) {
+      const e = this._poseTex(an.m, ci, t);
+      // piece centres of the shards (the explode flies from them)
+      if (!an.cTex) {
+        an.cW = 1024; an.cH = Math.ceil(an.np / 1024); an.cBuf = new Float32Array(an.cW * an.cH * 3);
+        an.cTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, an.cTex); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGB32F, an.cW, an.cH);
       }
-      up(this.p.bufs[0], P); up(this.p.bufs[1], Nn);
+      if (an.key !== e.key) {
+        an.key = e.key;
+        const V = an.m._pose.V, F = an.F, pc = an.cBuf.fill(0), piece = an.piece;
+        if (an.np > 1) {
+          for (let k = 0; k < an.nt; k++) { const q = piece[k] * 3, a = F[k * 3] * 3, b = F[k * 3 + 1] * 3, c = F[k * 3 + 2] * 3; pc[q] += V[a] + V[b] + V[c]; pc[q + 1] += V[a + 1] + V[b + 1] + V[c + 1]; pc[q + 2] += V[a + 2] + V[b + 2] + V[c + 2]; }
+          for (let k = 0; k < an.np; k++) { const c = an.cnt[k] * 3; pc[k * 3] /= c; pc[k * 3 + 1] /= c; pc[k * 3 + 2] /= c; }
+        }
+        gl.bindTexture(gl.TEXTURE_2D, an.cTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, an.cW, an.cH, gl.RGB, gl.FLOAT, pc);
+      }
+      this.pose.mesh = { ...e, C: an.cTex };
     }
-    const ta = this.trReady && this.tr && this.trAn;
-    if (ta && ta.key !== key) {
-      ta.key = key;
-      const { V, N } = modelPose(ta.m, ci, t), T = ta.t;
-      for (let i = 0; i < T.n; i++) { const a = T.seg[i * 2] * 3, b = T.seg[i * 2 + 1] * 3; for (let k = 0; k < 3; k++) { T.A[i * 3 + k] = V[a + k]; T.B[i * 3 + k] = V[b + k]; T.NA[i * 3 + k] = N[a + k]; T.NB[i * 3 + k] = N[b + k]; } }
-      up(this.tr.bufs[0], T.A); up(this.tr.bufs[1], T.B); up(this.tr.bufs[2], T.NA); up(this.tr.bufs[3], T.NB);
-    }
-    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    if (this.ptReady && this.p && this.ptAn) this.pose.pts = this._poseTex(this.ptAn.m, ci, t);
+    if (this.trReady && this.tr && this.trAn) this.pose.tr = this._poseTex(this.trAn.m, ci, t);
+  }
+  // the pose uniforms of a program (textures on units 5..7)
+  _poseU(pr, e) {
+    if (!e) { pr.i1('uPose', 0); return pr; }
+    pr.i1('uPose', 1).i1('uPoseW', e.W).tex('uPoseP', 5, e.P).tex('uPoseN', 6, e.N);
+    if (e.C) pr.tex('uPoseC', 7, e.C);
+    return pr;
   }
   _free(w) {
     const gl = this.gl, o = this[w];
@@ -532,7 +575,7 @@ class ObjectEngine {
     if (this.ready && meshA > 0.01) {
       const additive = look === 2 || look === 3 || look === 6;
       if (additive) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false); } else gl.disable(gl.BLEND);
-      const pr = this.mesh.use();
+      const pr = this._poseU(this.mesh.use(), this.ready && this.anm ? this.pose?.mesh : null);
       gl.uniformMatrix4fv(pr.u('uM'), false, M); gl.uniformMatrix4fv(pr.u('uVP'), false, VP);
       pr.f1('uTime', this.t).f1('uRelief', relief).f1('uRScale', prm.reliefScale ?? 3).f1('uShat', this.shat).f1('uDist', prm.dist ?? 1.2)
         .f1('uSpin', prm.shardSpin ?? 1).f1('uShrink', prm.shrink ?? 0.3).f1('uGrav', grav).f1('uSweep', this.sweep).f1('uSweepW', 0.5).f1('uDissolve', dis)
@@ -557,7 +600,7 @@ class ObjectEngine {
       if (this.trReady && this.tr.count) {
         gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false);
         if ((prm.traceThrough ?? 0) > 0.5) gl.disable(gl.DEPTH_TEST);
-        const pr = this.trace.use();
+        const pr = this._poseU(this.trace.use(), this.trAn ? this.pose?.tr : null);
         gl.uniformMatrix4fv(pr.u('uM'), false, M); gl.uniformMatrix4fv(pr.u('uVP'), false, VP);
         const c1 = hsv(prm.traceHue ?? 0.52, prm.traceSat ?? 0.8, 1), c2 = hsv(prm.traceHue2 ?? 0.8, prm.traceSat ?? 0.8, 1);
         const fade = Math.max(0, 1 - this.shat * 2) * (1 + (a.bass || 0) * (prm.traceBass ?? 0.5) * react) * (tk === 3 ? 1 + kEnv * 2 : 1);
@@ -577,7 +620,7 @@ class ObjectEngine {
     }
     if (wantPts && this.ptReady) {
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false);
-      const pr = this.pts.use();
+      const pr = this._poseU(this.pts.use(), this.ptAn ? this.pose?.pts : null);
       gl.uniformMatrix4fv(pr.u('uVP'), false, VP);
       pr.f1('uTime', this.t).f1('uSize', (prm.ptSize ?? 1) * 3).f1('uDrift', (prm.drift ?? 0) * (1 + (a.level || 0) * react)).f1('uSweep', this.sweep).f1('uSweepW', 0.5)
         .f1('uDissolve', dis).f1('uRelief', relief).f1('uRScale', prm.reliefScale ?? 3).f1('uRes', h).f1('uLive', ptMix).f1('uShat', this.shat).f1('uDist', prm.dist ?? 1.2).f1('uGrav', grav)
@@ -604,6 +647,8 @@ class ObjectEngine {
   dispose() {
     this._free('m'); this._free('p'); this._free('tr');
     this.mesh.dispose(); this.pts.dispose(); this.comp.dispose(); this.trace.dispose(); this.fb?.dispose();
+    for (const e of this.poses?.values() || []) { this.gl.deleteTexture(e.P); this.gl.deleteTexture(e.N); }
+    if (this.anm?.cTex) this.gl.deleteTexture(this.anm.cTex);
     if (this.db) this.gl.deleteRenderbuffer(this.db);
   }
 }
