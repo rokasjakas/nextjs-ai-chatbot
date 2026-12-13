@@ -53,11 +53,35 @@ const MESH_FS = `#version 300 es
 precision highp float;
 in vec3 vN, vW, vB, vL; in vec4 vCol; in float vPiece, vCut; out vec4 o;
 uniform vec3 uCam, uTint, uRimC; uniform float uLook, uPieceCol, uWire, uTime, uFlash, uDissolve, uScan, uAlphaLook;
+// scan lines: axis (or radial), up to 8 lines with their positions and directions of travel, a mode, width, softness, tail
+uniform vec3 uScanAx, uScanC, uObjC; uniform float uScanRadial, uScanMode, uScanW, uScanSoft, uScanTrail, uScanFreq, uScanPh, uScanWorld; uniform int uScanN;
+uniform float uScanPos[8], uScanSgn[8];
 vec3 hsv(vec3 c){ vec3 p = abs(fract(c.xxx + vec3(1.0, 2.0/3.0, 1.0/3.0))*6.0 - 3.0); return c.z*mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y); }
 vec3 env(vec3 r){ float b = sin(r.y*5.0 + atan(r.z, r.x)*2.0); vec3 c = mix(vec3(0.05, 0.06, 0.08), vec3(0.85, 0.9, 1.0), smoothstep(-0.2, 0.9, r.y));
   c += vec3(1.0)*smoothstep(0.96, 1.0, abs(b))*0.6; return c; }
+float scanLine(float d){   // d = signed distance to the line, in model units (> 0 = ahead of it)
+  float w = max(uScanW, 1e-4), core = 1.0 - smoothstep(w*(1.0 - uScanSoft*0.95), w, abs(d));
+  float tail = d < 0.0 && uScanTrail > 0.0 ? exp(d/(uScanTrail*0.5))*0.55 : 0.0;
+  return max(core, tail);
+}
 void main(){
   if(uDissolve > 0.0 && vCut < 0.0) discard;
+  // ---- scan lines (strength, cut-away modes)
+  float scan = 0.0;
+  if(uScan > 0.0){
+    vec3 P = uScanWorld > 0.5 ? vW - uObjC : vL;
+    float co = uScanRadial > 0.5 ? (length(P)*2.0 - 1.35)*uScanRadial : uScanRadial < -0.5 ? 1.35 - length(P)*2.0 : dot(P, uScanAx);
+    int mode = int(uScanMode + 0.5);
+    if(mode == 4){ float q = co*uScanFreq*0.5 - uScanPh; float d = (fract(q) - 0.5)/(uScanFreq*0.5); scan = scanLine(-d); }
+    else {
+      float nearest = 1e9;
+      for(int i = 0; i < 8; i++){ if(i >= uScanN) break; float d = (co - uScanPos[i])*uScanSgn[i]; scan = max(scan, scanLine(d)); nearest = min(nearest, abs(d)); }
+      float d0 = (co - uScanPos[0])*uScanSgn[0];
+      if(mode == 1 && d0 > 0.0) discard;                     // reveal: only what the line has passed exists
+      if(mode == 2 && d0 < 0.0) discard;                     // erase: what the line has passed is gone
+      if(mode == 3 && nearest > uScanW*1.5) discard;         // slice: only the bands
+    }
+  }
   vec3 n = normalize(vN), v = normalize(uCam - vW);
   if(dot(n, v) < 0.0) n = -n;
   float ndv = max(dot(n, v), 0.0), fr = pow(1.0 - ndv, 3.0);
@@ -75,14 +99,61 @@ void main(){
   else if(look == 3){ c = base*wire*0.55 + base*0.015; a = max(wire*0.5, 0.015); }
   else if(look == 4){ c = vCol.rgb*mix(vec3(1.0), base, 0.15)*(0.25 + dif*0.8 + dif2*0.2) + vec3(1.0)*pow(max(dot(r, L), 0.0), 50.0)*0.25 + uRimC*fr*0.4; }
   else if(look == 5){ float t = dif > 0.55 ? 1.0 : dif > 0.2 ? 0.55 : 0.18; c = base*t + vec3(1.0)*step(0.7, fr)*0.6; }
+  else if(look == 7){ c = vec3(0.0); a = 0.0; }
   else { float sl = 0.5 + 0.5*sin(vW.y*120.0 - uTime*6.0); c = base*(fr*1.5 + 0.12 + 0.25*sl) + base*wire*0.6; a = clamp(fr + 0.2 + 0.2*sl, 0.0, 1.0); }
   if(look != 3) c += base*wire*uWire*0.8*step(0.01, uWire);
   // a scan line sweeping over the object
-  if(uScan > 0.0){ float y = fract(uTime*0.25)*2.6 - 1.3; c += uRimC*exp(-abs(vL.y - y)*30.0)*uScan*1.5; }
+  if(uScan > 0.0){ float k = clamp(scan*uScan, 0.0, 1.0); c = mix(c, uScanC*1.4, k*0.8) + uScanC*scan*uScan*0.7; a = max(a, k); }
   // the dissolve edge glows
   if(uDissolve > 0.0) c += uRimC*exp(-vCut*25.0)*2.0;
   c *= 1.0 + uFlash;
   o = vec4(c*a, a);
+}`;
+
+// wire traces: light pulses running along paths over the mesh edges. Each segment is an instance (A -> B, its
+// arc position on the path, the path's random numbers); a screen-space quad gives it a width in pixels.
+const TRACE_VS = `#version 300 es
+layout(location=0) in vec3 aA; layout(location=1) in vec3 aB; layout(location=2) in vec3 aNA; layout(location=3) in vec3 aNB;
+layout(location=4) in vec2 aS; layout(location=5) in vec4 aR;
+uniform mat4 uM, uVP; uniform vec2 uRes; uniform float uWidth, uTime, uRelief, uRScale, uLift;
+out float vS, vSide; out vec4 vR;
+${NOISE}
+vec3 disp(vec3 p, vec3 n){ float d = (fbm3(p*uRScale + vec3(0.0, uTime*0.4, 0.0)) - 0.45)*uRelief; return p + n*(d + uLift); }
+void main(){
+  int k = gl_VertexID % 6;
+  float e = (k == 1 || k == 2 || k == 4) ? 1.0 : 0.0;
+  float side = (k == 0 || k == 1 || k == 3) ? -1.0 : 1.0;
+  vec4 ca = uVP*(uM*vec4(disp(aA, aNA), 1.0)), cb = uVP*(uM*vec4(disp(aB, aNB), 1.0));
+  vec2 sa = ca.xy/max(ca.w, 1e-4), sb = cb.xy/max(cb.w, 1e-4);
+  vec2 dv = (sb - sa)*uRes; float l = length(dv); vec2 dir = l > 1e-5 ? dv/l : vec2(1.0, 0.0), nrm = vec2(-dir.y, dir.x);
+  vec4 c = e < 0.5 ? ca : cb;
+  c.xy += (nrm*side + dir*(e*2.0 - 1.0)*0.5)*uWidth/uRes*c.w;
+  vS = mix(aS.x, aS.y, e); vSide = side; vR = aR;
+  gl_Position = c;
+}`;
+const TRACE_FS = `#version 300 es
+precision highp float;
+in float vS, vSide; in vec4 vR; out vec4 o;
+uniform float uT, uSpeed, uSpeedVar, uTrail, uPulses, uPathVis, uHead, uBright, uColMode, uKickHead, uKickTrail, uHalo, uHueT;
+uniform vec3 uC1, uC2;
+vec3 hsv(vec3 c){ vec3 p = abs(fract(c.xxx + vec3(1.0, 2.0/3.0, 1.0/3.0))*6.0 - 3.0); return c.z*mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y); }
+void main(){
+  float spd = uSpeed*(1.0 + (vR.x - 0.5)*2.0*uSpeedVar);
+  float tr = max(uTrail, 0.005), b = 0.0, hd = 0.0;
+  int n = int(uPulses + 0.5);
+  for(int i = 0; i < 6; i++){
+    if(i >= n) break;
+    float head = fract(uT*spd + vR.y + float(i)/float(n))*(1.0 + tr);
+    float d = head - vS;
+    if(d >= 0.0 && d <= tr){ float x = 1.0 - d/tr; b = max(b, x*x); }
+    hd = max(hd, exp(-d*d/(tr*tr*0.004 + 1e-5)));
+  }
+  if(uKickHead >= 0.0){ float d = uKickHead - vS; if(d >= 0.0 && d <= uKickTrail){ float x = 1.0 - d/uKickTrail; b = max(b, x*x*1.4); hd = max(hd, exp(-d*d*4000.0)); } }
+  float prof = uHalo > 0.5 ? exp(-vSide*vSide*2.5) : 1.0 - smoothstep(0.55, 1.0, abs(vSide));
+  int cm = int(uColMode + 0.5);
+  vec3 col = cm == 0 ? uC1 : cm == 1 ? hsv(vec3(vR.z, 0.8, 1.0)) : cm == 2 ? mix(uC2, uC1, b) : hsv(vec3(fract(vS*1.5 + uHueT), 0.85, 1.0));
+  float v = b + hd*uHead + uPathVis*0.15;
+  o = vec4(col*v*uBright*prof, min(1.0, v*prof)*0.6);
 }`;
 
 // surface particles: dissolve, swarm / drift, trails that follow the object (drawn with older matrices)
@@ -170,12 +241,68 @@ function pieces(V, F, K) {
   return { piece, n: K, cen };
 }
 
+// random walks over the mesh edges -> wire paths. mode: 0 random, 1 straight, 2 circuit (axis-aligned turns),
+// 3 climb up, 4 rings around. Returns per segment A, B, normals, arc positions (0..1 along its path) and random numbers.
+function buildPaths(V, F, N, count, len, mode, seed) {
+  const nv = V.length / 3, deg = new Int32Array(nv + 1);
+  for (let i = 0; i < F.length; i += 3) for (let j = 0; j < 3; j++) { deg[F[i + j]] += 2; }
+  const off = new Int32Array(nv + 1); for (let i = 0; i < nv; i++) off[i + 1] = off[i] + deg[i];
+  const fill = off.slice(0, nv), adj = new Int32Array(off[nv]);
+  for (let i = 0; i < F.length; i += 3) for (let j = 0; j < 3; j++) { const a = F[i + j], b = F[i + (j + 1) % 3]; adj[fill[a]++] = b; adj[fill[b]++] = a; }
+  const r = rng(seed * 2654435761 + count * 97 + len * 13 + mode);
+  const segs = [];
+  const AX = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+  for (let p = 0, tries = 0; p < count && tries < count * 4; tries++) {
+    let cur = Math.floor(r() * nv); if (off[cur + 1] === off[cur]) continue;
+    const vis = new Set([cur]), path = [cur];
+    let dir = null, axis = null;
+    const ring = Math.sign(r() - 0.5) || 1;
+    for (let st = 0; st < len; st++) {
+      let best = -1, bs = -1e9;
+      const cx = V[cur * 3], cy = V[cur * 3 + 1], cz = V[cur * 3 + 2];
+      if (mode === 2 && (axis === null || r() < 0.12)) { let na; do { na = AX[Math.floor(r() * 6)]; } while (axis && Math.abs(na[0] * axis[0] + na[1] * axis[1] + na[2] * axis[2]) > 0.5); axis = na; }
+      let tx = 0, tz = 0; if (mode === 4) { const l = Math.hypot(cx, cz) || 1; tx = (-cz / l) * ring; tz = (cx / l) * ring; }
+      for (let k = off[cur]; k < off[cur + 1]; k++) {
+        const nb = adj[k]; if (vis.has(nb)) continue;
+        let dx = V[nb * 3] - cx, dy = V[nb * 3 + 1] - cy, dz = V[nb * 3 + 2] - cz; const l = Math.hypot(dx, dy, dz) || 1; dx /= l; dy /= l; dz /= l;
+        const q = r();
+        const sc = mode === 0 ? q
+          : mode === 1 ? (dir ? dx * dir[0] + dy * dir[1] + dz * dir[2] : 0) + q * 0.35
+          : mode === 2 ? dx * axis[0] + dy * axis[1] + dz * axis[2] + q * 0.12
+          : mode === 3 ? dy + q * 0.5
+          : dx * tx + dz * tz - Math.abs(dy) * 0.6 + q * 0.15;
+        if (sc > bs) { bs = sc; best = nb; }
+      }
+      if (best < 0) break;
+      if (mode === 2 && bs < 0.35) axis = null;          // could not follow the axis: take a new one next step
+      dir = [V[best * 3] - cx, V[best * 3 + 1] - cy, V[best * 3 + 2] - cz];
+      vis.add(best); path.push(best); cur = best;
+    }
+    if (path.length < 3) continue;
+    let tot = 0; const cum = [0];
+    for (let i = 1; i < path.length; i++) { const a = path[i - 1] * 3, b = path[i] * 3; tot += Math.hypot(V[b] - V[a], V[b + 1] - V[a + 1], V[b + 2] - V[a + 2]); cum.push(tot); }
+    const pr = [r(), r(), r(), r()].map((x) => Math.floor(x * 255));
+    for (let i = 1; i < path.length; i++) segs.push(path[i - 1], path[i], cum[i - 1] / tot, cum[i] / tot, pr);
+    p++;
+  }
+  const ns = segs.length / 5, A = new Float32Array(ns * 3), B = new Float32Array(ns * 3), NA = new Float32Array(ns * 3), NB = new Float32Array(ns * 3), S = new Float32Array(ns * 2), R4 = new Uint8Array(ns * 4);
+  for (let i = 0; i < ns; i++) {
+    const a = segs[i * 5], b = segs[i * 5 + 1];
+    A.set(V.subarray(a * 3, a * 3 + 3), i * 3); B.set(V.subarray(b * 3, b * 3 + 3), i * 3);
+    NA.set(N.subarray(a * 3, a * 3 + 3), i * 3); NB.set(N.subarray(b * 3, b * 3 + 3), i * 3);
+    S[i * 2] = segs[i * 5 + 2]; S[i * 2 + 1] = segs[i * 5 + 3]; R4.set(segs[i * 5 + 4], i * 4);
+  }
+  return { A, B, NA, NB, S, R: R4, n: ns };
+}
+
 class ObjectEngine {
   constructor(gl) {
     this.gl = gl; this.t = 0; this.error = null; this.key = ''; this.ptKey = '';
     this.mesh = new Program(gl, MESH_VS, MESH_FS, 'object-mesh');
     this.pts = new Program(gl, PT_VS, PT_FS, 'object-points');
     this.comp = new Program(gl, FULLSCREEN_VS, COMP_FS, 'object-comp');
+    this.trace = new Program(gl, TRACE_VS, TRACE_FS, 'object-traces');
+    this.trKey = ''; this.trT = 0; this.trKickT = 99; this.scKickT = 99; this.scKickN = -1; this.trKickN = -1; this.scPh = 0;
     this.shat = 0; this.kickN = -1; this.boom = 99; this.hist = []; this.spin = 0; this.sweep = 0;
   }
   _build(mi, budget, K) {
@@ -248,6 +375,24 @@ class ObjectEngine {
       this.ptReady = true;
     }).catch((e) => { this.error = 'model: ' + e.message; });
   }
+  _buildTraces(mi, budget, count, len, mode, seed) {
+    const key = [mi, budget, count, len, mode, seed].join(':');
+    if (key === this.trKey) return;
+    this.trKey = key; this.trReady = false;
+    loadModelLite(mi, budget).then((m) => {
+      if (this.trKey !== key) return;
+      const t = buildPaths(m.V, m.F, m.N, count, len, mode, seed);
+      const gl = this.gl;
+      this._free('tr');
+      const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+      const bufs = [];
+      const att = (loc, data, size, type, norm) => { const b = gl.createBuffer(); bufs.push(b); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, type, norm, 0, 0); gl.vertexAttribDivisor(loc, 1); };
+      att(0, t.A, 3, gl.FLOAT, false); att(1, t.B, 3, gl.FLOAT, false); att(2, t.NA, 3, gl.FLOAT, false); att(3, t.NB, 3, gl.FLOAT, false); att(4, t.S, 2, gl.FLOAT, false); att(5, t.R, 4, gl.UNSIGNED_BYTE, true);
+      gl.bindVertexArray(null);
+      this.tr = { vao, bufs, count: t.n };
+      this.trReady = true;
+    }).catch((e) => { this.error = 'model: ' + e.message; });
+  }
   _free(w) {
     const gl = this.gl, o = this[w];
     if (!o) return;
@@ -313,6 +458,23 @@ class ObjectEngine {
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.CULL_FACE);
     const tint = hsv(prm.hue ?? 0.58, prm.sat ?? 0.15, 1), rim = hsv(prm.rimHue ?? 0.55, 0.7, 1);
     const look = Math.round(prm.look ?? 0);
+    // ---- scan lines: positions of up to 8 lines (model units, -1.35 .. 1.35 along the axis)
+    const SR = 1.35, scN = Math.max(1, Math.min(8, Math.round(prm.scanCount ?? 1))), scMove = Math.round(prm.scanMove ?? 0), scSp = prm.scanSpeed ?? 1;
+    if (kN !== this.scKickN) { if (this.scKickN >= 0 && scMove === 2) this.scKickT = 0; this.scKickN = kN; }
+    this.scKickT += dt * sp; this.scPh += dt * sp * scSp * 0.25;
+    const scPos = new Float32Array(8), scSgn = new Float32Array(8).fill(1);
+    for (let i = 0; i < scN; i++) {
+      let ph;
+      if (scMove === 0) ph = (this.scPh + i / scN) % 1;
+      else if (scMove === 1) { const q = (this.scPh * 0.5 + i / scN) % 1; ph = q < 0.5 ? q * 2 : 2 - q * 2; scSgn[i] = q < 0.5 ? 1 : -1; }
+      else if (scMove === 2) { ph = this.scKickT * scSp * 0.9 - i * 0.12; ph = ph < 0 ? -1 : ph > 1 ? 3 : ph; }
+      else if (scMove === 3) ph = Math.min(1, (a.bass || 0) * 1.3 * react) - i * (0.5 / scN);
+      else ph = (prm.scanPos ?? 0.5) - i * (1 / scN);
+      scPos[i] = -SR + ph * 2 * SR;
+    }
+    const scDir = Math.round(prm.scanDir ?? 0);
+    const scAx = [[0, 1, 0], [0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, -1], [0.7071, 0.7071, 0], [0, 1, 0], [0, 1, 0]][scDir];
+    const scRad = scDir === 6 ? 1 : scDir === 7 ? -1 : 0;
     const relief = (prm.relief ?? 0) * (1 + (a.bass || 0) * 1.5 * react) * 0.25;
     const meshA = 1 - ptMix;
     if (this.ready && meshA > 0.01) {
@@ -323,9 +485,43 @@ class ObjectEngine {
       pr.f1('uTime', this.t).f1('uRelief', relief).f1('uRScale', prm.reliefScale ?? 3).f1('uShat', this.shat).f1('uDist', prm.dist ?? 1.2)
         .f1('uSpin', prm.shardSpin ?? 1).f1('uShrink', prm.shrink ?? 0.3).f1('uGrav', grav).f1('uSweep', this.sweep).f1('uSweepW', 0.5).f1('uDissolve', dis)
         .f3('uCam', ...camW).f3('uTint', ...tint.map((x) => x * meshA)).f3('uRimC', ...rim.map((x) => x * (prm.rim ?? 1) * meshA)).f1('uLook', look)
-        .f1('uPieceCol', prm.pieceCol ?? 0).f1('uWire', prm.wire ?? 0).f1('uFlash', kick * (prm.flash ?? 0.3)).f1('uScan', prm.scan ?? 0);
+        .f1('uPieceCol', prm.pieceCol ?? 0).f1('uWire', prm.wire ?? 0).f1('uFlash', kick * (prm.flash ?? 0.3)).f1('uScan', (prm.scan ?? 0) * (1 + (a.level || 0) * (prm.scanReact ?? 0) * react))
+        .f3('uScanAx', ...scAx).f1('uScanRadial', scRad).f1('uScanMode', prm.scanMode ?? 0).f1('uScanW', prm.scanWidth ?? 0.03).f1('uScanSoft', prm.scanSoft ?? 0.5)
+        .f1('uScanTrail', prm.scanTrail ?? 0.2).f1('uScanFreq', prm.scanFreq ?? 12).f1('uScanPh', this.scPh * 2).f1('uScanWorld', prm.scanSpace ?? 0).f3('uObjC', M[12], M[13], M[14])
+        .f3('uScanC', ...hsv(prm.scanHue ?? 0.55, prm.scanSat ?? 0.7, 1).map((x) => x * meshA)).fv('uScanPos', scPos).fv('uScanSgn', scSgn);
+      gl.uniform1i(pr.u('uScanN'), (prm.scanMode ?? 0) >= 4 ? 1 : scN);
       gl.bindVertexArray(this.m.vao); gl.drawArrays(gl.TRIANGLES, 0, this.m.count); gl.bindVertexArray(null);
       gl.depthMask(true);
+    }
+    // ---- wire traces
+    const trN = Math.round(prm.traces ?? 0);
+    if (trN > 0) {
+      this._buildTraces(mi, [3000, 10000, 30000, 80000][Math.round(prm.traceGrid ?? 1)], trN, Math.round(prm.traceLen ?? 40), Math.round(prm.tracePath ?? 2), Math.round(prm.traceSeed ?? 1));
+      const tk = Math.round(prm.traceKick ?? 0);
+      if (kN !== this.trKickN) { if (this.trKickN >= 0) this.trKickT = 0; this.trKickN = kN; }
+      this.trKickT += dt * sp;
+      const kEnv = Math.exp(-this.trKickT / 0.25) * react;
+      this.trT += dt * sp * (1 + (tk === 1 ? kEnv * 4 : 0));
+      if (this.trReady && this.tr.count) {
+        gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false);
+        if ((prm.traceThrough ?? 0) > 0.5) gl.disable(gl.DEPTH_TEST);
+        const pr = this.trace.use();
+        gl.uniformMatrix4fv(pr.u('uM'), false, M); gl.uniformMatrix4fv(pr.u('uVP'), false, VP);
+        const c1 = hsv(prm.traceHue ?? 0.52, prm.traceSat ?? 0.8, 1), c2 = hsv(prm.traceHue2 ?? 0.8, prm.traceSat ?? 0.8, 1);
+        const fade = Math.max(0, 1 - this.shat * 2) * (1 + (a.bass || 0) * (prm.traceBass ?? 0.5) * react) * (tk === 3 ? 1 + kEnv * 2 : 1);
+        pr.f2('uRes', w, h).f1('uTime', this.t).f1('uRelief', relief).f1('uRScale', prm.reliefScale ?? 3).f1('uLift', 0.004)
+          .f1('uT', this.trT).f1('uSpeed', (prm.traceSpeed ?? 1) * 0.3).f1('uSpeedVar', prm.traceVar ?? 0.4).f1('uTrail', prm.traceTrail ?? 0.25).f1('uPulses', prm.tracePulses ?? 1)
+          .f1('uPathVis', prm.tracePath0 ?? 0.3).f1('uHead', prm.traceHead ?? 1).f1('uColMode', prm.traceCol ?? 0).f1('uHueT', this.t * 0.1)
+          .f1('uKickHead', tk === 2 && this.trKickT < 4 ? this.trKickT * (prm.traceSpeed ?? 1) * 0.6 : -1).f1('uKickTrail', Math.max(0.05, prm.traceTrail ?? 0.25))
+          .f3('uC1', ...c1).f3('uC2', ...c2);
+        gl.bindVertexArray(this.tr.vao);
+        const glow = prm.traceGlow ?? 1, wd = (prm.traceWidth ?? 2) * (h / 720);
+        if (glow > 0) { pr.f1('uHalo', 1).f1('uWidth', wd * 6).f1('uBright', (prm.traceBright ?? 1.2) * fade * glow * 0.22); gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.tr.count); }
+        pr.f1('uHalo', 0).f1('uWidth', Math.max(0.6, wd)).f1('uBright', (prm.traceBright ?? 1.2) * fade);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.tr.count);
+        gl.bindVertexArray(null);
+        gl.depthMask(true); gl.enable(gl.DEPTH_TEST);
+      }
     }
     if (wantPts && this.ptReady) {
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false);
@@ -354,8 +550,8 @@ class ObjectEngine {
     quad.draw();
   }
   dispose() {
-    this._free('m'); this._free('p');
-    this.mesh.dispose(); this.pts.dispose(); this.comp.dispose(); this.fb?.dispose();
+    this._free('m'); this._free('p'); this._free('tr');
+    this.mesh.dispose(); this.pts.dispose(); this.comp.dispose(); this.trace.dispose(); this.fb?.dispose();
     if (this.db) this.gl.deleteRenderbuffer(this.db);
   }
 }
@@ -365,9 +561,26 @@ export const OBJECT_ENGINE_GENERATOR = {
   create: (gl) => new ObjectEngine(gl),
   params: [
     OPT('model', 'Model', MODEL_NAMES, 1), OPT('detail', 'Mesh detail', ['20k triangles', '60k', '120k', '250k'], 2),
-    OPT('look', 'Look', ['Shaded', 'Chrome', 'Glass / x-ray', 'Wireframe', 'Model colours', 'Toon', 'Hologram'], 0),
+    OPT('look', 'Look', ['Shaded', 'Chrome', 'Glass / x-ray', 'Wireframe', 'Model colours', 'Toon', 'Hologram', 'Invisible (only scan / traces)'], 0),
     P('hue', 'Colour', 0, 1, 0.58), P('sat', 'Saturation', 0, 1, 0.15), P('rimHue', 'Rim colour', 0, 1, 0.55), P('rim', 'Rim light', 0, 3, 1),
-    P('wire', 'Wire edges', 0, 3, 0), P('pieceCol', 'Colour per shard', 0, 1, 0), P('scan', 'Scan line', 0, 2, 0),
+    P('wire', 'Wire edges', 0, 3, 0), P('pieceCol', 'Colour per shard', 0, 1, 0),
+    P('scan', 'Scan lines (strength)', 0, 3, 0),
+    OPT('scanMode', 'Scan mode', ['Glowing lines', 'Reveal (builds the model)', 'Erase (removes the model)', 'Slice (only the bands)', 'Contour lines'], 0),
+    OPT('scanDir', 'Scan direction', ['Up', 'Down', 'Left → right', 'Right → left', 'Front → back', 'Diagonal', 'From the centre out', 'Into the centre'], 0),
+    OPT('scanMove', 'Scan motion', ['Loop', 'Up and back', 'One sweep on every kick', 'With the bass', 'By hand (position)'], 0),
+    P('scanCount', 'Scan line count', 1, 8, 1, { int: true }), P('scanSpeed', 'Scan speed', 0, 4, 1), P('scanPos', 'Scan position (by hand)', 0, 1, 0.5),
+    P('scanWidth', 'Scan line width', 0.003, 0.4, 0.03), P('scanSoft', 'Scan softness', 0, 1, 0.5), P('scanTrail', 'Scan tail', 0, 1.5, 0.2),
+    P('scanFreq', 'Contour density', 2, 40, 12), OPT('scanSpace', 'Scan space', ['Moves with the model', 'Fixed (the model turns through it)'], 0),
+    P('scanHue', 'Scan colour', 0, 1, 0.5), P('scanSat', 'Scan saturation', 0, 1, 0.9), P('scanReact', 'Scan reacts to level', 0, 3, 0),
+    P('traces', 'Wire traces (count)', 0, 600, 0, { int: true }), P('traceLen', 'Trace path length (edges)', 3, 300, 40, { int: true }),
+    OPT('tracePath', 'Trace paths', ['Random walk', 'Straight', 'Circuit (right angles)', 'Climb up', 'Rings around'], 2), OPT('traceGrid', 'Trace grid', ['Coarse', 'Medium', 'Fine', 'Very fine'], 1),
+    P('traceSeed', 'New paths (seed)', 1, 50, 1, { int: true }), P('traceSpeed', 'Trace speed', 0, 5, 1), P('traceVar', 'Speed variation', 0, 1, 0.4),
+    P('traceTrail', 'Trace length (tail)', 0.01, 1, 0.25), P('tracePulses', 'Pulses per path', 1, 6, 1, { int: true }), P('traceWidth', 'Trace width (px)', 0.5, 8, 2),
+    P('traceGlow', 'Trace glow', 0, 3, 1), P('traceBright', 'Trace brightness', 0, 4, 1.2), P('traceHead', 'Bright head', 0, 3, 1), P('tracePath0', 'Show the whole path', 0, 1, 0.3),
+    OPT('traceCol', 'Trace colours', ['One colour', 'Rainbow (per path)', 'Gradient (head → tail)', 'Rainbow along the path'], 0),
+    P('traceHue', 'Trace colour', 0, 1, 0.52), P('traceHue2', 'Trace tail colour', 0, 1, 0.8), P('traceSat', 'Trace saturation', 0, 1, 0.8),
+    OPT('traceKick', 'Traces on kick', ['Nothing', 'Speed burst', 'New pulse from the start', 'Flash'], 0), P('traceBass', 'Traces react to bass', 0, 2, 0.5),
+    P('traceThrough', 'Traces seen through the model', 0, 1, 0, { int: true }),
     OPT('breakMode', 'Shatter', ['Off', 'By hand (amount)', 'Explode on kick, re-form', 'Breathing', 'With the bass'], 0),
     P('amount', 'Shatter amount', 0, 1.5, 0.5), OPT('pieces', 'Shard size', ['Whole', 'Huge (24)', 'Big (80)', 'Medium (250)', 'Small (800)', 'Tiny (3000)', 'Dust (each triangle)'], 3),
     P('every', 'Explode every N kicks', 1, 16, 4, { int: true }), P('hold', 'Stay apart (s)', 0, 4, 0.6), P('back', 'Re-form time (s)', 0.1, 6, 1.2),

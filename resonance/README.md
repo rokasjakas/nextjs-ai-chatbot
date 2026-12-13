@@ -208,6 +208,9 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - v0.6.70: mažiau užstrigimų: sunkių generatorių (simuliacijų) šešėliai kompiliuojami fone ir generatorius pradeda veikti, kai jie paruošti, todėl jo paleidimas nebesustabdo programos; peržiūros langas ir sluoksnių miniatiūros kopijuojami rečiau (jos verčia laukti vaizdo plokštės)
 - v0.6.70: išskleidžiami sąrašai neberingi: kol sąrašas atidarytas, vaizdas eina ≤ 30 fps, o peržiūros sustoja
 - v0.6.70: Node redaktoriuje Output visada turi 8 įėjimus, jungčių taškai didesni, o jų pagavimo plotas platesnis, todėl laidą lengviau nutempti
+- v0.6.71: 3D Object Engine – skenavimo linijos su visomis opcijomis: režimai (švytinčios linijos, „Reveal“ – modelis atsiranda už linijos, „Erase“ – išnyksta, „Slice“ – matosi tik juostos, kontūrinės linijos), kryptis (aukštyn, žemyn, į šonus, priekis → galas, įstrižai, iš centro, į centrą), judėjimas (ratu, pirmyn-atgal, vienas perbėgimas ant kiekvieno kick, su bosu, rankiniu būdu), linijų kiekis (1–8), greitis, plotis, minkštumas, uodega, kontūrų tankis, spalva, ar juda su modeliu, ar stovi vietoje
+- v0.6.71: 3D Object Engine – **Wire traces**: šviesos impulsai bėga modelio briaunomis: kiekis (iki 600), kelio ilgis, kelių tipas (atsitiktinis, tiesus, grandynas stačiais kampais, kopia aukštyn, žiedai aplink), tinklelio tankis, nauji keliai (seed), greitis ir jo įvairumas, uodegos ilgis, impulsų kiekis kelyje, storis, švytėjimas, ryškumas, ryški galvutė, viso kelio matomumas, spalvos (viena, vaivorykštė pagal kelią, gradientas galvutė → uodega, vaivorykštė kelyje), reakcija į kick (greičio pliūpsnis, naujas impulsas, blyksnis) ir bosą, matomi per modelį
+- v0.6.71: nauja išvaizda „Invisible“ – modelio nesimato, lieka tik skenavimo linijos ir traces
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**
