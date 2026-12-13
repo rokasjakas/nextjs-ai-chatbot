@@ -82,7 +82,7 @@ export class Param {
     return o;
   }
   set(v) {
-    v = Math.min(this.max, Math.max(this.min, Number(v)));
+    v = Math.min(this.options ? Math.max(this.max, this.options.length - 1) : this.max, Math.max(this.min, Number(v)));
     if (this.int) v = Math.round(v);
     // speed sliders: near the middle = exactly stopped (a hand can't hit 0.000, and a tiny speed slowly drifts)
     if (this.snap0 && Math.abs(v) < 0.04 * (this.max - this.min) / 2) v = 0;

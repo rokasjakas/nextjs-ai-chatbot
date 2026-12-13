@@ -19,6 +19,12 @@ export const EXTRA_MODELS = [
   { key: 'bust', name: 'Bust (man, shoulders up)', file: 'bust.bin' },
   { key: 'chrome', name: 'Seated thinker (chrome statue)', file: 'chrome.bin' },
 ];
+// your own models (Settings → 3D models → Import): names on this computer (localStorage), meshes in IndexedDB.
+// Their place in the list never changes (a removed model keeps its slot), so saved projects keep pointing at the same model.
+const UKEY = 'resonance.userModels';
+function userList() { try { return JSON.parse(localStorage.getItem(UKEY)) || []; } catch (_) { return []; } }
+const userEntry = (u) => ({ key: 'user:' + u.id, name: (u.removed ? '(removed) ' : '') + u.name, user: u.id, removed: !!u.removed, col: true });
+if (typeof localStorage !== 'undefined') for (const u of userList()) EXTRA_MODELS.push(userEntry(u));
 export const MODEL_EXTRA0 = 8;
 export const MODEL_NAMES = ['Man (anatomy)', 'Man (mannequin)', 'Woman (wooden mannequin)', 'Man (wooden mannequin)', 'Head (digital face)', 'Face mask', 'Hand', 'Robot (woman)', ...EXTRA_MODELS.map((m) => m.name)];
 export const modelIndex = (key) => MODEL_EXTRA0 + EXTRA_MODELS.findIndex((m) => m.key === key);
@@ -143,6 +149,11 @@ export function loadModel(i) {
   else if (i === MODEL_FACE) p = Promise.resolve({ V: normalise(FACE_V), F: Uint32Array.from(FACE_F) });
   else if (i >= MODEL_EXTRA0) {
     const e = EXTRA_MODELS[i - MODEL_EXTRA0];
+    if (e.user) return (CACHE.set(i, (e.removed ? Promise.reject(new Error('removed')) : idbGet(e.user)).then((d) => {
+      if (!d) throw new Error('missing');
+      const m = { V: normalise(d.pos), F: d.idx, C: d.col || undefined };
+      return { ...m, N: vertexNormals(m.V, m.F) };
+    }).catch(() => loadModel(1))), CACHE.get(i)); // a removed / missing model shows the mannequin
     p = loadBinModel(e.file).then((r) => ({ V: normalise(r.pos), F: r.idx, C: e.col ? r.col : undefined, PART: r.part, parts: r.hdr.parts }));
   } else if (i === MODEL_ROBOT) p = loadRobot().then((r) => ({ V: normalise(r.pos), F: r.idx, C: r.col }));
   else p = import('./hand.js').then((h) => h.loadHandAsset()).then((a) => ({ V: normalise(a.pos), F: Uint32Array.from(a.idx) }));
@@ -156,4 +167,37 @@ export function loadModelLite(i, maxTris) {
   const k = i + ':' + maxTris;
   if (!DEC.has(k)) DEC.set(k, loadModel(i).then((m) => decimate(m, maxTris)));
   return DEC.get(k);
+}
+
+// ------------------------------------------------------------------ your own models
+const listeners = [];
+export function onModelsChanged(fn) { listeners.push(fn); }
+function idb() {
+  return new Promise((res, rej) => { const r = indexedDB.open('resonance-models', 1); r.onupgradeneeded = () => r.result.createObjectStore('models'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+}
+async function idbOp(mode, fn) { const db = await idb(); return new Promise((res, rej) => { const tx = db.transaction('models', mode); const r = fn(tx.objectStore('models')); tx.oncomplete = () => res(r?.result); tx.onerror = () => rej(tx.error); }); }
+const idbGet = (id) => idbOp('readonly', (s) => s.get(id));
+export const userModels = () => EXTRA_MODELS.map((e, k) => ({ ...e, index: MODEL_EXTRA0 + k })).filter((e) => e.user && !e.removed);
+// data: { pos: Float32Array, idx: Uint32Array, col: Uint8Array | null } -> the model's index in every model list
+export async function addUserModel(name, data) {
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  await idbOp('readwrite', (s) => s.put({ pos: data.pos, idx: data.idx, col: data.col || null }, id));
+  const list = userList(); list.push({ id, name }); localStorage.setItem(UKEY, JSON.stringify(list));
+  const e = userEntry({ id, name }); EXTRA_MODELS.push(e); MODEL_NAMES.push(e.name);
+  const index = MODEL_NAMES.length - 1;
+  for (const f of listeners) f('add', index, e);
+  return index;
+}
+export function renameUserModel(index, name) {
+  const e = EXTRA_MODELS[index - MODEL_EXTRA0]; if (!e?.user) return;
+  const list = userList(); const u = list.find((x) => x.id === e.user); if (u) u.name = name; localStorage.setItem(UKEY, JSON.stringify(list));
+  e.name = name; MODEL_NAMES[index] = name;
+  for (const f of listeners) f('rename', index, e);
+}
+export async function removeUserModel(index) {
+  const e = EXTRA_MODELS[index - MODEL_EXTRA0]; if (!e?.user) return;
+  await idbOp('readwrite', (s) => s.delete(e.user)).catch(() => {});
+  const list = userList(); const u = list.find((x) => x.id === e.user); if (u) u.removed = true; localStorage.setItem(UKEY, JSON.stringify(list));
+  e.removed = true; e.name = '(removed) ' + e.name; MODEL_NAMES[index] = e.name; CACHE.delete(index);
+  for (const f of listeners) f('rename', index, e);
 }

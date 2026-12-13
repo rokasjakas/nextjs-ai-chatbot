@@ -19,6 +19,8 @@ import { TimecodePage } from './timecode-page.js';
 import { TimecodePlayer } from '../engine/timecode.js';
 import { playSplash, showUpdateOverlay } from './splash.js';
 import { PATCH_PRESETS } from '../engine/nodes.js';
+import { importModelFiles, IMPORT_EXTS } from '../engine/models-import.js';
+import { addUserModel, userModels, renameUserModel, removeUserModel } from '../engine/models3d.js';
 
 const $ = (id) => document.getElementById(id);
 const native = window.resonanceNative || null;
@@ -1810,6 +1812,61 @@ class App {
   }
   closeModal() { $('modal').classList.add('hidden'); $('modal-body').innerHTML = ''; }
 
+  // ------------------------------------------------------- your own 3D models
+  // file picker -> options -> parse / weld / reduce -> stored on this computer -> in every Model list
+  importModelDialog(onDone) {
+    const inp = h('input', { type: 'file', multiple: true, accept: IMPORT_EXTS, style: 'display:none' });
+    document.body.append(inp);
+    inp.onchange = async () => {
+      const files = [...inp.files]; inp.remove();
+      if (!files.length) return;
+      const main = files.find((f) => /\.(glb|gltf|obj|stl|ply)$/i.test(f.name)) || files[0];
+      const o = await this.askImportOptions(main.name.replace(/\.[^.]+$/, ''), /\.stl$/i.test(main.name));
+      if (!o) return;
+      this.toast('Importing ' + main.name + '…', 4000);
+      try {
+        const bufs = await Promise.all(files.map(async (f) => ({ name: f.name, buffer: await f.arrayBuffer() })));
+        const r = await importModelFiles(bufs, o);
+        const idx = await addUserModel(o.name, r);
+        this.toast(`"${o.name}" added: ${r.tris.toLocaleString()} triangles${r.tris0 > r.tris ? ' (reduced from ' + r.tris0.toLocaleString() + ')' : ''}${r.col ? ', with colours' : ''}. It is now in the Model list of every 3D generator.`, 8000);
+        onDone?.(idx);
+        this.renderInspector?.();
+      } catch (e) { console.error(e); this.toast('Import failed: ' + e.message, 10000); }
+    };
+    inp.click();
+  }
+  askImportOptions(name, zUp) {
+    return new Promise((resolve) => {
+      const back = h('div', { class: 'ask-back' });
+      const nm = h('input', { type: 'text', value: name });
+      const up = select([['y', 'Y is up (glTF, OBJ, most files)'], ['z', 'Z is up (STL, CAD, scans)']], zUp ? 'z' : 'y', () => {});
+      const turn = select([['0', '0°'], ['90', '90°'], ['180', '180° (faces the other way)'], ['270', '270°']], '0', () => {});
+      const tris = select([['30000', '30 000 – light'], ['80000', '80 000'], ['150000', '150 000 – recommended'], ['300000', '300 000 – detailed (strong GPU)'], ['600000', '600 000 – very heavy']], '150000', () => {});
+      const col = h('input', { type: 'checkbox', checked: true });
+      const ok = h('button', { class: 'active' }, 'Import'), cancel = h('button', {}, 'Cancel');
+      const row = (l, el) => h('label', { class: 'ask-f' }, h('span', {}, l), el);
+      back.append(h('div', { class: 'ask' }, h('div', { class: 'ask-t' }, 'Import 3D model'),
+        row('Name', nm), row('Up axis', up), row('Turn around', turn), row('Max triangles', tris), h('label', { class: 'group', style: 'margin:6px 0' }, col, 'Keep colours / texture (baked into the vertices)'),
+        h('div', { class: 'hint' }, 'GLB is best (one file, with its textures). For glTF / OBJ select the .bin / .mtl / texture files together with it. FBX: export it as GLB first (Blender → File → Export → glTF 2.0). Heavy models are reduced to the triangle budget.'),
+        h('div', { class: 'ask-b' }, cancel, ok)));
+      document.body.append(back);
+      const close = (v) => { back.remove(); resolve(v); };
+      ok.onclick = () => close({ name: nm.value.trim() || name, up: up.value, turn: +turn.value, maxTris: +tris.value, colours: col.checked });
+      cancel.onclick = () => close(null);
+      nm.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') ok.click(); if (e.key === 'Escape') close(null); });
+      setTimeout(() => { nm.focus(); nm.select(); }, 0);
+    });
+  }
+  modelsSection() {
+    const list = userModels();
+    return h('div', { class: 'sec-body' }, h('b', {}, '3D models'),
+      h('div', { class: 'hint' }, 'Your own models (GLB / glTF / OBJ / STL / PLY). They appear in the Model list of every 3D generator, e.g. 3D Object Engine (shatter, explode, relief, particles).'),
+      ...list.map((m) => h('div', { class: 'group', style: 'margin:3px 0' }, h('span', { style: 'flex:1' }, m.name),
+        h('button', { onclick: async () => { const n = await askText('Rename model', m.name); if (n) { renameUserModel(m.index, n); this.openSettings(); this.renderInspector?.(); } } }, 'Rename'),
+        h('button', { class: 'danger', onclick: async () => { if (await askDelete('Remove "' + m.name + '"?', 'Layers using it will show the mannequin instead.', 'Remove')) { await removeUserModel(m.index); this.openSettings(); this.renderInspector?.(); } } }, 'Remove'))),
+      h('button', { onclick: () => this.importModelDialog(() => this.openSettings()) }, '+ Import 3D model…'));
+  }
+
   // ------------------------------------------------------- settings
   async openSettings() {
     const p = this.project;
@@ -1854,6 +1911,7 @@ class App {
         h('div', { class: 'sec-body' }, h('b', {}, 'MIDI'), h('div', { class: 'hint' }, 'Status: ' + this.midi.status + '. MIDI MAP / KEY MAP (top bar): click any slider, fader, bump, scene, layer or node, then move a MIDI control or press a key. Delete clears, Esc ends. Right-click a slider = learn just that one; Shift+right-click clears.')),
         h('div', { class: 'sec-body' }, h('b', {}, 'App'), h('div', { class: 'hint' }, `Resonance ${ver}. Updates download automatically in the background and install on restart.`), upd,
           h('label', { class: 'group', style: 'margin-top:8px;cursor:pointer' }, h('input', { type: 'checkbox', checked: localStorage.getItem('resonance.startSound') !== '0', onchange: (e) => localStorage.setItem('resonance.startSound', e.target.checked ? '1' : '0') }), 'Play sound when the app has loaded')),
+        this.modelsSection(),
         h('div', { class: 'sec-body' }, h('b', {}, 'Shortcuts'), h('div', { class: 'hint' }, 'T tap tempo · 1–8 recall scene · Shift+1–8 store scene · Ctrl+S save · Ctrl+O open · Esc cancel · keys you map in KEY MAP take priority')),
       ),
     ]);

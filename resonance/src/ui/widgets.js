@@ -74,8 +74,12 @@ export function paramControl(p, app, opts = {}) {
   if (p.spd && !opts.noSpd) return h('div', { class: 'param-pair' }, paramControl(p, app, { ...opts, noSpd: true }), paramControl(p.spd, app, opts));
   if (p.options) {
     const sel = select(p.options.map(([v, l]) => [String(v), l]), String(p.value), (v) => { p.set(+v); opts.onchange?.(); });
-    const el = h('div', { class: 'param' }, h('span', { class: 'pl' }, p.label), h('span', { class: 'pv' }), sel);
+    // a list of 3D models: "+" imports your own model (it joins every model list)
+    const isModels = p.options[0]?.[1] === 'Man (anatomy)' && app?.importModelDialog;
+    const imp = isModels ? h('button', { class: 'modbtn', title: 'Import your own 3D model (GLB / glTF / OBJ / STL / PLY)', onclick: () => app.importModelDialog((i) => { p.set(i); opts.onchange?.(); }) }, '+') : null;
+    const el = h('div', { class: 'param' }, h('span', { class: 'pl' }, p.label), h('span', { class: 'pv' }, imp), sel);
     let lastO = p.value;
+    if (isModels) sel.addEventListener('pointerdown', () => { if (sel.options.length !== p.options.length) { sel.innerHTML = ''; for (const [v, l] of p.options) sel.append(h('option', { value: String(v) }, l)); sel.value = String(p.value); } });
     live.add({ el, update() { if (p.value !== lastO) { lastO = p.value; sel.value = String(p.value); } } });
     if (!opts.noAnim) attachAnim(el, el.querySelector('.pv'), p, opts);
     return el;

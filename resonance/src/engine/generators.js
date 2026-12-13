@@ -11,6 +11,9 @@ import { CITY_GENERATOR } from './gen-city.js';
 import { CHROME_TOTEM_GENERATOR } from './gen-chrome.js';
 import { SHOWCASE_GENERATOR, SKIN_COLLAGE_GENERATOR, SMOKE_DANCER_GENERATOR, GHOST_RING_GENERATOR, EMBER_HEAD_GENERATOR } from './gen-model.js';
 import { BUST_MASKS_GENERATOR } from './gen-bustmasks.js';
+import { OBJECT_ENGINE_GENERATOR } from './gen-object.js';
+import { PARTICLE_ENGINE_GENERATOR, FIRE_ENGINE_GENERATOR } from './engines-a.js';
+import { LIQUID_ENGINE_GENERATOR, CUBES_ENGINE_GENERATOR, OCEAN_ENGINE_GENERATOR } from './engines-b.js';
 import { SWARM_GENERATOR } from './particles.js';
 import { FOAM_GENERATOR } from './foam.js';
 import { FACE_GENERATOR } from './face.js';
@@ -19,6 +22,7 @@ import { FLUID_GENERATOR } from './fluid.js';
 import { BODY_GENERATOR, PAPER_GENERATOR } from './body3d.js';
 import { HAND_GENERATOR } from './hand.js';
 import { SIM_GENERATORS } from './gen-sim.js';
+import { MODEL_NAMES, onModelsChanged } from './models3d.js';
 // Generative GLSL sources. Each generator gets the common prelude + uP[0..7] mapped from its params.
 export const PRELUDE = `#version 300 es
 precision highp float;
@@ -264,8 +268,14 @@ export const GENERATORS = [
   },
 ];
 
-GENERATORS.push(...EXTRA_GENERATORS, ...VIDEO_GENERATORS, ...VIDEO_GENERATORS_2, ...VIDEO_GENERATORS_3, ...VIDEO_GENERATORS_4, PIXEL_TYPO_GENERATOR, ...VIDEO_GENERATORS_5, SKULL_MACRO_GENERATOR, SHOWCASE_GENERATOR, SKIN_COLLAGE_GENERATOR, SMOKE_DANCER_GENERATOR, GHOST_RING_GENERATOR, EMBER_HEAD_GENERATOR, BUST_MASKS_GENERATOR, EYES3D_GENERATOR, STREET_GENERATOR, PCWALK_GENERATOR, CITY_GENERATOR, CHROME_TOTEM_GENERATOR, SWARM_GENERATOR, FOAM_GENERATOR, FACE_GENERATOR, DFACE_GENERATOR, FLUID_GENERATOR, BODY_GENERATOR, PAPER_GENERATOR, HAND_GENERATOR, ...SIM_GENERATORS);
+GENERATORS.push(OBJECT_ENGINE_GENERATOR, PARTICLE_ENGINE_GENERATOR, FIRE_ENGINE_GENERATOR, LIQUID_ENGINE_GENERATOR, CUBES_ENGINE_GENERATOR, OCEAN_ENGINE_GENERATOR, ...EXTRA_GENERATORS, ...VIDEO_GENERATORS, ...VIDEO_GENERATORS_2, ...VIDEO_GENERATORS_3, ...VIDEO_GENERATORS_4, PIXEL_TYPO_GENERATOR, ...VIDEO_GENERATORS_5, SKULL_MACRO_GENERATOR, SHOWCASE_GENERATOR, SKIN_COLLAGE_GENERATOR, SMOKE_DANCER_GENERATOR, GHOST_RING_GENERATOR, EMBER_HEAD_GENERATOR, BUST_MASKS_GENERATOR, EYES3D_GENERATOR, STREET_GENERATOR, PCWALK_GENERATOR, CITY_GENERATOR, CHROME_TOTEM_GENERATOR, SWARM_GENERATOR, FOAM_GENERATOR, FACE_GENERATOR, DFACE_GENERATOR, FLUID_GENERATOR, BODY_GENERATOR, PAPER_GENERATOR, HAND_GENERATOR, ...SIM_GENERATORS);
 export const GENERATOR_MAP = Object.fromEntries(GENERATORS.map((g) => [g.id, g]));
+// every "Model" list of every 3D generator follows the model library: an imported model appears in all of them
+{
+  const n0 = MODEL_NAMES.length, lists = [];
+  for (const g of GENERATORS) for (const p of g.params || []) if (p.options && p.options.length === n0 && p.options[0][1] === MODEL_NAMES[0]) lists.push(p);
+  onModelsChanged((t, i, e) => { for (const p of lists) { const o = p.options.find((x) => x[0] === i); if (o) o[1] = e.name; else { p.options.push([i, e.name]); p.max = Math.max(p.max, i); } } });
+}
 
 // Test pattern for mapping
 export const TEST_PATTERN = PRELUDE + `void main(){ vec2 px = vUv*uRes; vec3 c = vec3(0.08);

@@ -5,13 +5,15 @@
 // rim + part id, muscles / bones of the anatomy model, glowing vessel and nerve lines) and finished by one of
 // several looks: rim-lit silhouette, light veins, cyber plating, x-ray, shaded, starry white, pixel dissolve.
 import { Program, FULLSCREEN_VS, createTexture } from './gl.js';
-import { EXTRA_MODELS, MODEL_EXTRA0 } from './models3d.js';
+import { EXTRA_MODELS, MODEL_EXTRA0, onModelsChanged } from './models3d.js';
 
 const P = (key, label, min, max, value, extra = {}) => ({ key, label, min, max, value, ...extra });
 const OPT = (key, label, options, value = 0, extra = {}) => ({ key, label, min: 0, max: options.length - 1, value, int: true, options: options.map((o, i) => [i, o]), ...extra });
 
 export const BODY_MODELS = ['Man (anatomy)', 'Mannequin (male)', 'Wooden mannequin (female)', 'Wooden mannequin (male)', 'Head (digital face)', 'Face mask', 'Hand', 'Robot (woman)', ...EXTRA_MODELS.map((m) => m.name)];
 const MODEL_KEYS = ['anatomy', 'mannequin', 'woodF', 'woodM', 'head', 'face', 'hand', 'robot', ...EXTRA_MODELS.map((m) => m.key)];
+// a model you import is added to these lists too
+onModelsChanged((t, i, e) => { BODY_MODELS[i] = e.name; if (t === 'add') MODEL_KEYS[i] = e.key; });
 export const BODY_LOOKS = ['Solid + rim light', 'Light veins', 'Cyber plating', 'X-ray', 'Shaded 3D', 'Starry white', 'Pixel dissolve', 'Model colours (textured models)', 'Nebula smoke'];
 
 // ---------------------------------------------------------------- poses
