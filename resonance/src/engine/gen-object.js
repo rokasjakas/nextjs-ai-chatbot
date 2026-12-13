@@ -6,7 +6,7 @@
 //    trails that follow the object as it moves
 //  - be drawn as shaded, chrome, glass / x-ray, wireframe, its own colours, toon or hologram
 import { Program, FULLSCREEN_VS, FBO } from './gl.js';
-import { loadModel, loadModelLite, MODEL_NAMES } from './models3d.js';
+import { loadModel, loadModelLite, MODEL_NAMES, modelPose, animDuration } from './models3d.js';
 
 const P = (key, label, min, max, value, extra = {}) => ({ key, label, min, max, value, ...extra });
 const OPT = (key, label, options, value = 0, extra = {}) => ({ key, label, min: 0, max: options.length - 1, value, int: true, options: options.map((o, i) => [i, o]), ...extra });
@@ -292,7 +292,8 @@ function buildPaths(V, F, N, count, len, mode, seed) {
     NA.set(N.subarray(a * 3, a * 3 + 3), i * 3); NB.set(N.subarray(b * 3, b * 3 + 3), i * 3);
     S[i * 2] = segs[i * 5 + 2]; S[i * 2 + 1] = segs[i * 5 + 3]; R4.set(segs[i * 5 + 4], i * 4);
   }
-  return { A, B, NA, NB, S, R: R4, n: ns };
+  const seg = new Uint32Array(ns * 2); for (let i = 0; i < ns; i++) { seg[i * 2] = segs[i * 5]; seg[i * 2 + 1] = segs[i * 5 + 1]; }
+  return { A, B, NA, NB, S, R: R4, n: ns, seg };
 }
 
 class ObjectEngine {
@@ -338,6 +339,8 @@ class ObjectEngine {
       att(0, aP, 3, gl.FLOAT, false); att(1, aN, 3, gl.FLOAT, false); att(2, aC, 3, gl.FLOAT, false); att(3, aR, 4, gl.UNSIGNED_BYTE, true); att(4, aCol, 4, gl.UNSIGNED_BYTE, true); att(5, aB, 3, gl.UNSIGNED_BYTE, true);
       gl.bindVertexArray(null);
       this.m = { vao, bufs, count: nv }; this.hasCol = !!C;
+      // an animated model: the buffers are rewritten from the pose every frame
+      this.anm = m.A ? { m, F, piece, np, nt, aP, aN, aC, cnt: Float32Array.from({ length: np }, (_, k) => pc[k * 4 + 3] || 1), pc: new Float32Array(np * 3), key: '' } : null;
       this.ready = true;
     }).catch((e) => { this.error = 'model: ' + e.message; });
   }
@@ -356,6 +359,7 @@ class ObjectEngine {
         tot += Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2; cum[t] = tot;
       }
       const r = rng(count + nt), P = new Float32Array(count * 3), Nn = new Float32Array(count * 3), R = new Uint8Array(count * 4), Cl = new Uint8Array(count * 4);
+      const tri = m.A ? new Uint32Array(count) : null, uvs = m.A ? new Float32Array(count * 2) : null;
       for (let i = 0; i < count; i++) {
         const x = r() * tot; let lo = 0, hi = nt - 1; while (lo < hi) { const mid = (lo + hi) >> 1; if (cum[mid] < x) lo = mid + 1; else hi = mid; }
         let u = r(), v = r(); if (u + v > 1) { u = 1 - u; v = 1 - v; } const w = 1 - u - v;
@@ -363,6 +367,7 @@ class ObjectEngine {
         for (let k = 0; k < 3; k++) { P[i * 3 + k] = V[ia * 3 + k] * w + V[ib * 3 + k] * u + V[ic * 3 + k] * v; Nn[i * 3 + k] = N[ia * 3 + k] * w + N[ib * 3 + k] * u + N[ic * 3 + k] * v; }
         for (let k = 0; k < 4; k++) R[i * 4 + k] = Math.floor(r() * 255);
         if (C) for (let k = 0; k < 4; k++) Cl[i * 4 + k] = C[ia * 4 + k] * w + C[ib * 4 + k] * u + C[ic * 4 + k] * v; else Cl.fill(255, i * 4, i * 4 + 4);
+        if (tri) { tri[i] = lo; uvs[i * 2] = u; uvs[i * 2 + 1] = v; }
       }
       const gl = this.gl;
       this._free('p');
@@ -372,6 +377,7 @@ class ObjectEngine {
       att(0, P, 3, gl.FLOAT, false); att(1, Nn, 3, gl.FLOAT, false); att(2, R, 4, gl.UNSIGNED_BYTE, true); att(3, Cl, 4, gl.UNSIGNED_BYTE, true);
       gl.bindVertexArray(null);
       this.p = { vao, bufs, count };
+      this.ptAn = m.A ? { m, F, tri, uvs, P, Nn, key: '' } : null;
       this.ptReady = true;
     }).catch((e) => { this.error = 'model: ' + e.message; });
   }
@@ -390,8 +396,51 @@ class ObjectEngine {
       att(0, t.A, 3, gl.FLOAT, false); att(1, t.B, 3, gl.FLOAT, false); att(2, t.NA, 3, gl.FLOAT, false); att(3, t.NB, 3, gl.FLOAT, false); att(4, t.S, 2, gl.FLOAT, false); att(5, t.R, 4, gl.UNSIGNED_BYTE, true);
       gl.bindVertexArray(null);
       this.tr = { vao, bufs, count: t.n };
+      this.trAn = m.A ? { m, t, key: '' } : null;
       this.trReady = true;
     }).catch((e) => { this.error = 'model: ' + e.message; });
+  }
+  // ---- animated models: time of the animation, and the buffers rewritten from the current pose
+  _animTime(prm, a, dt, dur) {
+    const mode = Math.round(prm.animPlay ?? 1), s = prm.animSpeed ?? 1;
+    if (mode === 0) return 0;
+    if (mode === 4) return (prm.animPos ?? 0) * dur * 0.999;
+    const rate = mode === 2 ? 0.15 + ((a.level || 0) * 1.6 + (a.bass || 0) * 0.8) * (prm.react ?? 1) : 1;
+    this.at = (this.at || 0) + dt * s * rate;
+    if (mode === 3) { const q = (this.at / dur) % 2; return (q < 1 ? q : 2 - q) * dur * 0.999; }
+    return this.at;
+  }
+  _animate(ci, t) {
+    const gl = this.gl, key = ci + ':' + t.toFixed(4);
+    const up = (buf, data) => { gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, data); };
+    const an = this.ready && this.anm;
+    if (an && an.key !== key) {
+      an.key = key;
+      const { V, N } = modelPose(an.m, ci, t), F = an.F, aP = an.aP, aN = an.aN, aC = an.aC, pc = an.pc.fill(0), piece = an.piece;
+      for (let o = 0; o < an.nt * 3; o++) { const v = F[o] * 3; aP[o * 3] = V[v]; aP[o * 3 + 1] = V[v + 1]; aP[o * 3 + 2] = V[v + 2]; aN[o * 3] = N[v]; aN[o * 3 + 1] = N[v + 1]; aN[o * 3 + 2] = N[v + 2]; }
+      for (let t3 = 0; t3 < an.nt; t3++) { const k = piece[t3] * 3, o = t3 * 9; pc[k] += (aP[o] + aP[o + 3] + aP[o + 6]) / 3; pc[k + 1] += (aP[o + 1] + aP[o + 4] + aP[o + 7]) / 3; pc[k + 2] += (aP[o + 2] + aP[o + 5] + aP[o + 8]) / 3; }
+      for (let k = 0; k < an.np; k++) { const c = an.cnt[k]; pc[k * 3] /= c; pc[k * 3 + 1] /= c; pc[k * 3 + 2] /= c; }
+      for (let t3 = 0; t3 < an.nt; t3++) { const k = piece[t3] * 3; for (let j = 0; j < 3; j++) { const o = (t3 * 3 + j) * 3; aC[o] = pc[k]; aC[o + 1] = pc[k + 1]; aC[o + 2] = pc[k + 2]; } }
+      up(this.m.bufs[0], aP); up(this.m.bufs[1], aN); up(this.m.bufs[2], aC);
+    }
+    const pa = this.ptReady && this.p && this.ptAn;
+    if (pa && pa.key !== key) {
+      pa.key = key;
+      const { V, N } = modelPose(pa.m, ci, t), F = pa.F, P = pa.P, Nn = pa.Nn, n = pa.tri.length;
+      for (let i = 0; i < n; i++) {
+        const tr = pa.tri[i] * 3, u = pa.uvs[i * 2], v = pa.uvs[i * 2 + 1], w = 1 - u - v, ia = F[tr] * 3, ib = F[tr + 1] * 3, ic = F[tr + 2] * 3;
+        for (let k = 0; k < 3; k++) { P[i * 3 + k] = V[ia + k] * w + V[ib + k] * u + V[ic + k] * v; Nn[i * 3 + k] = N[ia + k] * w + N[ib + k] * u + N[ic + k] * v; }
+      }
+      up(this.p.bufs[0], P); up(this.p.bufs[1], Nn);
+    }
+    const ta = this.trReady && this.tr && this.trAn;
+    if (ta && ta.key !== key) {
+      ta.key = key;
+      const { V, N } = modelPose(ta.m, ci, t), T = ta.t;
+      for (let i = 0; i < T.n; i++) { const a = T.seg[i * 2] * 3, b = T.seg[i * 2 + 1] * 3; for (let k = 0; k < 3; k++) { T.A[i * 3 + k] = V[a + k]; T.B[i * 3 + k] = V[b + k]; T.NA[i * 3 + k] = N[a + k]; T.NB[i * 3 + k] = N[b + k]; } }
+      up(this.tr.bufs[0], T.A); up(this.tr.bufs[1], T.B); up(this.tr.bufs[2], T.NA); up(this.tr.bufs[3], T.NB);
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
   }
   _free(w) {
     const gl = this.gl, o = this[w];
@@ -411,6 +460,9 @@ class ObjectEngine {
     const ptMix = prm.ptMix ?? 0, dis = prm.dissolve ?? 0, trails = Math.round(prm.trails ?? 0);
     const wantPts = ptMix > 0 || dis > 0 || trails > 0;
     if (wantPts) this._buildPts(mi, [20000, 60000, 150000, 400000][Math.round(prm.ptCount ?? 2)]);
+    // ---- an animated model (imported with its animations): play it
+    const am = (this.ready && this.anm?.m) || (this.ptReady && this.ptAn?.m) || (this.trReady && this.trAn?.m);
+    if (am?.A) { const ci = Math.round(prm.animClip ?? 0) % am.A.clips.length; this._animate(ci, this._animTime(prm, a, dt * sp, animDuration(am.A, ci))); }
 
     // ---- break / explode amount
     const kickT = a.kickT ?? 9, kN = a.kickN ?? 0, mode = Math.round(prm.breakMode ?? 0);
@@ -561,6 +613,8 @@ export const OBJECT_ENGINE_GENERATOR = {
   create: (gl) => new ObjectEngine(gl),
   params: [
     OPT('model', 'Model', MODEL_NAMES, 1), OPT('detail', 'Mesh detail', ['20k triangles', '60k', '120k', '250k'], 2),
+    OPT('animPlay', 'Animation (animated models)', ['Still (first pose)', 'Play', 'Speed follows the music', 'Ping-pong', 'By hand (position)'], 1),
+    OPT('animClip', 'Animation clip', ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'], 0), P('animSpeed', 'Animation speed', 0, 4, 1), P('animPos', 'Animation position (by hand)', 0, 1, 0),
     OPT('look', 'Look', ['Shaded', 'Chrome', 'Glass / x-ray', 'Wireframe', 'Model colours', 'Toon', 'Hologram', 'Invisible (only scan / traces)'], 0),
     P('hue', 'Colour', 0, 1, 0.58), P('sat', 'Saturation', 0, 1, 0.15), P('rimHue', 'Rim colour', 0, 1, 0.55), P('rim', 'Rim light', 0, 3, 1),
     P('wire', 'Wire edges', 0, 3, 0), P('pieceCol', 'Colour per shard', 0, 1, 0),

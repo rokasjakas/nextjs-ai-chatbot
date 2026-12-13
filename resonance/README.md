@@ -216,6 +216,12 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Slice dydis pikseliais: „Input crop“ (kompozicijos px) ir „Output position / size“ (išvesties px) – keičiant X/Y/W/H visa warp forma pasislenka / ištempiama
 - Dešinys pelės klavišas ant slice (sąraše arba INPUT / OUTPUT vaizde): Duplicate, Copy, Paste as new slice, Paste settings onto this slice, Rename, Enable/Disable, Delete
 - Pataisyta: Fire & Smoke Engine – pakeitus „Simulation detail“ generavimas nebesugriūna
+- Animuoti 3D modeliai (pvz. iš Sketchfab): importuojant GLB / glTF / ZIP įkeliamos visos animacijos (skeletas, morph targets), iki 12 klipų; „Animate in place“ – ėjimas / bėgimas lieka kadre
+- Sketchfab „glTF“ atsisiuntimą galima rinktis tiesiog kaip .zip failą (su tekstūromis)
+- 3D Object Engine: „Animation“ (Still / Play / Speed follows the music / Ping-pong / By hand), „Animation clip“, „Animation speed“, „Animation position“ – animuojasi ir skilimas, dalelės, wire traces
+- Particle Engine: dalelės iš animuoto modelio juda kartu su animacija („Model animation speed“)
+- Modelio peržiūra: paspaudus „Model“ sąrašą, užvedus pelę ant modelio matosi besisukanti (ir animuota) jo peržiūra, yra paieška ir „+ Import your own model…“
+- Importuoti modeliai talpinami pagal didžiausią matmenį (ilgi gyvūnai nebeiškrenta iš kadro)
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

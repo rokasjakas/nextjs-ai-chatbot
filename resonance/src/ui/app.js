@@ -1890,15 +1890,17 @@ class App {
     inp.onchange = async () => {
       const files = [...inp.files]; inp.remove();
       if (!files.length) return;
-      const main = files.find((f) => /\.(glb|gltf|obj|stl|ply)$/i.test(f.name)) || files[0];
+      const main = files.find((f) => /\.(glb|gltf|zip|obj|stl|ply)$/i.test(f.name)) || files[0];
       const o = await this.askImportOptions(main.name.replace(/\.[^.]+$/, ''), /\.stl$/i.test(main.name));
       if (!o) return;
       this.toast('Importing ' + main.name + '…', 4000);
       try {
         const bufs = await Promise.all(files.map(async (f) => ({ name: f.name, buffer: await f.arrayBuffer() })));
-        const r = await importModelFiles(bufs, o);
+        let lastT = 0;
+        const r = await importModelFiles(bufs, { ...o, onProgress: (t) => { const n = performance.now(); if (n - lastT > 400) { lastT = n; this.toast('Importing ' + main.name + ' – ' + t, 2000); } } });
         const idx = await addUserModel(o.name, r);
-        this.toast(`"${o.name}" added: ${r.tris.toLocaleString()} triangles${r.tris0 > r.tris ? ' (reduced from ' + r.tris0.toLocaleString() + ')' : ''}${r.col ? ', with colours' : ''}. It is now in the Model list of every 3D generator.`, 8000);
+        const an = r.anim?.length ? `, ${r.anim.length} animation${r.anim.length > 1 ? 's' : ''} (${r.anim.slice(0, 4).map((a) => a.name).join(', ')}${r.anim.length > 4 ? '…' : ''})` : '';
+        this.toast(`"${o.name}" added: ${r.tris.toLocaleString()} triangles${r.tris0 > r.tris ? ' (reduced from ' + r.tris0.toLocaleString() + ')' : ''}${r.col ? ', with colours' : ''}${an}. It is now in the Model list of every 3D generator${an ? ' – the 3D Object Engine and the Particle Engine play its animation' : ''}.`, 9000);
         onDone?.(idx);
         this.renderInspector?.();
       } catch (e) { console.error(e); this.toast('Import failed: ' + e.message, 10000); }
@@ -1913,15 +1915,18 @@ class App {
       const turn = select([['0', '0°'], ['90', '90°'], ['180', '180° (faces the other way)'], ['270', '270°']], '0', () => {});
       const tris = select([['30000', '30 000 – light'], ['80000', '80 000'], ['150000', '150 000 – recommended'], ['300000', '300 000 – detailed (strong GPU)'], ['600000', '600 000 – very heavy']], '150000', () => {});
       const col = h('input', { type: 'checkbox', checked: true });
+      const anim = h('input', { type: 'checkbox', checked: true }), inPlace = h('input', { type: 'checkbox', checked: true });
       const ok = h('button', { class: 'active' }, 'Import'), cancel = h('button', {}, 'Cancel');
       const row = (l, el) => h('label', { class: 'ask-f' }, h('span', {}, l), el);
       back.append(h('div', { class: 'ask' }, h('div', { class: 'ask-t' }, 'Import 3D model'),
         row('Name', nm), row('Up axis', up), row('Turn around', turn), row('Max triangles', tris), h('label', { class: 'group', style: 'margin:6px 0' }, col, 'Keep colours / texture (baked into the vertices)'),
-        h('div', { class: 'hint' }, 'GLB is best (one file, with its textures). For glTF / OBJ select the .bin / .mtl / texture files together with it. FBX: export it as GLB first (Blender → File → Export → glTF 2.0). Heavy models are reduced to the triangle budget.'),
+        h('label', { class: 'group', style: 'margin:2px 0' }, anim, 'Import animations (animated GLB / glTF, e.g. from Sketchfab)'),
+        h('label', { class: 'group', style: 'margin:2px 0' }, inPlace, 'Animate in place (a walk / run does not leave the frame)'),
+        h('div', { class: 'hint' }, 'GLB is best (one file, with its textures and animations). A Sketchfab "glTF" download can be chosen as the .zip itself. For glTF / OBJ otherwise select the .bin / .mtl / texture files together with it. FBX: export it as GLB first (Blender → File → Export → glTF 2.0). Heavy models are reduced to the triangle budget; animated models keep every animation clip (up to 12).'),
         h('div', { class: 'ask-b' }, cancel, ok)));
       document.body.append(back);
       const close = (v) => { back.remove(); resolve(v); };
-      ok.onclick = () => close({ name: nm.value.trim() || name, up: up.value, turn: +turn.value, maxTris: +tris.value, colours: col.checked });
+      ok.onclick = () => close({ name: nm.value.trim() || name, up: up.value, turn: +turn.value, maxTris: +tris.value, colours: col.checked, anim: anim.checked, inPlace: inPlace.checked });
       cancel.onclick = () => close(null);
       nm.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') ok.click(); if (e.key === 'Escape') close(null); });
       setTimeout(() => { nm.focus(); nm.select(); }, 0);
@@ -1931,7 +1936,7 @@ class App {
     const list = userModels();
     return h('div', { class: 'sec-body' }, h('b', {}, '3D models'),
       h('div', { class: 'hint' }, 'Your own models (GLB / glTF / OBJ / STL / PLY). They appear in the Model list of every 3D generator, e.g. 3D Object Engine (shatter, explode, relief, particles).'),
-      ...list.map((m) => h('div', { class: 'group', style: 'margin:3px 0' }, h('span', { style: 'flex:1' }, m.name),
+      ...list.map((m) => h('div', { class: 'group', style: 'margin:3px 0' }, h('span', { style: 'flex:1' }, m.name, m.clips ? h('span', { class: 'dim' }, ` · ▶ ${m.clips.length} animation${m.clips.length > 1 ? 's' : ''}`) : null),
         h('button', { onclick: async () => { const n = await askText('Rename model', m.name); if (n) { renameUserModel(m.index, n); this.openSettings(); this.renderInspector?.(); } } }, 'Rename'),
         h('button', { class: 'danger', onclick: async () => { if (await askDelete('Remove "' + m.name + '"?', 'Layers using it will show the mannequin instead.', 'Remove')) { await removeUserModel(m.index); this.openSettings(); this.renderInspector?.(); } } }, 'Remove'))),
       h('button', { onclick: () => this.importModelDialog(() => this.openSettings()) }, '+ Import 3D model…'));

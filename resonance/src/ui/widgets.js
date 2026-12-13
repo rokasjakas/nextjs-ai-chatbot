@@ -53,6 +53,7 @@ export function closePopover() {
 export function openPopover(anchor, build) {
   if (!popover) popover = document.getElementById('popover');
   closePopover();
+  popover.className = 'popover hidden';   // classes a previous popover added (wide, …) do not stick
   build(popover);
   popover.classList.remove('hidden');
   const r = anchor.getBoundingClientRect();
@@ -79,7 +80,13 @@ export function paramControl(p, app, opts = {}) {
     const imp = isModels ? h('button', { class: 'modbtn', title: 'Import your own 3D model (GLB / glTF / OBJ / STL / PLY)', onclick: () => app.importModelDialog((i) => { p.set(i); opts.onchange?.(); }) }, '+') : null;
     const el = h('div', { class: 'param' }, h('span', { class: 'pl' }, p.label), h('span', { class: 'pv' }, imp), sel);
     let lastO = p.value;
-    if (isModels) sel.addEventListener('pointerdown', () => { if (sel.options.length !== p.options.length) { sel.innerHTML = ''; for (const [v, l] of p.options) sel.append(h('option', { value: String(v) }, l)); sel.value = String(p.value); } });
+    if (isModels) {
+      // own picker: hovering a model shows a live (turning, animated) preview of it before choosing
+      const refresh = () => { if (sel.options.length !== p.options.length) { sel.innerHTML = ''; for (const [v, l] of p.options) sel.append(h('option', { value: String(v) }, l)); } sel.value = String(p.value); };
+      const open = (e) => { e.preventDefault(); e.stopPropagation(); refresh();
+        import('./model-preview.js').then((M) => M.openModelPicker(sel, p, (v) => { p.set(v); refresh(); opts.onchange?.(); }, app, openPopover, closePopover)); };
+      sel.addEventListener('mousedown', open); sel.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') open(e); });
+    }
     live.add({ el, update() { if (p.value !== lastO) { lastO = p.value; sel.value = String(p.value); } } });
     if (!opts.noAnim) attachAnim(el, el.querySelector('.pv'), p, opts);
     return el;

@@ -8,7 +8,7 @@
 //   vorticity confinement, Jacobi pressure projection - with a combustion model: fuel burns above the ignition
 //   temperature, releasing heat and soot. Temperature is shown as black-body light, soot as lit smoke.
 import { Program, FULLSCREEN_VS } from './gl.js';
-import { loadModel, MODEL_NAMES } from './models3d.js';
+import { loadModel, MODEL_NAMES, animPose, animDuration } from './models3d.js';
 
 const P = (key, label, min, max, value, extra = {}) => ({ key, label, min, max, value, ...extra });
 const OPT = (key, label, options, value = 0, extra = {}) => ({ key, label, min: 0, max: options.length - 1, value, int: true, options: options.map((o, i) => [i, o]), ...extra });
@@ -202,14 +202,18 @@ class ParticleEngine {
       const V = m.V, F = m.F, nt = F.length / 3, S = 256, n = S * S, cum = new Float64Array(nt); let tot = 0;
       for (let t = 0; t < nt; t++) { const a = F[t * 3] * 3, b = F[t * 3 + 1] * 3, c = F[t * 3 + 2] * 3; const ux = V[b] - V[a], uy = V[b + 1] - V[a + 1], uz = V[b + 2] - V[a + 2], vx = V[c] - V[a], vy = V[c + 1] - V[a + 1], vz = V[c + 2] - V[a + 2]; tot += Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx); cum[t] = tot; }
       const d = new Float32Array(n * 4);
+      const tri = m.A ? new Uint32Array(n) : null, uvs = m.A ? new Float32Array(n * 2) : null;
       for (let i2 = 0; i2 < n; i2++) {
         const x = Math.random() * tot; let lo = 0, hi = nt - 1; while (lo < hi) { const mid = (lo + hi) >> 1; if (cum[mid] < x) lo = mid + 1; else hi = mid; }
         let u = Math.random(), v = Math.random(); if (u + v > 1) { u = 1 - u; v = 1 - v; }
+        if (tri) { tri[i2] = lo; uvs[i2 * 2] = u; uvs[i2 * 2 + 1] = v; }
         for (let k = 0; k < 3; k++) d[i2 * 4 + k] = V[F[lo * 3] * 3 + k] * (1 - u - v) + V[F[lo * 3 + 1] * 3 + k] * u + V[F[lo * 3 + 2] * 3 + k] * v;
       }
       const gl = this.gl;
       gl.deleteTexture(this.modelTex);
       this.modelTex = ftex(gl, S, S, { internal: gl.RGBA32F, type: gl.FLOAT, filter: gl.NEAREST, data: d }); this.modelN = S;
+      // an animated model: the emitter points follow its animation
+      this.modelAn = m.A ? { m, tri, uvs, d, V: new Float32Array(m.V.length), t: 0 } : null;
     }).catch((e) => { this.error = 'model: ' + e.message; });
   }
   step(prm, a, dt, time, quad, tgt) {
@@ -219,6 +223,16 @@ class ParticleEngine {
     if (N !== this.N) this._alloc(N);
     const emit = Math.round(prm.emitter ?? 1);
     if (emit === 8) this._loadModel(Math.round(prm.model ?? 1));
+    if (emit === 8 && this.modelAn) {
+      const an = this.modelAn, A = an.m.A, F = an.m.F, V = an.V, d = an.d, n = an.tri.length;
+      an.t += Math.min(dt, 0.1) * (prm.speed ?? 1) * (prm.animSpeed ?? 1);
+      animPose(A, 0, an.t, V);
+      for (let i = 0; i < n; i++) {
+        const tr = an.tri[i] * 3, u = an.uvs[i * 2], v = an.uvs[i * 2 + 1], w = 1 - u - v, ia = F[tr] * 3, ib = F[tr + 1] * 3, ic = F[tr + 2] * 3;
+        d[i * 4] = V[ia] * w + V[ib] * u + V[ic] * v; d[i * 4 + 1] = V[ia + 1] * w + V[ib + 1] * u + V[ic + 1] * v; d[i * 4 + 2] = V[ia + 2] * w + V[ib + 2] * u + V[ic + 2] * v;
+      }
+      gl.bindTexture(gl.TEXTURE_2D, this.modelTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, this.modelN, this.modelN, gl.RGBA, gl.FLOAT, d);
+    }
     const sp = prm.speed ?? 1, react = prm.react ?? 1;
     dt = Math.min(dt, 1 / 20) * sp; this.t += dt;
     const kN = a.kickN ?? 0, burstNow = kN !== this.kickN && this.kickN >= 0 ? 1 : 0; this.kickN = kN;
@@ -270,7 +284,7 @@ export const PARTICLE_ENGINE_GENERATOR = {
   create: (gl) => new ParticleEngine(gl),
   params: [
     OPT('emitter', 'Emitter', ['Point burst', 'Fountain', 'Line (bottom)', 'Ring', 'Sphere', 'Box (volume)', 'Rain from above', 'Galaxy', '3D model surface'], 1),
-    OPT('model', 'Model (3D model emitter)', MODEL_NAMES, 1), OPT('count', 'Particles', ['16 000', '65 000', '262 000', '1 million'], 2),
+    OPT('model', 'Model (3D model emitter)', MODEL_NAMES, 1), P('animSpeed', 'Model animation speed (animated models)', 0, 4, 1), OPT('count', 'Particles', ['16 000', '65 000', '262 000', '1 million'], 2),
     P('amount', 'Emission (share alive)', 0, 1, 0.6), P('life', 'Life (s)', 0.2, 10, 2.5), P('lifeVar', 'Life variation', 0, 1, 0.5),
     P('vel', 'Start speed', 0, 6, 2.2), P('spread', 'Spread', 0, 1, 0.25), P('emitSize', 'Emitter size', 0.1, 3, 1), P('ex', 'Emitter X', -2, 2, 0), P('ey', 'Emitter Y', -2, 2, 0),
     P('gravity', 'Gravity', -3, 5, 2.2), P('wind', 'Wind', -3, 3, 0), P('drag', 'Drag', 0, 5, 0.4),

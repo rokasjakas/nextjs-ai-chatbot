@@ -23,7 +23,7 @@ export const EXTRA_MODELS = [
 // Their place in the list never changes (a removed model keeps its slot), so saved projects keep pointing at the same model.
 const UKEY = 'resonance.userModels';
 function userList() { try { return JSON.parse(localStorage.getItem(UKEY)) || []; } catch (_) { return []; } }
-const userEntry = (u) => ({ key: 'user:' + u.id, name: (u.removed ? '(removed) ' : '') + u.name, user: u.id, removed: !!u.removed, col: true });
+const userEntry = (u) => ({ key: 'user:' + u.id, name: (u.removed ? '(removed) ' : '') + u.name, user: u.id, removed: !!u.removed, col: true, clips: u.clips || null });
 if (typeof localStorage !== 'undefined') for (const u of userList()) EXTRA_MODELS.push(userEntry(u));
 export const MODEL_EXTRA0 = 8;
 export const MODEL_NAMES = ['Man (anatomy)', 'Man (mannequin)', 'Woman (wooden mannequin)', 'Man (wooden mannequin)', 'Head (digital face)', 'Face mask', 'Hand', 'Robot (woman)', ...EXTRA_MODELS.map((m) => m.name)];
@@ -32,6 +32,16 @@ export const MODEL_BODY = 4;            // the first four are the rigged bodies 
 export const MODEL_HEAD = 4, MODEL_FACE = 5, MODEL_HAND = 6, MODEL_ROBOT = 7;
 const BODY_KEYS = ['anatomy', 'mannequin', 'woodF', 'woodM'];
 
+// the transform normalise() applies: V = (pos * scale - c) * k
+export function normParams(pos, scale = 1, byMax = false) {
+  const n = pos.length / 3;
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9;
+  for (let i = 0; i < n; i++) {
+    const x = pos[i * 3] * scale, y = pos[i * 3 + 1] * scale, z = pos[i * 3 + 2] * scale;
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); z0 = Math.min(z0, z); z1 = Math.max(z1, z);
+  }
+  return { k: 2 / Math.max(1e-6, y1 - y0, byMax ? Math.max(x1 - x0, z1 - z0) : 0), c: [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2] };
+}
 export function normalise(pos, scale = 1) {
   const n = pos.length / 3, V = new Float32Array(n * 3);
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9;
@@ -46,8 +56,9 @@ export function normalise(pos, scale = 1) {
   return V;
 }
 
-export function vertexNormals(V, F) {
-  const N = new Float32Array(V.length);
+export function vertexNormals(V, F, out) {
+  const N = out || new Float32Array(V.length);
+  if (out) N.fill(0);
   for (let t = 0; t < F.length; t += 3) {
     const a = F[t] * 3, b = F[t + 1] * 3, c = F[t + 2] * 3;
     const ux = V[b] - V[a], uy = V[b + 1] - V[a + 1], uz = V[b + 2] - V[a + 2];
@@ -60,10 +71,11 @@ export function vertexNormals(V, F) {
 }
 
 // vertex clustering on a grid: cells of size `cell` merge their vertices into one (the average)
-function cluster(V, F, cell, C) {
+function cluster(V, F, cell, C, V2) {
   const n = V.length / 3, map = new Map(), rep = new Int32Array(n), acc = [], cacc = [];
   for (let i = 0; i < n; i++) {
-    const key = Math.floor(V[i * 3] / cell + 4096) * 67108864 + Math.floor(V[i * 3 + 1] / cell + 4096) * 8192 + Math.floor(V[i * 3 + 2] / cell + 4096);
+    let key = Math.floor(V[i * 3] / cell + 4096) * 67108864 + Math.floor(V[i * 3 + 1] / cell + 4096) * 8192 + Math.floor(V[i * 3 + 2] / cell + 4096);
+    if (V2) key = key + ':' + (Math.floor(V2[i * 3] / cell + 4096) * 67108864 + Math.floor(V2[i * 3 + 1] / cell + 4096) * 8192 + Math.floor(V2[i * 3 + 2] / cell + 4096));
     let id = map.get(key);
     if (id === undefined) { id = acc.length / 4; map.set(key, id); acc.push(0, 0, 0, 0); if (C) cacc.push(0, 0, 0); }
     rep[i] = id; acc[id * 4] += V[i * 3]; acc[id * 4 + 1] += V[i * 3 + 1]; acc[id * 4 + 2] += V[i * 3 + 2]; acc[id * 4 + 3]++;
@@ -83,17 +95,57 @@ function cluster(V, F, cell, C) {
     if (seen.has(key)) continue;
     seen.add(key); NF.push(a, b, c);
   }
-  return { V: NV, F: Uint32Array.from(NF), C: NC };
+  return { V: NV, F: Uint32Array.from(NF), C: NC, rep, m };
 }
-export function decimate(mesh, maxTris) {
+// mesh.A (an animated model): the key also uses a second pose, and every animation frame is reduced the same way
+export function decimate(mesh, maxTris, V2in) {
   if (mesh.F.length / 3 <= maxTris) return mesh;
   let lo = 0.002, hi = 0.5, best = null;
+  const V2 = V2in || (mesh.A ? animPose(mesh.A, 0, animDuration(mesh.A, 0) * 0.5, new Float32Array(mesh.V.length)) : null);
   for (let it = 0; it < 14; it++) {
-    const c = Math.sqrt(lo * hi), r = cluster(mesh.V, mesh.F, c, mesh.C);
+    const c = Math.sqrt(lo * hi), r = cluster(mesh.V, mesh.F, c, mesh.C, V2);
     if (r.F.length / 3 > maxTris) lo = c; else { hi = c; best = r; }
   }
-  best ||= cluster(mesh.V, mesh.F, hi, mesh.C);
-  return { V: best.V, F: best.F, N: vertexNormals(best.V, best.F), C: best.C };
+  best ||= cluster(mesh.V, mesh.F, hi, mesh.C, V2);
+  const out = { V: best.V, F: best.F, N: vertexNormals(best.V, best.F), C: best.C, rep: best.rep };
+  if (mesh.A) out.A = reduceAnim(mesh.A, best.rep, best.m);
+  return out;
+}
+
+// ------------------------------------------------------------------ animated models
+// A = { nv, clips: [{ name, fps, n, data: Int16Array (n frames × nv × 3), s, off: [x, y, z] }] }: position = data * s + off
+export const animDuration = (A, ci) => { const c = A.clips[((ci % A.clips.length) + A.clips.length) % A.clips.length]; return c.n / c.fps; };
+export function animPose(A, ci, t, out) {
+  const c = A.clips[((ci % A.clips.length) + A.clips.length) % A.clips.length], nv = A.nv, d = c.data, s = c.s, ox = c.off[0], oy = c.off[1], oz = c.off[2];
+  let f = t * c.fps; f = ((f % c.n) + c.n) % c.n;
+  const i0 = Math.floor(f), i1 = (i0 + 1) % c.n, w = f - i0, w0 = (1 - w) * s, w1 = w * s, o0 = i0 * nv * 3, o1 = i1 * nv * 3;
+  for (let i = 0, j = 0; i < nv; i++, j += 3) {
+    out[j] = d[o0 + j] * w0 + d[o1 + j] * w1 + ox;
+    out[j + 1] = d[o0 + j + 1] * w0 + d[o1 + j + 1] * w1 + oy;
+    out[j + 2] = d[o0 + j + 2] * w0 + d[o1 + j + 2] * w1 + oz;
+  }
+  return out;
+}
+// the pose of a model at a time, cached on the model (several parts of a generator share it in one frame)
+export function modelPose(m, ci, t) {
+  const key = ci + ':' + t.toFixed(4);
+  if (m._pose?.key === key) return m._pose;
+  const p = m._pose || { V: new Float32Array(m.V.length), N: new Float32Array(m.V.length) };
+  animPose(m.A, ci, t, p.V); vertexNormals(p.V, m.F, p.N); p.key = key;
+  return (m._pose = p);
+}
+function reduceAnim(A, rep, m) {
+  const cnt = new Float32Array(m); for (let i = 0; i < A.nv; i++) cnt[rep[i]]++;
+  const clips = A.clips.map((c) => {
+    const data = new Int16Array(c.n * m * 3), acc = new Float32Array(m * 3);
+    for (let f = 0; f < c.n; f++) {
+      acc.fill(0); const o = f * A.nv * 3;
+      for (let i = 0; i < A.nv; i++) { const r = rep[i] * 3; acc[r] += c.data[o + i * 3]; acc[r + 1] += c.data[o + i * 3 + 1]; acc[r + 2] += c.data[o + i * 3 + 2]; }
+      const oo = f * m * 3; for (let i = 0; i < m; i++) { const k = cnt[i] || 1; data[oo + i * 3] = acc[i * 3] / k; data[oo + i * 3 + 1] = acc[i * 3 + 1] / k; data[oo + i * 3 + 2] = acc[i * 3 + 2] / k; }
+    }
+    return { ...c, data };
+  });
+  return { nv: m, clips };
 }
 
 // the robot (a static textured model; its texture is baked into vertex colours): see assets/robot.bin
@@ -151,7 +203,13 @@ export function loadModel(i) {
     const e = EXTRA_MODELS[i - MODEL_EXTRA0];
     if (e.user) return (CACHE.set(i, (e.removed ? Promise.reject(new Error('removed')) : idbGet(e.user)).then((d) => {
       if (!d) throw new Error('missing');
-      const m = { V: normalise(d.pos), F: d.idx, C: d.col || undefined };
+      // your models fit by their largest side (a long animal stays in the frame), people by their height as before
+      const { k, c } = normParams(d.pos, 1, true), V = new Float32Array(d.pos.length);
+      for (let j = 0; j < V.length; j++) V[j] = (d.pos[j] - c[j % 3]) * k;
+      const m = { V, F: d.idx, C: d.col || undefined };
+      if (d.anim?.length) {   // animation clips: the same normalising transform as the still pose
+        m.A = { nv: d.pos.length / 3, clips: d.anim.map((a) => ({ name: a.name, fps: a.fps, n: a.n, data: a.data, s: a.q * k, off: [-c[0] * k, -c[1] * k, -c[2] * k] })) };
+      }
       return { ...m, N: vertexNormals(m.V, m.F) };
     }).catch(() => loadModel(1))), CACHE.get(i)); // a removed / missing model shows the mannequin
     p = loadBinModel(e.file).then((r) => ({ V: normalise(r.pos), F: r.idx, C: e.col ? r.col : undefined, PART: r.part, parts: r.hdr.parts }));
@@ -181,9 +239,10 @@ export const userModels = () => EXTRA_MODELS.map((e, k) => ({ ...e, index: MODEL
 // data: { pos: Float32Array, idx: Uint32Array, col: Uint8Array | null } -> the model's index in every model list
 export async function addUserModel(name, data) {
   const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-  await idbOp('readwrite', (s) => s.put({ pos: data.pos, idx: data.idx, col: data.col || null }, id));
-  const list = userList(); list.push({ id, name }); localStorage.setItem(UKEY, JSON.stringify(list));
-  const e = userEntry({ id, name }); EXTRA_MODELS.push(e); MODEL_NAMES.push(e.name);
+  await idbOp('readwrite', (s) => s.put({ pos: data.pos, idx: data.idx, col: data.col || null, anim: data.anim || null }, id));
+  const clips = data.anim?.length ? data.anim.map((a) => a.name) : undefined;
+  const list = userList(); list.push({ id, name, clips }); localStorage.setItem(UKEY, JSON.stringify(list));
+  const e = userEntry({ id, name, clips }); EXTRA_MODELS.push(e); MODEL_NAMES.push(e.name);
   const index = MODEL_NAMES.length - 1;
   for (const f of listeners) f('add', index, e);
   return index;
