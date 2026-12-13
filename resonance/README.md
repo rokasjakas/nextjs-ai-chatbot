@@ -199,6 +199,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Naujas generatorius „Chrome Totem“ (v54): chromuota 3D statula (mąstytojas), atspindinti raudoną / žydrą šviesą, veidrodinė simetrija ir totemas iš sukrautų atspindžių; tinka bet kuris modelis
 - Į 3D modelių biblioteką pridėti „Bust“ ir „Seated thinker (chrome statue)“ – juos galima rinktis visuose 3D generatoriuose
 - **Vaizdo generatoriai (v45–v58)**: Star Morph (balti grūdėti morfuojantys ženklai ant rožinio fono), Sand Ripple Disc (taškuotas raibuliuojantis diskas 3D), Wet Rock (tamsi blizganti uola), Square Mandala (besisukantys kvadratai su dūmais), Pixel Typography (mėlyna/balta pikselinė tipografija), Fire Frame (degantys stačiakampio kraštai), Skull Macro (kamera arti slenka per 3D kaukolę ir keičia vietą kas N taktų), Black Liquid (juodas blizgus skystis / dodekaedras, keičiasi pagal taktą), Red Kaleidoscope Squares (raudoni kaleidoskopiniai ornamentai pagal taktą), Smoke Rings (mėlyni ugniniai dūmų žiedai), Rainy Landscape (mėlynas lietingas kraštovaizdis su lašais)
+- **Mapping: grid ir snapping**: tinklelis ant Input ir Output vaizdų (dydis pikseliais, centro linijos), taškai / slice'ai / kaukės / input crop'ai pritraukiami prie tinklelio ir prie kitų taškų, kraštų bei centro (žydra pagalbinė linija), Alt = be pritraukimo
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

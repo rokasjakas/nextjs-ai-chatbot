@@ -1879,6 +1879,17 @@ class App {
       h('button', { class: 'danger', onclick: () => { const i = mp.slices.findIndex((x) => x.id === ed.selectedId); if (i < 0 || mp.slices.length <= 1) return; mp.slices.splice(i, 1); ed.select(mp.slices[0].id); changed(true); } }, 'Delete')),
       h('div', { class: 'hint' }, 'Each slice crops a region of the composition (left view) and warps it onto the output (right view). Use several slices for multiple surfaces / projectors; soft edges blend overlaps.')));
 
+    // grid & snapping
+    const G = ed.grid, gch = () => { ed.saveGrid(); mp.version++; };
+    const gchk = (label, key) => h('label', { class: 'group' }, h('input', { type: 'checkbox', checked: !!G[key], onchange: (e) => { G[key] = e.target.checked; gch(); } }), label);
+    box.append(sec('GRID & SNAPPING',
+      h('div', { class: 'group' }, gchk('Show grid', 'show'), gchk('Snap to grid', 'snapGrid')),
+      gchk('Snap to points, edges and centre', 'snapPts'),
+      field('Grid size (px)', h('div', { class: 'group' },
+        select([8, 10, 16, 20, 25, 32, 40, 50, 64, 80, 100, 128, 160, 200].map((n) => [String(n), String(n)]), String(G.size), (v) => { G.size = +v; gch(); }))),
+      field('Snap distance (screen px)', h('input', { type: 'number', min: 2, max: 40, step: 1, value: G.tol, onchange: (e) => { G.tol = Math.min(40, Math.max(2, +e.target.value || 10)); gch(); } })),
+      h('div', { class: 'hint' }, 'While dragging, points / slices / masks / input crops snap to the grid and to other points, edges and the centre (a cyan guide shows the snap). Hold Alt to drag without snapping, Shift for fine movement.')));
+
     const s = ed.slice;
     if (!s) return;
     const num = (obj, key, min, max, step, structural = false) => h('input', { type: 'number', min, max, step, value: +obj[key].toFixed(4), onchange: (e) => { obj[key] = Math.min(max, Math.max(min, +e.target.value)); changed(structural); } });

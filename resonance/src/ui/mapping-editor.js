@@ -12,6 +12,10 @@ export class MappingEditor {
     this.target = 'slice'; // what the arrows / Delete act on: 'slice' | 'mask' | 'smask' (input mask of the slice)
     this.selMPoint = -1;   // selected point of the output mask / of the slice's input mask
     this.drag = null;
+    this.guides = null;    // snap guide lines shown while dragging
+    // grid / snapping (a preference of this computer, shared by all projects)
+    let gs = {}; try { gs = JSON.parse(localStorage.getItem(GRID_KEY)) || {}; } catch (_) { /* defaults */ }
+    this.grid = { show: true, size: 40, snapGrid: false, snapPts: true, tol: 10, ...gs };
     this.bind(ovOut, 'out');
     this.bind(ovIn, 'in');
     window.addEventListener('keydown', (e) => this.onKey(e));
@@ -36,6 +40,60 @@ export class MappingEditor {
     if (pts.length >= 32) return -1;
     pts.splice(best + 1, 0, [x, y]);
     return best + 1;
+  }
+  saveGrid() { localStorage.setItem(GRID_KEY, JSON.stringify(this.grid)); }
+  // fixed things a dragged point can snap to: other points / input rectangles, the edges and the centre of the view
+  snapTargets(kind, d) {
+    const T = [[0, 0], [0.5, 0.5], [1, 1]];
+    if (kind === 'out') {
+      for (const sl of this.mapping.slices) {
+        if (d.kind === 'move' && sl === d.s) continue;
+        sl.points.forEach((p, i) => { if (!(d.kind === 'point' && sl === d.s && i === d.i)) T.push(p); });
+      }
+      for (const m of this.masks) {
+        if (d.kind === 'mmove' && m === d.obj) continue;
+        m.points.forEach((p, i) => { if (!(d.kind === 'mpoint' && m.points === d.pts && i === d.i)) T.push(p); });
+      }
+    } else {
+      for (const sl of this.mapping.slices) {
+        if (sl === d.s && (d.kind === 'rect' || d.kind === 'corner')) continue;
+        const R = sl.input; T.push([R.x, R.y], [R.x + R.w, R.y + R.h], [R.x + R.w / 2, R.y + R.h / 2]);
+      }
+      const sm = this.slice?.mask;
+      if (sm) sm.points.forEach((p, i) => { if (!(d.kind === 'mpoint' && sm.points === d.pts && i === d.i)) T.push(p); });
+      if (d.kind === 'corner') { const R = d.r0; T.push(d.ci === 0 || d.ci === 3 ? [R.x + R.w, NaN] : [R.x, NaN], d.ci < 2 ? [NaN, R.y + R.h] : [NaN, R.y]); }
+    }
+    return T;
+  }
+  // nearest snap on one axis: returns [value, guide or null]
+  snap1(v, ax, d) {
+    const G = this.grid, tol = d.tol[ax];
+    let best = v, bd = tol, guide = null;
+    if (G.snapPts) for (const t of d.targets) { const q = t[ax]; if (Math.abs(q - v) < bd) { bd = Math.abs(q - v); best = q; guide = q; } }
+    if (G.snapGrid) {
+      const res = this.app.project.resolution, st = Math.max(1, G.size) / (ax ? res.h : res.w);
+      const q = Math.round(v / st) * st;
+      if (Math.abs(q - v) < bd) { bd = Math.abs(q - v); best = q; guide = q; }
+    }
+    return [best, guide];
+  }
+  snapXY(x, y, d, alt) {
+    if (alt || !(this.grid.snapGrid || this.grid.snapPts)) { this.guides = null; return [x, y]; }
+    const [sx, gx] = this.snap1(x, 0, d), [sy, gy] = this.snap1(y, 1, d);
+    this.guides = { kind: d.view, x: gx, y: gy };
+    return [sx, sy];
+  }
+  // a moving group of points: shift dx / dy so the closest one lands on a snap
+  snapShift(pts, dx, dy, d, alt) {
+    if (alt || !(this.grid.snapGrid || this.grid.snapPts)) { this.guides = null; return [dx, dy]; }
+    let cx = 0, cy = 0, bx = Infinity, by = Infinity, gx = null, gy = null;
+    for (const p of pts) {
+      const [sx, g1] = this.snap1(p[0] + dx, 0, d), [sy, g2] = this.snap1(p[1] + dy, 1, d);
+      if (g1 !== null && Math.abs(sx - p[0] - dx) < bx) { bx = Math.abs(sx - p[0] - dx); cx = sx - p[0] - dx; gx = g1; }
+      if (g2 !== null && Math.abs(sy - p[1] - dy) < by) { by = Math.abs(sy - p[1] - dy); cy = sy - p[1] - dy; gy = g2; }
+    }
+    this.guides = { kind: d.view, x: gx, y: gy };
+    return [dx + cx, dy + cy];
   }
   changed(structural = false) { this.mapping.version++; if (structural) this.app.onMappingSelect?.(); }
 
@@ -107,7 +165,11 @@ export class MappingEditor {
         }
         }
       }
-      if (this.drag) { c.setPointerCapture(e.pointerId); this.drag.fine = e.shiftKey; }
+      if (this.drag) {
+        c.setPointerCapture(e.pointerId); this.drag.fine = e.shiftKey;
+        this.drag.view = kind; this.drag.tol = [this.grid.tol / r.width, this.grid.tol / r.height];
+        this.drag.targets = this.snapTargets(kind, this.drag);
+      }
     });
     c.addEventListener('dblclick', (e) => {
       const [x, y, r] = this.norm(c, e);
@@ -120,18 +182,20 @@ export class MappingEditor {
       if (!d) { c.style.cursor = 'default'; return; }
       let [x, y] = this.norm(c, e);
       const k = e.shiftKey ? 0.15 : 1;
-      const dx = (x - (d.x0 ?? x)) * k, dy = (y - (d.y0 ?? y)) * k;
-      if (d.kind === 'mpoint') { d.pts[d.i][0] = d.p0[0] + (x - d.x0) * k; d.pts[d.i][1] = d.p0[1] + (y - d.y0) * k; }
-      else if (d.kind === 'mmove') { d.obj.points.splice(0, d.obj.points.length, ...d.pts.map((p) => [p[0] + dx, p[1] + dy])); }
-      else if (d.kind === 'point') { d.s.points[d.i] = [d.p0[0] + (x - d.x0) * k, d.p0[1] + (y - d.y0) * k]; }
-      else if (d.kind === 'move') { d.s.points = d.pts.map((p) => [p[0] + dx, p[1] + dy]); }
+      let dx = (x - (d.x0 ?? x)) * k, dy = (y - (d.y0 ?? y)) * k;
+      const alt = e.altKey; // Alt = no snapping
+      if (d.kind === 'mpoint') { const q = this.snapXY(d.p0[0] + dx, d.p0[1] + dy, d, alt); d.pts[d.i][0] = q[0]; d.pts[d.i][1] = q[1]; }
+      else if (d.kind === 'mmove') { [dx, dy] = this.snapShift(d.pts, dx, dy, d, alt); d.obj.points.splice(0, d.obj.points.length, ...d.pts.map((p) => [p[0] + dx, p[1] + dy])); }
+      else if (d.kind === 'point') { d.s.points[d.i] = this.snapXY(d.p0[0] + dx, d.p0[1] + dy, d, alt); }
+      else if (d.kind === 'move') { [dx, dy] = this.snapShift(d.pts, dx, dy, d, alt); d.s.points = d.pts.map((p) => [p[0] + dx, p[1] + dy]); }
       else if (d.kind === 'rect') {
-        const R = d.s.input;
+        const R = d.s.input, r0 = d.r0;
+        [dx, dy] = this.snapShift([[r0.x, r0.y], [r0.x + r0.w, r0.y + r0.h], [r0.x + r0.w / 2, r0.y + r0.h / 2]], dx, dy, d, alt);
         R.x = clamp(d.r0.x + dx, 0, 1 - R.w); R.y = clamp(d.r0.y + dy, 0, 1 - R.h);
         // the input mask moves with its slice
         if (d.mpts && d.s.mask) d.s.mask.points = d.mpts.map((p) => [p[0] + R.x - d.r0.x, p[1] + R.y - d.r0.y]);
       } else if (d.kind === 'corner') {
-        x = clamp(x, 0, 1); y = clamp(y, 0, 1);
+        [x, y] = this.snapXY(clamp(x, 0, 1), clamp(y, 0, 1), d, alt);
         const r0 = d.r0; let x0 = r0.x, y0 = r0.y, x1 = r0.x + r0.w, y1 = r0.y + r0.h;
         if (d.ci === 0 || d.ci === 3) x0 = x; else x1 = x;
         if (d.ci === 0 || d.ci === 1) y0 = y; else y1 = y;
@@ -139,7 +203,7 @@ export class MappingEditor {
       }
       this.changed();
     });
-    c.addEventListener('pointerup', () => { if (this.drag) { this.drag = null; this.app.onMappingSelect?.(); } });
+    c.addEventListener('pointerup', () => { this.guides = null; if (this.drag) { this.drag = null; this.app.onMappingSelect?.(); } });
   }
 
   onKey(e) {
@@ -195,12 +259,38 @@ export class MappingEditor {
     this.drawIn();
   }
 
+  // background grid (every N project pixels, centre lines brighter) and the snap guides of the current drag
+  drawGrid(g, W, H, dpr, view) {
+    const G = this.grid, res = this.app.project.resolution;
+    if (G.show) {
+      const sx = (Math.max(1, G.size) / res.w) * W, sy = (Math.max(1, G.size) / res.h) * H;
+      g.save(); g.lineWidth = 1;
+      if (sx >= 4 * dpr && sy >= 4 * dpr) {
+        g.strokeStyle = 'rgba(255,255,255,0.09)'; g.beginPath();
+        for (let x = sx; x < W - 0.5; x += sx) { g.moveTo(Math.round(x) + 0.5, 0); g.lineTo(Math.round(x) + 0.5, H); }
+        for (let y = sy; y < H - 0.5; y += sy) { g.moveTo(0, Math.round(y) + 0.5); g.lineTo(W, Math.round(y) + 0.5); }
+        g.stroke();
+      }
+      g.strokeStyle = 'rgba(255,255,255,0.22)'; g.setLineDash([4 * dpr, 4 * dpr]); g.beginPath();
+      g.moveTo(Math.round(W / 2) + 0.5, 0); g.lineTo(Math.round(W / 2) + 0.5, H); g.moveTo(0, Math.round(H / 2) + 0.5); g.lineTo(W, Math.round(H / 2) + 0.5);
+      g.stroke(); g.restore();
+    }
+    const gd = this.guides;
+    if (gd && gd.kind === view) {
+      g.save(); g.strokeStyle = '#33e0ff'; g.lineWidth = dpr; g.beginPath();
+      if (gd.x !== null) { g.moveTo(gd.x * W, 0); g.lineTo(gd.x * W, H); }
+      if (gd.y !== null) { g.moveTo(0, gd.y * H); g.lineTo(W, gd.y * H); }
+      g.stroke(); g.restore();
+    }
+  }
+
   drawOut() {
     const c = this.ovOut;
     const dpr = this.sizeCanvas(c);
     const g = c.getContext('2d');
     const W = c.width, H = c.height;
     g.clearRect(0, 0, W, H);
+    this.drawGrid(g, W, H, dpr, 'out');
     for (const s of this.mapping.slices) {
       const sel = s.id === this.selectedId;
       g.lineWidth = (sel ? 1.5 : 1) * dpr;
@@ -265,6 +355,7 @@ export class MappingEditor {
     const g = c.getContext('2d');
     const W = c.width, H = c.height;
     g.clearRect(0, 0, W, H);
+    this.drawGrid(g, W, H, dpr, 'in');
     for (const s of this.mapping.slices) {
       const sel = s.id === this.selectedId;
       const R = s.input;
@@ -284,6 +375,7 @@ export class MappingEditor {
   }
 }
 
+const GRID_KEY = 'resonance.mapGrid';
 function inPoly(poly, x, y) {
   let inside = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
