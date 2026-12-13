@@ -5,7 +5,7 @@ import { Deck, Layer, MAX_NODES, Effect, BLEND_MODES, SOURCE_TYPES, DEFAULT_SHAD
 import { GENERATORS } from '../engine/generators.js';
 import { EFFECTS, EFFECT_MAP } from '../engine/effects.js';
 import { makeParams, animateAll, shownParam } from '../engine/params.js';
-import { makeSlice, resampleSlice } from '../engine/mapping.js';
+import { makeSlice, resampleSlice, makeMask } from '../engine/mapping.js';
 import { Midi } from '../engine/midi.js';
 import { isoKnob, h, select, field, paramControl, vFader, liveEl, updateLive, openPopover, closePopover, getPalettes, setPalettes, askFields, askText, askConfirm, askDelete } from './widgets.js';
 import { setupCollapse } from './collapse.js';
@@ -719,7 +719,7 @@ class App {
       let p = !as && this.show?.path;
       if (p) await native.shows.write(p, json);
       else { p = await native.shows.saveAs(this.show?.name || 'My show', json); if (!p) return false; }
-      this.setShow(p);
+      this.setShow(p); this._baseText = { path: p, text: json };
       this.toast('Saved: ' + this.showName);
       return true;
     } catch (e) { this.toast('Save failed: ' + e.message, 6000); return false; }
@@ -755,8 +755,16 @@ class App {
     const empty = !this.project.layers.length && !this.show?.path;
     const r = await askConfirm('Quit Resonance?', empty ? 'The show is empty, nothing to save.'
       : this.show?.path && this._projHash() === this.savedHash ? `"${this.showName}" is saved.` : `"${this.showName}" will be saved before Resonance closes.`,
-      [{ label: 'Cancel', value: null }, { label: 'Save & Quit', value: 'save', kind: 'primary' }]);
+      empty ? [{ label: 'Cancel', value: null }, { label: 'Quit', value: 'save', kind: 'primary' }]
+        : [{ label: 'Cancel', value: null }, { label: 'Quit without saving', value: 'discard', kind: 'danger' }, { label: 'Save & Quit', value: 'save', kind: 'primary' }]);
     this._quitOpen = false;
+    if (r === 'discard') {
+      // undo what the timed autosave already wrote into the show file: put back the last saved / opened version
+      const b = this._baseText;
+      if (b && this.show?.path === b.path) { try { await native.shows.write(b.path, b.text); } catch (_) {} }
+      this.autosaveSec = 0;
+      native.quit(); return;
+    }
     if (r !== 'save') return;
     // an empty untitled show has nothing to keep; otherwise save (untitled → Save As dialog; cancelled → stay)
     if (this.show?.path || this.project.layers.length) { if (this._projHash() !== this.savedHash || !this.show?.path) { if (!(await this.saveProject())) return; } }
@@ -775,7 +783,7 @@ class App {
   }
   async openShowPath(p) {
     if (!(await this.confirmLeave())) return;
-    try { const r = await native.shows.read(p); this.loadProjectText(r.text, r.path); } catch (e) { this.toast('Cannot open ' + p + ': ' + e.message, 7000); }
+    try { const r = await native.shows.read(p); if (this.loadProjectText(r.text, r.path)) this._baseText = { path: r.path, text: r.text }; } catch (e) { this.toast('Cannot open ' + p + ': ' + e.message, 7000); }
   }
   loadProjectText(t, path = null, name = null) {
     let j;
@@ -1844,7 +1852,8 @@ class App {
           h('div', { class: 'hint' }, 'Also: drag the coloured edges on the spectrum in the audio bar (double-click it = reset). Typical: kick 40–100, bass 60–250, snare 150–300 + 2–5 k, vocals 300–3 k, hats 6–12 k. For one parameter only: modulation source "Custom band (Hz)".')),
         h('div', { class: 'sec-body' }, h('b', {}, 'NDI output'), field('Source name', ndiName), field('Resolution', ndiRes), field('Frame rate', ndiFps), h('div', { class: 'hint' }, ndiInfo)),
         h('div', { class: 'sec-body' }, h('b', {}, 'MIDI'), h('div', { class: 'hint' }, 'Status: ' + this.midi.status + '. MIDI MAP / KEY MAP (top bar): click any slider, fader, bump, scene, layer or node, then move a MIDI control or press a key. Delete clears, Esc ends. Right-click a slider = learn just that one; Shift+right-click clears.')),
-        h('div', { class: 'sec-body' }, h('b', {}, 'App'), h('div', { class: 'hint' }, `Resonance ${ver}. Updates download automatically in the background and install on restart.`), upd),
+        h('div', { class: 'sec-body' }, h('b', {}, 'App'), h('div', { class: 'hint' }, `Resonance ${ver}. Updates download automatically in the background and install on restart.`), upd,
+          h('label', { class: 'group', style: 'margin-top:8px;cursor:pointer' }, h('input', { type: 'checkbox', checked: localStorage.getItem('resonance.startSound') !== '0', onchange: (e) => localStorage.setItem('resonance.startSound', e.target.checked ? '1' : '0') }), 'Play sound when the app has loaded')),
         h('div', { class: 'sec-body' }, h('b', {}, 'Shortcuts'), h('div', { class: 'hint' }, 'T tap tempo · 1–8 recall scene · Shift+1–8 store scene · Ctrl+S save · Ctrl+O open · Esc cancel · keys you map in KEY MAP take priority')),
       ),
     ]);
@@ -1893,9 +1902,49 @@ class App {
       h('div', { class: 'group' },
         h('button', { onclick: () => { const fresh = makeSlice({ cols: s.cols, rows: s.rows }); s.points = fresh.points; changed(true); } }, 'Reset warp to full'),
         h('button', { onclick: () => { const fresh = makeSlice({ cols: s.cols, rows: s.rows, out: { x0: s.input.x, y0: s.input.y, x1: s.input.x + s.input.w, y1: s.input.y + s.input.h } }); s.points = fresh.points; changed(true); } }, 'Match input')),
+      h('b', {}, 'Transform'),
+      h('div', { class: 'group' },
+        h('label', { class: 'group' }, h('input', { type: 'checkbox', checked: !!s.flipH, onchange: (e) => { s.flipH = e.target.checked; changed(); } }), 'Flip H'),
+        h('label', { class: 'group' }, h('input', { type: 'checkbox', checked: !!s.flipV, onchange: (e) => { s.flipV = e.target.checked; changed(); } }), 'Flip V')),
+      field('Rotate', select([['0', '0°'], ['1', '90°'], ['2', '180°'], ['3', '270°']], String(s.rot || 0), (v) => { s.rot = +v; changed(); })),
+      h('div', { class: 'hint' }, 'Turns / mirrors the picture inside the slice (projector on its side, rear projection, ceiling mount).'),
+      h('b', {}, 'Colour'),
+      range('Contrast', s, 'contrast', 0, 2, 0.01),
+      range('Red', s.rgb, 0, 0, 2, 0.01), range('Green', s.rgb, 1, 0, 2, 0.01), range('Blue', s.rgb, 2, 0, 2, 0.01),
+      h('div', { class: 'hint' }, 'Match projectors to each other: brightness, contrast and the red / green / blue gain of this slice.'),
+      h('b', {}, 'Input mask'),
+      s.mask ? h('div', {},
+        h('label', { class: 'group' }, h('input', { type: 'checkbox', checked: !!s.mask.invert, onchange: (e) => { s.mask.invert = e.target.checked; changed(); } }), 'Invert (cut the shape out)'),
+        range('Mask soft edge', s.mask, 'feather', 0, 0.2, 0.002),
+        h('div', { class: 'group' },
+          h('button', { onclick: () => { s.mask.points = rectPts(s.input); changed(true); } }, 'Reset to slice'),
+          h('button', { class: 'danger', onclick: () => { s.mask = null; changed(true); } }, 'Remove mask')))
+        : h('button', { onclick: () => { s.mask = { points: rectPts(s.input), invert: false, feather: 0 }; ed.target = 'smask'; changed(true); } }, '+ Polygon mask'),
+      h('div', { class: 'hint' }, 'A polygon on the left view: only what is inside it reaches the slice (inverted: everything except it). Drag the orange points, double-click an edge = new point, Delete = remove the chosen point.'),
     ));
+    // output masks (over everything, like Resolume's masks on the output)
+    const masks = (mp.masks ||= []);
+    const mlist = h('div', {});
+    masks.forEach((m) => {
+      const en = h('input', { type: 'checkbox', checked: m.enabled, onclick: (e) => e.stopPropagation(), onchange: (e) => { m.enabled = e.target.checked; changed(); } });
+      const item = h('div', { class: 'slice-item' + (ed.target === 'mask' && m.id === ed.selMask ? ' sel' : '') }, en, h('span', { style: 'flex:1' }, m.name), h('span', { class: 'dim' }, m.points.length + ' pts' + (m.invert ? ' · inv' : '')));
+      item.onclick = () => { ed.selectMask(m.id); this.renderInspector(); };
+      mlist.append(item);
+    });
+    const mk = ed.target === 'mask' ? ed.mask : null;
+    box.append(sec('OUTPUT MASKS', mlist,
+      h('div', { class: 'group' },
+        h('button', { onclick: () => { const m = makeMask({ name: 'Mask ' + (masks.length + 1) }); masks.push(m); ed.selectMask(m.id); changed(true); } }, '+ Mask'),
+        mk ? h('button', { class: 'danger', onclick: () => { mp.masks = masks.filter((x) => x !== mk); ed.selectMask(null); changed(true); } }, 'Delete') : null),
+      mk ? h('div', {},
+        field('Name', h('input', { type: 'text', value: mk.name, onchange: (e) => { mk.name = e.target.value; this.renderInspector(); } })),
+        h('label', { class: 'group' }, h('input', { type: 'checkbox', checked: !!mk.invert, onchange: (e) => { mk.invert = e.target.checked; changed(true); } }), 'Invert (black outside the shape)'),
+        range('Soft edge', mk, 'feather', 0, 0.2, 0.002)) : null,
+      h('div', { class: 'hint' }, 'Black polygons over the finished output: hide doors, windows, a stage truss... Drag the red points on the right view, double-click an edge = new point, Delete = remove the chosen point, arrows nudge (Shift = 10 px).')));
   }
 }
+
+const rectPts = (R) => [[R.x, R.y], [R.x + R.w, R.y], [R.x + R.w, R.y + R.h], [R.x, R.y + R.h]];
 
 // effect presets and favourites live on this computer (shared by all projects)
 const FX_PRESETS_KEY = 'resonance.fxPresets', FX_FAVS_KEY = 'resonance.fxFavs';
@@ -1946,6 +1995,8 @@ function clipStyle(c) {
   try {
     window.app = new App();
     setupCollapse();
+    // start-up sound once the app is loaded (Settings → App → Start-up sound)
+    if (localStorage.getItem('resonance.startSound') !== '0') { const snd = new Audio('assets/sounds/startup.wav'); snd.volume = 0.9; snd.play().catch(() => {}); }
   } catch (e) {
     document.body.innerHTML = `<pre style="padding:20px;color:#f88">Resonance failed to start:\n${e.stack || e}</pre>`;
   }

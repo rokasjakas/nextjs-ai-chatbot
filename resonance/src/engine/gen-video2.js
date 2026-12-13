@@ -308,51 +308,6 @@ void main(){
   fragColor = vec4(col, 1.0); }`),
   },
 
-  // ------------------------------------------------------------------ 21. Ember head (glowing dot profile)
-  {
-    id: 'v_emberhead', name: 'Ember Head (glowing dot profile)',
-    params: [
-      P('dot', 'Dot size (px)', 3, 20, 7), P('dissolve', 'Dissolve', 0, 1, 0.35), P('speed', 'Dissolve speed', 0, 2, 0.6),
-      P('glow', 'Edge glow', 0, 2, 1), P('hue', 'Colour', 0, 1, 0.04), P('tilt', 'Head tilt', -0.5, 0.5, 0.25), P('fall', 'Falling embers', 0, 1, 0.5),
-    ],
-    frag: F(`
-float smin2(float a, float b, float k){ float h = clamp(0.5 + 0.5*(b - a)/k, 0.0, 1.0); return mix(b, a, h) - k*h*(1.0 - h); }
-float headSD(vec2 p){
-  float d = length((p - vec2(0.12, 0.2))*vec2(1.0, 0.92)) - 0.36;
-  d = smin2(d, sdBox(rot(0.25)*(p - vec2(-0.02, -0.12)), vec2(0.16, 0.2)) - 0.08, 0.1);
-  vec2 n = p - vec2(-0.2, -0.02);
-  d = smin2(d, sdBox(rot(-0.35)*n, vec2(0.05, 0.08)) - 0.02, 0.06);
-  d = smin2(d, sdBox(p - vec2(0.12, -0.55), vec2(0.13, 0.3)), 0.12);
-  d = smin2(d, sdBox(p - vec2(0.25, -0.85), vec2(0.45, 0.12)) - 0.05, 0.15);
-  return d; }
-void main(){
-  vec2 fc = gl_FragCoord.xy;
-  float cs = uP[0];
-  vec2 cid = floor(fc/cs);
-  vec2 cc = (cid + 0.5)*cs;
-  vec2 p = (cc*2.0 - uRes)/uRes.y;
-  vec2 hp = rot(uP[5])*(p - vec2(0.0, 0.05));
-  float d = headSD(hp*1.1);
-  vec3 hot = hsv(uP[4] + 0.1, 0.85, 1.0), deep = hsv(uP[4], 0.95, 0.75);
-  float keep = noise(cid*0.12 + vec2(0.0, uTime*0.4*uP[2])) + noise(cid*0.5)*0.3;
-  float th = uP[1] + uLevel*0.2;
-  float inside = step(d, 0.0)*step(th, keep*0.8 + smoothstep(-0.05, 0.0, d)*0.6);
-  float edge = exp(d*14.0)*step(d, 0.0);
-  vec3 dc = mix(deep, hot, clamp(edge*1.4*uP[3], 0.0, 1.0));
-  float bri = (0.5 + 0.5*hash(cid + floor(uTime*4.0)))*(0.6 + 0.6*edge);
-  vec2 f = fract(fc/cs) - 0.5;
-  float dotm = 1.0 - smoothstep(0.28, 0.42, length(f));
-  vec3 col = dc*bri*inside*dotm*1.5;
-  // falling embers outside
-  float fe = step(0.0, d)*step(d, 0.4)*step(0.985 - 0.02*uP[6], hash(cid + vec2(0.0, floor(uTime*6.0))));
-  col += deep*fe*dotm*0.8;
-  // soft glow of the outline
-  vec2 pp = (fc*2.0 - uRes)/uRes.y;
-  float dd = headSD(rot(uP[5])*(pp - vec2(0.0, 0.05))*1.1);
-  col += hot*exp(-abs(dd)*25.0)*0.25*uP[3];
-  fragColor = vec4(col, 1.0); }`),
-  },
-
   // ------------------------------------------------------------------ 22. Scope rings (chromatic circles + glitch capsules)
   {
     id: 'v_scope', name: 'Scope Rings (chromatic circles, glitch core)',

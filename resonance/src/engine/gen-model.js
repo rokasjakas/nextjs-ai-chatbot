@@ -415,3 +415,94 @@ export const GHOST_RING_GENERATOR = {
     OPT('pose', 'Pose (rigged models)', POSES, 2, { models: RIGGED_IDX }), P('mspeed', 'Motion speed', 0, 3, 1), P('turn', 'Figure turn', -1, 1, 0.2),
   ],
 };
+
+// Ember Head (from the glowing dot head video): a real 3D head (the head model, or any model of the library) in
+// profile, bowed, lit from behind. The picture is a grid of round dots: the rim burns yellow-white, the face falls
+// off into deep red, the dots dissolve away and fall as embers; the camera slowly pushes in.
+// Replaces the earlier 2D version (same id).
+const EMBER_FS = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 o;
+uniform sampler2D uObj; uniform vec2 uRes; uniform float uTime, uDot, uDiss, uDSpeed, uGlow, uHue, uFall, uLevel, uKick, uBright;
+float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x*p.y); }
+float nz(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0 - 2.0*f);
+  return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
+vec3 hsv(float h, float s, float v){ vec3 k = clamp(abs(mod(h*6.0 + vec3(0,4,2), 6.0) - 3.0) - 1.0, 0.0, 1.0); return v*mix(vec3(1.0), k, s); }
+// heat ramp: deep red -> orange -> yellow -> white
+vec3 heat(float x){ x = clamp(x, 0.0, 1.5);
+  vec3 c = mix(hsv(uHue, 1.0, 0.35), hsv(uHue + 0.02, 1.0, 0.85), smoothstep(0.0, 0.35, x));
+  c = mix(c, hsv(uHue + 0.09, 0.95, 1.0), smoothstep(0.3, 0.7, x));
+  return mix(c, vec3(1.0, 0.97, 0.8), smoothstep(0.85, 1.4, x)); }
+void main(){
+  vec2 fc = gl_FragCoord.xy;
+  float cs = uDot;
+  vec2 cid = floor(fc/cs), cc = (cid + 0.5)*cs/uRes;
+  vec4 s = texture(uObj, cc);
+  float cov = s.a;
+  // rim: how close to the outline (coverage blurred away from the edge)
+  float bl = 0.0;
+  for(int i = 0; i < 12; i++){ float a = float(i)*0.5236; vec2 d = vec2(cos(a), sin(a))/uRes;
+    bl += texture(uObj, cc + d*cs*1.6).a + texture(uObj, cc + d*cs*4.0).a*0.7; }
+  bl /= 12.0*1.7;
+  float rim = clamp((cov - bl)*3.0, 0.0, 1.0);
+  float shade = dot(s.rgb, vec3(0.3, 0.55, 0.15));
+  float x = pow(shade, 1.6)*0.45 + rim*1.25*uGlow;
+  // dissolve: dots go out in drifting patches, the rim survives longest
+  // each dot has its own chance; drifting patches raise / lower it
+  float field = nz(cid*0.07 + vec2(0.0, uTime*0.3*uDSpeed))*0.8 + 0.2;
+  float th = uDiss*(1.0 - rim*0.85)*(1.4 - field) + uLevel*0.1;
+  float on = cov*step(th, h21(cid + floor(uTime*uDSpeed*2.0 + h21(cid)*3.0)*0.37)*0.9 + 0.1);
+  float flick = 0.75 + 0.25*h21(cid + floor(uTime*5.0));
+  vec2 f = fract(fc/cs) - 0.5;
+  float dotm = 1.0 - smoothstep(0.26, 0.42, length(f));
+  vec3 col = heat(x*(1.0 + uKick*0.3))*on*flick*dotm*uBright;
+  // embers: loose dots falling below the head
+  float fall = floor(uTime*7.0);
+  vec2 eid = cid + vec2(0.0, fall);
+  float near = texture(uObj, (cid + vec2(0.0, fall*0.0 + 6.0) + 0.5)*cs/uRes).a;
+  float ember = (1.0 - cov)*step(0.992 - 0.03*uFall, h21(eid))*max(near, 0.3*step(0.5, h21(eid + 3.0)))*uFall;
+  col += heat(0.25)*ember*dotm;
+  // soft glow around the rim
+  col += hsv(uHue + 0.06, 0.9, 1.0)*bl*(1.0 - cov)*0.35*uGlow;
+  o = vec4(col, 1.0);
+}`;
+
+class EmberHead {
+  constructor(gl) {
+    this.gl = gl; this.body = new HumanBody(gl);
+    this.prog = new Program(gl, FULLSCREEN_VS, EMBER_FS, 'ember-head');
+    this.fb = null; this.t = 0;
+  }
+  step(prm, a, dt, time, quad, target, hsv) {
+    const gl = this.gl, w = Math.max(64, Math.round(target.w * 0.5)), h = Math.max(64, Math.round(target.h * 0.5));
+    this.t += dt;
+    if (!this.fb) this.fb = new FBO(gl, w, h); else this.fb.resize(w, h);
+    // camera push: slowly in, then back out (a long cycle)
+    const push = prm.push ?? 0.5, z = 1 + push * 1.4 * (0.5 - 0.5 * Math.cos(this.t * 0.12));
+    this.body.step({
+      model: Math.round(prm.model ?? 4), pose: 0, motion: 1, mspeed: 0.5, look: 4, view: prm.view ?? 0.5, spin: 0,
+      rimHue: 0.08, rim: 1.2, glow: 0, body: 1, lit: 0, litOn: 0, decay: 0.35,
+      scale: (prm.size ?? 0.85) * z, x: 0, y: (prm.y ?? 0.1) * z, speed: 1,
+      smotion: 1, samt: 0.4, sspeed: 0.5, stilt: prm.tilt ?? 25, sturn: 0, sroll: 0,
+    }, a, dt, time, quad, this.fb, hsv);
+    if (this.body.error) throw new Error(this.body.error);
+    target.bind();
+    this.prog.use().tex('uObj', 0, this.fb.tex).f2('uRes', target.w, target.h).f1('uTime', this.t)
+      .f1('uDot', Math.max(2, (prm.dot ?? 7) * target.h / 1080)).f1('uDiss', prm.dissolve ?? 0.35).f1('uDSpeed', prm.speed ?? 0.6)
+      .f1('uGlow', prm.glow ?? 1).f1('uHue', prm.hue ?? 0.02).f1('uFall', prm.fall ?? 0.5).f1('uLevel', a.level ?? 0)
+      .f1('uKick', Math.exp(-(a.kickT ?? 9) / 0.25)).f1('uBright', prm.bright ?? 1.3);
+    quad.draw();
+  }
+  dispose() { this.body.dispose(); this.prog.dispose(); this.fb?.dispose(); }
+}
+
+export const EMBER_HEAD_GENERATOR = {
+  id: 'v_emberhead', name: 'Ember Head (3D head as glowing dots)', particles: true,
+  create: (gl) => new EmberHead(gl),
+  params: [
+    P('dot', 'Dot size (px)', 3, 20, 7), P('dissolve', 'Dissolve', 0, 1, 0.35), P('speed', 'Dissolve speed', 0, 2, 0.6),
+    P('glow', 'Rim glow', 0, 2, 1), P('hue', 'Colour', 0, 1, 0.02), P('tilt', 'Head bow (°)', -60, 60, 25), P('fall', 'Falling embers', 0, 1, 0.5),
+    P('bright', 'Brightness', 0.3, 3, 1.3), P('push', 'Camera push in', 0, 1, 0.5), P('size', 'Size', 0.4, 3, 0.85), P('y', 'Height', -1, 1, 0.1),
+    P('view', 'View (0 front, 0.5 profile)', -1, 1, 0.5), OPT('model', 'Model', BODY_MODELS, 4),
+  ],
+};

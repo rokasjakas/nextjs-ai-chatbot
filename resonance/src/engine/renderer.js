@@ -4,7 +4,7 @@ import { PRELUDE, GENERATOR_MAP, TEST_PATTERN, genHSB, genHSBList } from './gene
 import { FX_PRELUDE } from './effects.js';
 import { SPECTRUM_BINS } from './audio.js';
 import { parseShaderParams } from './layers.js';
-import { buildSliceMesh } from './mapping.js';
+import { buildSliceMesh, polyUniform, MAX_POLY } from './mapping.js';
 import { Swarm } from './particles.js';
 import { DigitalFace } from './dface.js';
 import { FaceShatter } from './face.js';
@@ -64,17 +64,45 @@ void main(){
   float al = s.a*uOpacity;
   fragColor = vec4(clamp(mix(base.rgb, blend(base.rgb, s.rgb, uMode), al),0.0,1.0), max(base.a, al)); }`;
 
+// soft polygon mask (uPoly: points, y up; uPolyN of them): 1 inside, 0 outside, uPolyFeather wide soft edge
+// inside; uPolyInv flips it. uAspect makes the soft edge the same width across and down.
+const POLY_GLSL = `
+float polyMask(vec2 p){
+  bool inside = false; float d = 1e9;
+  vec2 q = vec2(p.x*uAspect, p.y);
+  for(int i = 0; i < 32; i++){
+    if(i >= uPolyN) break;
+    int j = i == 0 ? uPolyN - 1 : i - 1;
+    vec2 a = uPoly[i], b = uPoly[j];
+    if((a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x)*(p.y - a.y)/(b.y - a.y) + a.x) inside = !inside;
+    vec2 A = vec2(a.x*uAspect, a.y), B = vec2(b.x*uAspect, b.y), e = B - A;
+    float h = clamp(dot(q - A, e)/max(dot(e, e), 1e-9), 0.0, 1.0);
+    d = min(d, length(q - A - e*h));
+  }
+  float k = inside ? (uPolyFeather > 0.0 ? smoothstep(0.0, uPolyFeather, d) : 1.0) : 0.0;
+  return uPolyInv > 0.5 ? 1.0 - k : k;
+}`;
+const MASK_FS = `#version 300 es
+precision highp float; out vec4 fragColor;
+uniform vec2 uRes; uniform vec2 uPoly[32]; uniform int uPolyN; uniform float uPolyInv, uPolyFeather, uAspect;
+${POLY_GLSL}
+void main(){ float k = polyMask(gl_FragCoord.xy/uRes); fragColor = vec4(vec3(1.0 - k), 1.0); }`; // multiplied onto the output
+
 const MAP_VS = `#version 300 es
 in vec2 aPos; in vec2 aUv; in vec2 aSt; out vec2 vUv; out vec2 vSt;
 void main(){ vUv = aUv; vSt = aSt; gl_Position = vec4(aPos,0.0,1.0); }`;
 const MAP_FS = `#version 300 es
 precision highp float; in vec2 vUv; in vec2 vSt; out vec4 fragColor;
-uniform sampler2D uTex; uniform vec4 uFeather; uniform float uGamma, uBright;
+uniform sampler2D uTex; uniform vec4 uFeather; uniform float uGamma, uBright, uContrast; uniform vec3 uRGB;
+uniform vec2 uPoly[32]; uniform int uPolyN; uniform float uPolyInv, uPolyFeather, uAspect;
 float edge(float x, float w){ return w <= 0.0 ? 1.0 : clamp(x/w, 0.0, 1.0); }
+${POLY_GLSL}
 void main(){
   float f = edge(vSt.x,uFeather.x)*edge(1.0-vSt.x,uFeather.y)*edge(1.0-vSt.y,uFeather.w)*edge(vSt.y,uFeather.z);
   f = pow(f*f*(3.0-2.0*f), uGamma*0.5);
-  vec3 c = texture(uTex, vUv).rgb * uBright * f;
+  if(uPolyN >= 3) f *= polyMask(vUv);
+  vec3 c = texture(uTex, vUv).rgb;
+  c = max((c - 0.5)*uContrast + 0.5, 0.0) * uRGB * uBright * f;
   float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233)))*43758.5453) - 0.5;
   fragColor = vec4(max(c + n/255.0, 0.0), 1.0); }`; // dither: 8-bit output without banding
 
@@ -128,6 +156,7 @@ export class Renderer {
     this.mediaP = new Program(gl, FULLSCREEN_VS, MEDIA_FS, 'media');
     this.compP = new Program(gl, FULLSCREEN_VS, COMPOSITE_FS, 'composite');
     this.mapP = new Program(gl, MAP_VS, MAP_FS, 'map');
+    this.maskP = new Program(gl, FULLSCREEN_VS, MASK_FS, 'mask');
     this.testP = new Program(gl, FULLSCREEN_VS, TEST_PATTERN, 'test');
     this.xfadeP = new Program(gl, FULLSCREEN_VS, XFADE_FS, 'xfade');
     this.pvQ = 0.5; this.pvFps = 30; // preview pixel size (of the composition) and frame rate (0 = every frame)
@@ -423,11 +452,25 @@ export class Renderer {
       if (!sl.enabled) continue;
       const mesh = this.meshes.get(sl.id);
       if (!mesh) continue;
-      this.mapP.f4('uFeather', sl.feather.l, sl.feather.r, sl.feather.t, sl.feather.b).f1('uGamma', sl.gamma).f1('uBright', sl.brightness * mb);
+      const rgb = sl.rgb || [1, 1, 1], mk = sl.mask && sl.mask.points && sl.mask.points.length >= 3 ? sl.mask : null;
+      this.mapP.f4('uFeather', sl.feather.l, sl.feather.r, sl.feather.t, sl.feather.b).f1('uGamma', sl.gamma).f1('uBright', sl.brightness * mb)
+        .f1('uContrast', sl.contrast ?? 1).f3('uRGB', rgb[0], rgb[1], rgb[2]).f1('uAspect', this.w / this.h)
+        .i1('uPolyN', mk ? Math.min(MAX_POLY, mk.points.length) : 0);
+      if (mk) this.mapP.v2('uPoly', polyUniform(mk.points)).f1('uPolyInv', mk.invert ? 1 : 0).f1('uPolyFeather', mk.feather || 0);
       gl.bindVertexArray(mesh.vao);
       gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
     }
     gl.bindVertexArray(null);
+    // output masks: black out (or keep only) polygons of the finished output
+    const masks = (state.mapping.masks || []).filter((k) => k.enabled && k.points.length >= 3);
+    if (masks.length) {
+      gl.blendFunc(gl.ZERO, gl.SRC_COLOR);
+      this.maskP.use().f2('uRes', this.w, this.h).f1('uAspect', this.w / this.h);
+      for (const k of masks) {
+        this.maskP.i1('uPolyN', Math.min(MAX_POLY, k.points.length)).v2('uPoly', polyUniform(k.points)).f1('uPolyInv', k.invert ? 1 : 0).f1('uPolyFeather', k.feather || 0);
+        this.quad.draw();
+      }
+    }
     gl.disable(gl.BLEND);
 
     // 5. present
@@ -815,6 +858,20 @@ void main(){ vec4 c = texture(uTex, vUv); vec3 o = c.rgb;
     if (n > 1) return this.applyColors(fbo, params, m);
     const hsb = genHSB(params, m, this._hsb || (this._hsb = [1, 1])); this.applyHSB(fbo, hsb[0], hsb[1]);
   }
+  // black background → transparent: the brightest channel becomes the coverage (premultiplied, so the picture over
+  // black is unchanged while dark parts let the nodes / layers below show through)
+  keyBlackFbo(fbo) {
+    const gl = this.gl;
+    if (!this.keyP) this.keyP = new Program(gl, FULLSCREEN_VS, `#version 300 es
+precision highp float; in vec2 vUv; out vec4 fragColor; uniform sampler2D uTex;
+void main(){ vec4 c = texture(uTex, vUv); float k = min(max(c.r, max(c.g, c.b)), c.a); fragColor = vec4(c.rgb, k); }`, 'keyblack');
+    const tmp = this._hsbTmp && this._hsbTmp.format === fbo.format ? this._hsbTmp : (this._hsbTmp?.dispose(), this._hsbTmp = new FBO(gl, fbo.w, fbo.h, fbo.format));
+    tmp.resize(fbo.w, fbo.h);
+    this.drawCopyAlpha(fbo.tex, tmp);
+    fbo.bind();
+    this.keyP.use().tex('uTex', 0, tmp.tex);
+    this.quad.draw();
+  }
   applyHSB(fbo, s, b) {
     if (s > 0.999 && b > 0.999) return;
     const gl = this.gl;
@@ -875,6 +932,7 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
         const err = this.particleStep(def.genId, ns, prm, 1, ns.fbo, a, this._dt || 1 / 60, layer.time);
         if (err) (layer.nodeErrors ||= {})[n.id] = err;
         else this.applyColors(ns.fbo, n.params, m);
+        if (n.params.bgAlpha?.value >= 0.5) this.keyBlackFbo(ns.fbo);
         if (fl < 0.999) this.scaleFbo(ns.fbo, fl);
         continue;
       }
@@ -925,7 +983,7 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
         ns.ring.bind(p, 11);
       }
       this.quad.draw();
-      if (def.genFrag) this.applyGenColors(ns.fbo, n.params, m);
+      if (def.genFrag) { this.applyGenColors(ns.fbo, n.params, m); if (n.params.bgAlpha?.value >= 0.5) this.keyBlackFbo(ns.fbo); }
       if (def.feedback) this.drawCopyAlpha(ns.fbo.tex, ns.hist);
       if (def.fx) {   // effect node opacity: mix the untouched input back in
         const w = Math.max(0, Math.min(1, P.paramValue(n, 'fxOpacity', m)));

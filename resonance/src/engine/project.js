@@ -3,7 +3,7 @@ import { newTimecode, timecodeJSON } from './timecode.js';
 import { Deck, Effect } from './layers.js';
 import { EFFECT_MAP } from './effects.js';
 import { makeParams, paramsToJSON } from './params.js';
-import { makeSlice, sliceToJSON } from './mapping.js';
+import { makeSlice, sliceToJSON, makeMask, maskToJSON } from './mapping.js';
 import { PATCH_PRESETS } from './nodes.js';
 
 const preset = (name) => ({ type: 'patch', name, params: {}, patch: JSON.parse(JSON.stringify(PATCH_PRESETS[name])) });
@@ -49,7 +49,7 @@ export class Project {
     this.layers = []; // Decks (top-level layers), [0] = top
     this.masterEffects = []; // global effects on the whole composition
     this.master = makeParams(MASTER_PARAMS);
-    this.mapping = { slices: [makeSlice({ name: 'Full frame' })], testPattern: false, version: 1 };
+    this.mapping = { slices: [makeSlice({ name: 'Full frame' })], masks: [], testPattern: false, version: 1 };
     this.scenes = new Array(SCENE_SLOTS).fill(null);
     this.sceneFade = 1.5;
     // preview / live: while editing in preview, pvLive holds the set that is on the output and layers /
@@ -119,7 +119,7 @@ export class Project {
       seqOn: this.seqOn,
       seqLive: this.seqLive || undefined,
       pvFade: this.pvFade,
-      mapping: { slices: this.mapping.slices.map(sliceToJSON), testPattern: false },
+      mapping: { slices: this.mapping.slices.map(sliceToJSON), masks: (this.mapping.masks || []).map(maskToJSON), testPattern: false },
       scenes: this.scenes,
       sceneFade: this.sceneFade,
       controls: this.controls,
@@ -139,6 +139,7 @@ export class Project {
     p.layers = (j.layers || []).map((l) => new Deck(l));
     p.masterEffects = (j.masterEffects || []).filter((e) => EFFECT_MAP[e.fxId]).map((e) => new Effect(e.fxId, e));
     if (j.mapping && j.mapping.slices && j.mapping.slices.length) p.mapping.slices = j.mapping.slices.map((s) => makeSlice(s));
+    if (j.mapping && Array.isArray(j.mapping.masks)) p.mapping.masks = j.mapping.masks.map((m) => makeMask(m));
     p.scenes = (j.scenes || []).concat(new Array(SCENE_SLOTS).fill(null)).slice(0, SCENE_SLOTS);
     p.sceneFade = j.sceneFade ?? 1.5;
     p.pvPresets = (j.pvPresets || []).concat(new Array(PV_PRESETS).fill(null)).slice(0, PV_PRESETS);

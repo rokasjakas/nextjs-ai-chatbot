@@ -478,7 +478,7 @@ body.map-key .mappable::before { background: #3ddc9714; }
 
 /* ---------------- composition view: node squares + their parameters */
 body:not(.mode-comp) .comp-only { display: none !important; }
-#comp-nodes { width: 290px; flex: none; display: flex; flex-direction: column; gap: 6px; min-height: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
+#comp-nodes { position: relative; width: 290px; flex: none; display: flex; flex-direction: column; gap: 6px; min-height: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
 .cn-head { display: flex; align-items: baseline; gap: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; }
 .cn-params { flex: 1; min-height: 60px; overflow-y: auto; padding-right: 2px; }
 .cn-params .param, .cn-params .field { margin-bottom: 4px; }
@@ -499,6 +499,16 @@ body:not(.mode-comp) .comp-only { display: none !important; }
 .cn-cat.on { background: #fff; color: #000; }
 .cn-cat.none { opacity: 0.45; }
 .cn-cnt { font-size: 9px; opacity: 0.7; }
+.cn-gslot { border-style: double; border-width: 3px 1px 1px; }
+.cn-gbadge { position: absolute; top: 2px; right: 3px; font-size: 9px; padding: 0 3px; border-radius: 2px; background: #000c; color: var(--cc, #fff); }
+.cn-side { position: absolute; left: calc(100% + 6px); top: 0; bottom: 0; width: 200px; z-index: 30; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px; box-shadow: 4px 0 18px #000a; display: flex; flex-direction: column; gap: 3px; }
+.cn-shead { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px; font-size: 12px; }
+.cn-sitem { display: flex; align-items: center; gap: 6px; padding: 4px 5px; border: 1px solid #2a2a2a; border-radius: 3px; cursor: pointer; font-size: 11px; }
+.cn-sitem:hover { border-color: #555; }
+.cn-sitem.sel { outline: 2px solid #fff; outline-offset: -1px; }
+.cn-sname { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cn-sitem canvas { width: 48px; height: 27px; flex: none; background: #000; border-radius: 2px; }
+.cn-sval { width: 40px; height: 5px; flex: none; background: #1c1c1c; border-radius: 3px; overflow: hidden; }
 
 /* ---------------- timecode page */
 body:not(.mode-tc) .tc-only { display: none !important; }

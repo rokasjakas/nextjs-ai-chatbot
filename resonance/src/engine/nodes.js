@@ -222,10 +222,12 @@ IMAGE_NODES.push({
 });
 
 // wrap the existing generators and effects as nodes
+// every generator node: its black background can be made see-through (alpha), so what is below shows through
+const BG_ALPHA = { key: 'bgAlpha', label: 'Black background', min: 0, max: 1, value: 0, int: true, options: [[0, 'Solid black'], [1, 'Transparent (alpha)']] };
 for (const g of GENERATORS) {
   // GPU particle generators (container foam/clouds, swarm) run their own simulation per node
-  if (g.particles) { IMAGE_NODES.push({ type: 'gen:' + g.id, cat: 'Generators', label: g.name, inputs: [], params: g.params, particles: true, genId: g.id }); continue; }
-  IMAGE_NODES.push({ type: 'gen:' + g.id, cat: 'Generators', label: g.name, inputs: [], params: g.params, fs: PRELUDE + g.frag, genFrag: true });
+  if (g.particles) { IMAGE_NODES.push({ type: 'gen:' + g.id, cat: 'Generators', label: g.name, inputs: [], params: [...g.params, BG_ALPHA], particles: true, genId: g.id }); continue; }
+  IMAGE_NODES.push({ type: 'gen:' + g.id, cat: 'Generators', label: g.name, inputs: [], params: [...g.params, BG_ALPHA], fs: PRELUDE + g.frag, genFrag: true });
 }
 for (const e of EFFECTS) {
   IMAGE_NODES.push({ type: 'fx:' + e.id, cat: 'Filter', label: e.name, inputs: ['in'], params: [...e.params, { key: 'fxOpacity', label: 'Opacity', min: 0, max: 1, value: 1 }], fs: FX_PRELUDE + e.frag, fx: true, vcol: !!e.vcol, feedback: !!e.feedback, frames: !!e.frames, overlay: e.overlay, texts: e.texts });

@@ -185,6 +185,14 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Naujas generatorius „Lidar Street“: tavo gatvės 3D modelis kaip lidar taškų debesis (700k taškų): kamera iš viršaus / gatvės lygyje / orbita, kadrai keičiasi kas N taktų, skenavimo banga ant kick, elektros laidai, skraidančios dalelės; spalvos pilka, raudona/žalia, pagal aukštį arba modelio
 - „Smoke Dancer“ dabar naudoja tikrą 3D šokėjos modelį (vietoj 2D figūros), ištirpusį į ūko dūmus su žvaigždėmis
 - „Ghost Ring“ figūros dabar tikri 3D modeliai (pasirenkamas modelis, poza, judesys)
+- Uždarant programą – mygtukas „Quit without saving“ (išeiti neišsaugojus pakeitimų)
+- Kiekvienas node generatorius turi nustatymą „Black background“: „Transparent (alpha)“ – juodas fonas tampa permatomas, matosi tai, kas po juo
+- „Ember Head“ dabar tikra 3D galva (taškų tinklelis, žėrintis kraštas, krentančios žarijos)
+- „Eye Field“: tikras realistiškas akies obuolio 3D modelis su tekstūromis, akys nebesusiduria (atstumas reguliuojamas), akių spalvos (natūrali / viena spalva / atsitiktinė kiekvienai), fonai (dangus / spalva / juoda / permatomas)
+- „Lidar Street“: tikras tekstūruotas gatvės 3D modelis (pastatai, žibintai, medžiai) arba modelis + lidar taškai, arba tik taškai; gatvė begalinė – su posūkiu jungiasi pati su savimi, kamera važiuoja be galo
+- Kompozicijos lange (8 langeliai) sugrupuoti node'ai rodomi kaip vienas langelis; paspaudus šone atsidaro grupės sąrašas, paspaudus elementą – jo parametrai
+- Advanced Output (Mapping): kiekvienam slice – Flip H / Flip V, pasukimas 90°/180°/270°, kontrastas ir R/G/B (projektorių suderinimui), įvesties poligono kaukė (invert, minkštas kraštas); išvesties kaukės (juodi poligonai virš viso vaizdo, invert, minkštas kraštas). Dvigubas paspaudimas ant krašto – naujas taškas, Delete – ištrinti tašką
+- Užsikrovus programai pagroja garsas (išjungiama Settings → App)
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

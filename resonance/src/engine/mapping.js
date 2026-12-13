@@ -14,6 +14,10 @@ export function makeSlice(opts = {}) {
     feather: { l: 0, r: 0, t: 0, b: 0 },
     gamma: 1.8,
     brightness: 1,
+    // advanced output: picture turned / mirrored inside the slice, colour correction, input mask
+    flipH: false, flipV: false, rot: 0,   // rot: quarter turns clockwise
+    contrast: 1, rgb: [1, 1, 1],
+    mask: null,                           // { points: [[x,y]...] (composition, y down), invert, feather }
   };
   for (let j = 0; j < rows; j++)
     for (let i = 0; i < cols; i++)
@@ -23,6 +27,9 @@ export function makeSlice(opts = {}) {
   if (opts.gamma) s.gamma = opts.gamma;
   if (opts.brightness !== undefined) s.brightness = opts.brightness;
   if (opts.enabled !== undefined) s.enabled = opts.enabled;
+  for (const k of ['flipH', 'flipV', 'rot', 'contrast']) if (opts[k] !== undefined) s[k] = opts[k];
+  if (Array.isArray(opts.rgb)) s.rgb = [...opts.rgb];
+  if (opts.mask && opts.mask.points) s.mask = JSON.parse(JSON.stringify(opts.mask));
   return s;
 }
 
@@ -82,8 +89,12 @@ export function buildSliceMesh(sl) {
     for (let i = 0; i <= seg; i++) {
       const s = i / seg, t = j / seg;
       const p = evalSlice(sl, s, t);
-      const u = sl.input.x + sl.input.w * s;
-      const v = sl.input.y + sl.input.h * t;
+      let a = s, b = t;
+      for (let r = 0; r < ((sl.rot || 0) & 3); r++) [a, b] = [b, 1 - a];
+      if (sl.flipH) a = 1 - a;
+      if (sl.flipV) b = 1 - b;
+      const u = sl.input.x + sl.input.w * a;
+      const v = sl.input.y + sl.input.h * b;
       grid.push([p[0] * 2 - 1, 1 - p[1] * 2, u, 1 - v, s, t]);
     }
   const idx = (i, j) => grid[j * (seg + 1) + i];
@@ -93,6 +104,27 @@ export function buildSliceMesh(sl) {
       verts.push(...a, ...b, ...c, ...c, ...b, ...d);
     }
   return new Float32Array(verts);
+}
+
+// output mask: a polygon on the output that blacks out (or, inverted, keeps only) what is under it
+let maskSeq = 1;
+export function makeMask(opts = {}) {
+  return {
+    id: 'm' + maskSeq++ + Date.now().toString(36),
+    name: opts.name || 'Mask ' + (maskSeq - 1),
+    enabled: opts.enabled !== undefined ? opts.enabled : true,
+    points: (opts.points || [[0.35, 0.35], [0.65, 0.35], [0.65, 0.65], [0.35, 0.65]]).map((p) => [p[0], p[1]]),
+    invert: !!opts.invert,
+    feather: opts.feather || 0,
+  };
+}
+export function maskToJSON(m) { const { id, ...rest } = m; return JSON.parse(JSON.stringify(rest)); }
+export const MAX_POLY = 32;
+// polygon points (y down, 0..1) -> flat array for the shader (y up), padded to MAX_POLY
+export function polyUniform(points) {
+  const a = new Float32Array(MAX_POLY * 2);
+  points.slice(0, MAX_POLY).forEach((p, i) => { a[i * 2] = p[0]; a[i * 2 + 1] = 1 - p[1]; });
+  return a;
 }
 
 export function sliceToJSON(s) {
