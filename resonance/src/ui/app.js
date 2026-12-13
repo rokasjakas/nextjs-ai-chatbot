@@ -1900,7 +1900,7 @@ class App {
         const r = await importModelFiles(bufs, { ...o, onProgress: (t) => { const n = performance.now(); if (n - lastT > 400) { lastT = n; this.toast('Importing ' + main.name + ' – ' + t, 2000); } } });
         const idx = await addUserModel(o.name, r);
         const an = r.anim?.length ? `, ${r.anim.length} animation${r.anim.length > 1 ? 's' : ''} (${r.anim.slice(0, 4).map((a) => a.name).join(', ')}${r.anim.length > 4 ? '…' : ''})` : '';
-        this.toast(`"${o.name}" added: ${r.tris.toLocaleString()} triangles${r.tris0 > r.tris ? ' (reduced from ' + r.tris0.toLocaleString() + ')' : ''}${r.col ? ', with colours' : ''}${an}. It is now in the Model list of every 3D generator${an ? ' – the 3D Object Engine and the Particle Engine play its animation' : ''}.`, 9000);
+        this.toast(`"${o.name}" added: ${r.tris.toLocaleString()} triangles${r.tris0 > r.tris ? ' (reduced from ' + r.tris0.toLocaleString() + ')' : ''}${r.col ? ', with colours' : ''}${an}. ${r.removed?.length ? ` Background left out: ${r.removed.slice(0, 3).join(', ')}${r.removed.length > 3 ? '…' : ''}.` : ''} It is now in the Model list of every 3D generator${an ? ' – the 3D Object Engine and the Particle Engine play its animation' : ''}.`, 9000);
         onDone?.(idx);
         this.renderInspector?.();
       } catch (e) { console.error(e); this.toast('Import failed: ' + e.message, 10000); }
@@ -1915,18 +1915,19 @@ class App {
       const turn = select([['0', '0°'], ['90', '90°'], ['180', '180° (faces the other way)'], ['270', '270°']], '0', () => {});
       const tris = select([['30000', '30 000 – light'], ['80000', '80 000'], ['150000', '150 000 – recommended'], ['300000', '300 000 – detailed (strong GPU)'], ['600000', '600 000 – very heavy']], '150000', () => {});
       const col = h('input', { type: 'checkbox', checked: true });
-      const anim = h('input', { type: 'checkbox', checked: true }), inPlace = h('input', { type: 'checkbox', checked: true });
+      const anim = h('input', { type: 'checkbox', checked: true }), inPlace = h('input', { type: 'checkbox', checked: true }), bdrop = h('input', { type: 'checkbox', checked: true });
       const ok = h('button', { class: 'active' }, 'Import'), cancel = h('button', {}, 'Cancel');
       const row = (l, el) => h('label', { class: 'ask-f' }, h('span', {}, l), el);
       back.append(h('div', { class: 'ask' }, h('div', { class: 'ask-t' }, 'Import 3D model'),
         row('Name', nm), row('Up axis', up), row('Turn around', turn), row('Max triangles', tris), h('label', { class: 'group', style: 'margin:6px 0' }, col, 'Keep colours / texture (baked into the vertices)'),
         h('label', { class: 'group', style: 'margin:2px 0' }, anim, 'Import animations (animated GLB / glTF, e.g. from Sketchfab)'),
         h('label', { class: 'group', style: 'margin:2px 0' }, inPlace, 'Animate in place (a walk / run does not leave the frame)'),
+        h('label', { class: 'group', style: 'margin:2px 0' }, bdrop, 'Remove the background (sky sphere, backdrop, huge floor)'),
         h('div', { class: 'hint' }, 'GLB is best (one file, with its textures and animations). A Sketchfab "glTF" download can be chosen as the .zip itself. For glTF / OBJ otherwise select the .bin / .mtl / texture files together with it. FBX: export it as GLB first (Blender → File → Export → glTF 2.0). Heavy models are reduced to the triangle budget; animated models keep every animation clip (up to 12).'),
         h('div', { class: 'ask-b' }, cancel, ok)));
       document.body.append(back);
       const close = (v) => { back.remove(); resolve(v); };
-      ok.onclick = () => close({ name: nm.value.trim() || name, up: up.value, turn: +turn.value, maxTris: +tris.value, colours: col.checked, anim: anim.checked, inPlace: inPlace.checked });
+      ok.onclick = () => close({ name: nm.value.trim() || name, up: up.value, turn: +turn.value, maxTris: +tris.value, colours: col.checked, anim: anim.checked, inPlace: inPlace.checked, backdrop: bdrop.checked });
       cancel.onclick = () => close(null);
       nm.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') ok.click(); if (e.key === 'Escape') close(null); });
       setTimeout(() => { nm.focus(); nm.select(); }, 0);

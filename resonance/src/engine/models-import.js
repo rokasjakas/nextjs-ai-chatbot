@@ -9,7 +9,7 @@ export const IMPORT_EXTS = '.glb,.gltf,.zip,.obj,.stl,.ply,.bin,.mtl,.png,.jpg,.
 const base = (s) => decodeURIComponent(String(s).split(/[\\/]/).pop()).toLowerCase();
 
 // ------------------------------------------------------------------ glTF / GLB
-async function parseGLTF(buf, files) {
+async function parseGLTF(buf, files, opt = {}) {
   let json, bin = null;
   const dv = new DataView(buf);
   if (dv.byteLength >= 12 && dv.getUint32(0, true) === 0x46546c67) {
@@ -93,7 +93,7 @@ async function parseGLTF(buf, files) {
           for (let i = 0; i < nv; i++) { const s = sampleImg(img, uv[i * 2], uv[i * 2 + 1]); for (let k = 0; k < 3; k++) col[i * 3 + k] *= s[k]; }
         }
       }
-      meshes.push({ pos, idx: I, col });
+      meshes.push({ pos, idx: I, col, name: json.meshes[n.mesh].name || n.name || '' });
     }
     for (const c of n.children || []) await visit(c, M);
   };
@@ -101,8 +101,32 @@ async function parseGLTF(buf, files) {
   const roots = scene ? scene.nodes : (json.nodes || []).map((_, i) => i);
   for (const r of roots) await visit(r, IDENT);
   if (!meshes.length) throw new Error('no triangle meshes found in this file');
-  const out = merge(meshes);
-  if (json.animations?.length) out.anim = animSampler(json, acc, prims, roots);
+  // a background (sky sphere, studio backdrop, huge floor) would make the model a dot inside it: left out
+  const drop = opt.backdrop === false ? new Set() : backdrops(meshes);
+  const keep = (_, k) => !drop.has(k);
+  const out = merge(meshes.filter(keep));
+  out.removed = [...drop].map((k) => meshes[k].name || 'mesh ' + (k + 1));
+  if (json.animations?.length) out.anim = animSampler(json, acc, prims.filter(keep), roots);
+  return out;
+}
+
+// meshes far larger than the rest that enclose it (or are named like a background) -> their indices
+function backdrops(meshes) {
+  const bb = meshes.map((m) => { const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+    for (let i = 0; i < m.pos.length; i += 3) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], m.pos[i + k]); hi[k] = Math.max(hi[k], m.pos[i + k]); }
+    return { lo, hi, ext: Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) }; });
+  const out = new Set();
+  for (let it = 0; it < 6; it++) {
+    const live = meshes.map((_, k) => k).filter((k) => !out.has(k) && bb[k].ext > 0);
+    if (live.length < 2) break;
+    const big = live.reduce((a, k) => (bb[k].ext > bb[a].ext ? k : a), live[0]);
+    const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+    for (const k of live) if (k !== big) for (let d = 0; d < 3; d++) { lo[d] = Math.min(lo[d], bb[k].lo[d]); hi[d] = Math.max(hi[d], bb[k].hi[d]); }
+    const core = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], 1e-9), b = bb[big], tol = b.ext * 0.02;
+    const encloses = [0, 1, 2].every((d) => b.lo[d] <= lo[d] + tol && b.hi[d] >= hi[d] - tol);
+    const named = /sky|background|backdrop|fond|environment|enviro|dome|hdri|studio|floor|ground/i.test(meshes[big].name);
+    if (b.ext > 8 * core || (b.ext > 4 * core && encloses) || (named && b.ext > 2.5 * core)) out.add(big); else break;
+  }
   return out;
 }
 
@@ -341,8 +365,8 @@ export async function importModelFiles(files, opt = {}) {
   const main = files.find((f) => /\.glb$/i.test(f.name)) || files.find((f) => /\.gltf$/i.test(f.name)) || files.find((f) => /\.(obj|stl|ply)$/i.test(f.name));
   if (!main) throw new Error(files.some((f) => /\.fbx$/i.test(f.name)) ? 'FBX is not supported – export as GLB / glTF (Blender: File → Export → glTF 2.0)' : 'choose a .glb, .gltf, .zip, .obj, .stl or .ply file');
   const ext = main.name.toLowerCase().split('.').pop();
-  let m = ext === 'glb' || ext === 'gltf' ? await parseGLTF(main.buffer, map) : ext === 'obj' ? parseOBJ(new TextDecoder().decode(main.buffer), map) : ext === 'stl' ? parseSTL(main.buffer) : parsePLY(main.buffer);
-  const S = opt.anim !== false ? m.anim : null, rawN = m.pos.length / 3;
+  let m = ext === 'glb' || ext === 'gltf' ? await parseGLTF(main.buffer, map, opt) : ext === 'obj' ? parseOBJ(new TextDecoder().decode(main.buffer), map) : ext === 'stl' ? parseSTL(main.buffer) : parsePLY(main.buffer);
+  const S = opt.anim !== false ? m.anim : null, rawN = m.pos.length / 3, removed = m.removed;
   let P2 = null;
   if (S) {   // the still pose = the first frame of the first animation (what the animation starts from)
     m.pos = S.pose(0, 0, new Float32Array(rawN * 3));
@@ -404,7 +428,7 @@ export async function importModelFiles(files, opt = {}) {
       anim.push({ name: clips[ci].name, fps: nfr / dur, n: nfr, q, data });
     }
   }
-  return { pos: Float32Array.from(mesh.V), idx: Uint32Array.from(mesh.F), col: mesh.C ? Uint8Array.from(mesh.C) : null, tris: mesh.F.length / 3, tris0, verts: nF, anim };
+  return { pos: Float32Array.from(mesh.V), idx: Uint32Array.from(mesh.F), col: mesh.C ? Uint8Array.from(mesh.C) : null, tris: mesh.F.length / 3, tris0, verts: nF, anim, removed: removed || [] };
 }
 function toRGBA(c) {
   const n = c.length / 3, o = new Uint8Array(n * 4);

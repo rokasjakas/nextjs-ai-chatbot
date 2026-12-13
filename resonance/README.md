@@ -222,6 +222,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Particle Engine: dalelės iš animuoto modelio juda kartu su animacija („Model animation speed“)
 - Modelio peržiūra: paspaudus „Model“ sąrašą, užvedus pelę ant modelio matosi besisukanti (ir animuota) jo peržiūra, yra paieška ir „+ Import your own model…“
 - Importuoti modeliai talpinami pagal didžiausią matmenį (ilgi gyvūnai nebeiškrenta iš kadro)
+- Importuojant 3D modelį automatiškai pašalinamas fonas (dangaus / fono sfera, studijos fonas, didžiulės grindys) – anksčiau toks modelis atrodydavo kaip rutulys. Išjungiama varnele „Remove the background“
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**
