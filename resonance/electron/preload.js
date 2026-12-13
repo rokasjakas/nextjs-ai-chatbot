@@ -41,6 +41,9 @@ contextBridge.exposeInMainWorld('resonanceNative', {
   openJSON: () => ipcRenderer.invoke('file:open-json'),
   version: () => ipcRenderer.invoke('app:version'),
   sysStats: () => ipcRenderer.invoke('sys:stats'),
+  perfLog: (txt) => ipcRenderer.send('perf:log', txt),
+  perfReveal: () => ipcRenderer.invoke('perf:reveal'),
+  perfSaveReport: (txt) => ipcRenderer.invoke('perf:save-report', txt),
   // the window X: fn() decides; quit() closes for good
   onCloseRequest: (fn) => ipcRenderer.on('app:close-request', () => { ipcRenderer.send('app:close-ack'); fn(); }),
   quit: () => ipcRenderer.send('app:quit'),

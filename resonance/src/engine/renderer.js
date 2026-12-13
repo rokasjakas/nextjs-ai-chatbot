@@ -1,5 +1,6 @@
 // Renderer: layers -> effects -> blend composite -> mapping slices -> canvas + NDI readback.
-import { Program, FBO, createQuad, createTexture, FULLSCREEN_VS } from './gl.js';
+import { Program, FBO, createQuad, createTexture, FULLSCREEN_VS, deferCompile, pending } from './gl.js';
+import { perfEvent, pBegin, pEnd } from './perf.js';
 import { PRELUDE, GENERATOR_MAP, TEST_PATTERN, genHSB, genHSBList } from './generators.js';
 import { FX_PRELUDE } from './effects.js';
 import { SPECTRUM_BINS } from './audio.js';
@@ -133,6 +134,14 @@ function stepBump(B, m, dt) {
   B.bumpLevel = lvl;
 }
 
+// a readable name for the performance log: "Layer 2 › Node 1 (Fire Engine…)"
+function chanLabel(D, L) {
+  const c = L.clip;
+  if (L._plC === c && L._plN === L.name && L._plD === D.name) return L._pl;
+  const what = c.type === 'generator' ? (GENERATOR_MAP[c.genId]?.name || c.genId) : c.type === 'patch' ? 'nodes' : c.type;
+  L._plC = c; L._plN = L.name; L._plD = D.name;
+  return (L._pl = `${D.name} › ${L.name} (${String(what).split(' (')[0]})`);
+}
 function disposeCustom(h) { if (h.custom) { for (const k in h.custom) h.custom[k].dispose?.(); h.custom = null; } }
 
 export class Renderer {
@@ -412,7 +421,12 @@ export class Renderer {
     }
     const acc = main;
     // preview window (2D canvas): the set being edited, or the live picture when nothing is in preview
-    if (this.pvView) {
+    // copying the GL picture into the 2D preview makes the page wait for the graphics card to finish the frame,
+    // so it runs at a lower rate: 30 fps in preview mode, 20 fps while it only repeats the output
+    this._pvViewAcc = (this._pvViewAcc || 0) + dt;
+    if (this.pvView && this._pvViewAcc >= 1 / (pv ? 30 : 20) - 0.004) {
+      this._pvViewAcc = 0;
+      const k = pBegin('preview window (waits for the GPU)');
       const v = this.pvView;
       const pw = Math.min(this.w, v.w), ph = Math.min(this.h, v.h);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -420,11 +434,15 @@ export class Renderer {
       this.copyP.use().tex('uTex', 0, this.pvTex || main.tex).f1('uFlip', 0);
       this.quad.draw();
       v.draw(this.canvas, this.h - ph, pw, ph);
+      pEnd(k);
     }
+    const dk = pBegin('layer list previews');
     this.drawDeckViews(state, a, m, dt, now);
+    pEnd(dk);
     this.compTex = acc.tex;
     // mapping editor: grab the raw composition through the canvas before the final output is drawn on it
     if (this.compPreview) {
+      const k = pBegin('mapping preview');
       const cp = this.compPreview;
       const pw = Math.min(this.w, cp.w), ph = Math.min(this.h, cp.h);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -432,9 +450,11 @@ export class Renderer {
       this.copyP.use().tex('uTex', 0, acc.tex).f1('uFlip', 0);
       this.quad.draw();
       cp.draw(this.canvas, this.h - ph, pw, ph);
+      pEnd(k);
     }
 
     // 4. mapping
+    const mk0 = pBegin('output mapping');
     let source = acc.tex;
     if (state.mapping.testPattern) {
       this.test.bind();
@@ -479,8 +499,11 @@ export class Renderer {
     this.copyP.use().tex('uTex', 0, this.out.tex).f1('uFlip', 0);
     this.quad.draw();
 
+    pEnd(mk0);
     // 6. NDI
+    const nk = pBegin('NDI send');
     this.ndiStep(now);
+    pEnd(nk);
   }
 
   // layer list previews: a small, low-quality picture of each layer that has its preview on. A layer that is
@@ -508,6 +531,11 @@ export class Renderer {
         ds = this.layerState.get(D.uid);
       }
       if (!ds?.out) continue;
+      // the copy into the 2D canvas waits for the GPU: ~12 fps is plenty for a thumbnail
+      this._dvCopy ||= new WeakMap();
+      const ca = (this._dvCopy.get(D) || 0) + dt;
+      if (ca < 1 / 12) { this._dvCopy.set(D, ca); continue; }
+      this._dvCopy.set(D, 0);
       const pw = Math.min(this.w, v.w), ph = Math.min(this.h, v.h);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, pw, ph);
@@ -562,7 +590,9 @@ export class Renderer {
         // a node can have its own pixel size (e.g. 400 x 900): it renders at it and is fitted into the layer
         const lw = this.sw, lh = this.sh;
         if (L.res) { this.sw = Math.max(16, Math.round(L.res.w * this.scale)); this.sh = Math.max(16, Math.round(L.res.h * this.scale)); }
+        const pk = pBegin(chanLabel(D, L));
         const src = this.renderChannel(L, a, m, dt, now, gspeed, dActive && L.visible && op > 0.001, uP);
+        pEnd(pk);
         this.sw = lw; this.sh = lh;
         if (!src) continue;
         dnext.bind();
@@ -668,6 +698,7 @@ export class Renderer {
       const def = fx.def;
       const p = this.fxProgram(def);
       if (!p) continue; // compiling: bypass for now
+      const fk = pBegin('effect: ' + def.name);
       uP.fill(0);
       def.params.forEach((d, i) => { uP[i] = fx.params[d.key].evaluate(m); });
       dst.bind();
@@ -707,6 +738,7 @@ export class Renderer {
         this.drawCopyAlpha(src.tex, dst);  // with the constant-alpha blend: dst = effect·w + original·(1 − w)
         gl.disable(gl.BLEND);
       }
+      pEnd(fk);
       [src, dst] = [dst, src];
     }
     // drop history buffers of removed effects
@@ -762,26 +794,44 @@ export class Renderer {
     else this.applyColors(target, sp, m);
   }
 
+  // a simulation of a holder, created once; its shaders compile in the background (KHR_parallel_shader_compile)
+  // and it only starts stepping when they are ready, so switching to a heavy generator does not freeze the show
+  _sim(holder, key, make, target) {
+    if (!holder[key]) {
+      const t0 = performance.now();
+      const { obj, progs } = deferCompile(make);
+      holder[key] = obj; if (progs.length) (holder._pend ||= {})[key] = progs;
+      const ms = performance.now() - t0;
+      perfEvent('create', `${key} set up (${progs.length} shaders compiling in the background)`, ms, true);
+    }
+    const pr = holder._pend?.[key];
+    if (pr) {
+      if (pending(pr)) { target.clear?.(0, 0, 0, 0); return null; }
+      delete holder._pend[key];
+    }
+    return holder[key];
+  }
+
   // one step of a GPU particle generator; holder keeps its simulation (layer state or patch node state)
   particleStep(genId, holder, prm, speedMul, target, a, dt, time) {
     if (genId === 'dface') {
-      if (!holder.dface) { try { holder.dface = new DigitalFace(this.gl, FULLSCREEN_VS); } catch (e) { return e.message; } }
+      try { if (!this._sim(holder, 'dface', () => new DigitalFace(this.gl, FULLSCREEN_VS), target)) return null; } catch (e) { return e.message; }
       holder.dface.step(prm, a, dt, time, this.quad, target, hsvToRgb);
       return null;
     }
     if (genId === 'face') {
-      if (!holder.face) { try { holder.face = new FaceShatter(this.gl, FULLSCREEN_VS); } catch (e) { return e.message; } }
+      try { if (!this._sim(holder, 'face', () => new FaceShatter(this.gl, FULLSCREEN_VS), target)) return null; } catch (e) { return e.message; }
       holder.face.step(prm, a, dt, time, this.quad, target, hsvToRgb);
       return null;
     }
     if (genId === 'fluid') {
-      if (!holder.fluid) { try { holder.fluid = new LiquidInk(this.gl); } catch (e) { return e.message; } }
+      try { if (!this._sim(holder, 'fluid', () => new LiquidInk(this.gl), target)) return null; } catch (e) { return e.message; }
       prm.speed = (prm.speed ?? 1) * speedMul;
       holder.fluid.step(prm, a, dt, time, this.quad, target, hsvToRgb);
       return null;
     }
     if (genId === 'silhouette' || genId === 'paperfig') {
-      if (!holder.body) { try { holder.body = new HumanBody(this.gl); } catch (e) { return e.message; } }
+      try { if (!this._sim(holder, 'body', () => new HumanBody(this.gl), target)) return null; } catch (e) { return e.message; }
       prm.speed = (prm.speed ?? 1) * speedMul;
       try {
         if (genId === 'paperfig') holder.body.stepPaper(prm, a, dt, time, this.quad, target);
@@ -790,7 +840,7 @@ export class Renderer {
       return null;
     }
     if (genId === 'hand') {
-      if (!holder.hand) { try { holder.hand = new HandOfLight(this.gl); } catch (e) { return e.message; } }
+      try { if (!this._sim(holder, 'hand', () => new HandOfLight(this.gl), target)) return null; } catch (e) { return e.message; }
       prm.speed = (prm.speed ?? 1) * speedMul;
       try { holder.hand.step(prm, a, dt, time, this.quad, target, hsvToRgb); } catch (e) { return e.message; }
       return null;
@@ -799,18 +849,18 @@ export class Renderer {
     const gdef = GENERATOR_MAP[genId];
     if (gdef?.create) {
       const cs = (holder.custom ||= {});
-      if (!cs[genId]) { try { cs[genId] = gdef.create(this.gl); } catch (e) { return e.message; } }
+      try { if (!this._sim(cs, genId, () => gdef.create(this.gl), target)) return null; } catch (e) { return e.message; }
       prm.speed = (prm.speed ?? 1) * speedMul;
       try { cs[genId].step(prm, a, dt, time, this.quad, target, hsvToRgb); } catch (e) { return e.message; }
       return null;
     }
     if (genId === 'foambox') {
-      if (!holder.foam) { try { holder.foam = new FoamBox(this.gl); } catch (e) { return e.message; } }
+      try { if (!this._sim(holder, 'foam', () => new FoamBox(this.gl), target)) return null; } catch (e) { return e.message; }
       prm.speed = (prm.speed ?? 1) * speedMul;
       holder.foam.step(prm, a, dt, time, this.quad, target, hsvToRgb);
       return null;
     }
-    if (!holder.swarm) { try { holder.swarm = new Swarm(this.gl); } catch (e) { return e.message; } }
+    try { if (!this._sim(holder, 'swarm', () => new Swarm(this.gl), target)) return null; } catch (e) { return e.message; }
     const v = (k, d) => prm[k] ?? d;
     holder.swarm.step({
       shape: v('shape', 0), turb: v('turb', 1), speed: v('speed', 1) * speedMul, size: v('size', 1),
@@ -916,10 +966,13 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
       stepBump(F, m, dt);
       F.live = Math.max(F.param.evaluate(m), F.bumpLevel);
     }
+    let pk = null;
     for (const n of P.order()) {
       const def = n.def;
       if (def.kind !== 'image' || n.type === 'output') continue;
       if (need && !need.has(n.id)) continue;
+      if (pk) pEnd(pk);
+      pk = pBegin(layer.name + ' › ' + def.label);
       const inputs = n.inputNames;
       let ns = st.nodes.get(n.id);
       if (!ns) { ns = { fbo: new FBO(gl, this.sw, this.sh), hist: null }; st.nodes.set(n.id, ns); }
@@ -995,6 +1048,7 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
       }
       if (fl < 0.999) this.scaleFbo(ns.fbo, fl);
     }
+    if (pk) { pEnd(pk); pk = null; }
     // blend mode per Output input = blend of the patch fader of the node feeding it (or of a node further up)
     const modes = this._outModes || (this._outModes = new Int32Array(8));
     modes.fill(0);
@@ -1006,9 +1060,12 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
       modes[i] = F ? F.blend || 0 : 0;
     }
     const anyMode = modes.some((x) => x);
-    const outP = out.inputCount > 1 || anyMode ? this.getProgram('node:output', () => out.def.fs) : null;
+    // Output has 8 inputs, most often only one is wired: then a plain copy is enough
+    let nLinked = 0, lastIn = -1, oneIn = 0;
+    for (let i = 0; i < Math.min(8, out.inputCount); i++) if (P.linkTo(out.id, 'in' + i)) { nLinked++; lastIn = i; oneIn = i; }
+    const outP = nLinked > 1 || anyMode ? this.getProgram('node:output', () => out.def.fs) : null;
     if (!outP) {
-      const l = P.linkTo(out.id, 'in0');
+      const l = P.linkTo(out.id, 'in' + oneIn);
       const src = l && st.nodes.get(l.from);
       if (src) this.drawCopyAlpha(src.fbo.tex, st.a);
       else st.a.clear(0, 0, 0, 0);
@@ -1017,7 +1074,7 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
       const p = outP;
       st.a.bind();
       gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-      p.use().i1('uCount', out.inputCount);
+      p.use().i1('uCount', Math.max(1, lastIn + 1));
       const ml = p.u('uModes[0]') || p.u('uModes');
       if (ml) gl.uniform1iv(ml, modes);
       for (let i = 0; i < 8; i++) {

@@ -21,6 +21,7 @@ import { playSplash, showUpdateOverlay } from './splash.js';
 import { PATCH_PRESETS } from '../engine/nodes.js';
 import { importModelFiles, IMPORT_EXTS } from '../engine/models-import.js';
 import { addUserModel, userModels, renameUserModel, removeUserModel } from '../engine/models3d.js';
+import { perf, perfInit, perfEvent, frameBegin, frameEnd, pBegin, pEnd, pTime, topParts, reportText, flush as perfFlush } from '../engine/perf.js';
 
 const $ = (id) => document.getElementById(id);
 const native = window.resonanceNative || null;
@@ -55,6 +56,19 @@ class App {
     this.project = (!this.fresh && this.loadAutosave()) || new Project();
     this.renderer = new Renderer($('gl'), this);
     this.renderer.setSize(this.project.resolution.w, this.project.resolution.h);
+    perfInit(this.renderer.gl, native?.perfLog ? (txt) => native.perfLog(txt) : null, navigator.userAgent.match(/Electron\/[\d.]+|Chrome\/[\d.]+/g)?.join(' ') || '');
+    native?.version?.().then((v) => perfEvent('info', 'Resonance ' + v, 0, true)).catch(() => {});
+    // UI work that can block the page shows up in the performance log by name
+    for (const k of ['renderInspector', 'renderLayers', 'renderMixer', 'openSettings', 'renderAll']) {
+      if (typeof this[k] !== 'function') continue;
+      const f = this[k].bind(this); this[k] = (...args) => pTime(k, () => f(...args));
+    }
+    // native drop-down lists: while one is open the picture runs at ≤ 30 fps and the small previews pause, so the
+    // list opens and scrolls without lag
+    const isSel = (e) => e.target && e.target.tagName === 'SELECT';
+    document.addEventListener('pointerdown', (e) => { if (isSel(e)) this.menuOpen = performance.now(); }, true);
+    document.addEventListener('focusin', (e) => { if (isSel(e)) this.menuOpen = performance.now(); }, true);
+    for (const ev of ['change', 'focusout', 'keydown']) document.addEventListener(ev, (e) => { if (isSel(e) && (ev !== 'keydown' || e.key === 'Escape' || e.key === 'Enter')) this.menuOpen = 0; }, true);
     // render quality is a per-computer setting, not part of the project
     this.quality = localStorage.getItem('resonance.quality') || 'auto';
     this.autoScale = { refresh: 60, low: 0, high: 0, holdUntil: 0 };
@@ -202,11 +216,15 @@ class App {
     // frame pacing: render at most fpsCap frames per second (0 = display rate, still capped at 250).
     // While the window is hidden and nothing is sent out (output window / NDI), drop to ~8 fps.
     const idle = document.hidden && !(this.outWin && !this.outWin.closed) && !this.renderer.ndi.enabled;
-    const cap = idle ? 8 : this.fpsCap || 250;
+    if (this.menuOpen && performance.now() - this.menuOpen > 15000) this.menuOpen = 0; // closed without an event
+    const cap = idle ? 8 : this.menuOpen ? Math.min(30, this.fpsCap || 250) : this.fpsCap || 250;
     const interval = 1000 / cap;
     if (tms < this._nextT - 1.5) return;
     this._nextT = Math.max(this._nextT + interval, tms + interval * 0.5); // keeps an even rhythm, no drift
-    try { this.tick(tms); } catch (e) { console.error(e); }
+    const gap = this._lastTms ? tms - this._lastTms : 16.7; this._lastTms = tms;
+    frameBegin();
+    try { this.tick(tms); } catch (e) { console.error(e); perfEvent('error', String(e?.message || e).slice(0, 200), 0, true); }
+    frameEnd(gap);
   }
 
   tick(tms) {
@@ -245,7 +263,7 @@ class App {
     } else this.renderer.compPreview = null;
     // preview screen (next to the output, or floating in the node editor while editing in preview)
     const pc = $('pv-canvas');
-    if (pc.offsetParent && pc.clientWidth > 4) {
+    if (pc.offsetParent && pc.clientWidth > 4 && !this.menuOpen) {
       const dpr = window.devicePixelRatio || 1;
       const w = Math.max(1, Math.round(pc.clientWidth * dpr)), hh = Math.max(1, Math.round(pc.clientHeight * dpr));
       if (pc.width !== w || pc.height !== hh) { pc.width = w; pc.height = hh; }
@@ -256,7 +274,7 @@ class App {
     // small previews in the layer list
     const views = this._deckViews || (this._deckViews = []);
     views.length = 0;
-    if (this.deckCanvas?.size) for (const [D, cv] of this.deckCanvas) {
+    if (this.deckCanvas?.size && !this.menuOpen) for (const [D, cv] of this.deckCanvas) {
       if (!cv.isConnected || !cv.offsetParent || !this.project.layers.includes(D)) continue;
       const w = Math.max(1, Math.round(cv.clientWidth)), hh = Math.max(1, Math.round(cv.clientHeight));
       if (cv.width !== w || cv.height !== hh) { cv.width = w; cv.height = hh; }
@@ -275,6 +293,11 @@ class App {
 
     // UI: sliders, meters, editors refresh at ~30 fps; the picture itself runs at the full frame rate
     const uiFrame = (this._uiN = (this._uiN + 1) % (this.fps > 45 ? 2 : 1)) === 0;
+    const uk = pBegin('UI refresh (sliders, meters, editors)');
+    try { this.uiTick(a, uiFrame, rawDt, now); } finally { pEnd(uk); }
+  }
+
+  uiTick(a, uiFrame, rawDt, now) {
     if (uiFrame) updateLive();
     this._fpsAcc += rawDt; this._fpsN++;
     if (this._fpsAcc > 0.5) {
@@ -601,6 +624,8 @@ class App {
     $('btn-ndi').onclick = () => this.toggleNdi();
     $('btn-output').onclick = (e) => this.outputMenu(e.currentTarget);
     $('btn-settings').onclick = () => this.openSettings();
+    $('fps').onclick = () => this.openPerf();
+    $('fps').style.cursor = 'pointer'; $('fps').title = 'Performance: what each part costs, slow frames, log';
     $('modal-close').onclick = () => this.closeModal();
     $('modal').addEventListener('pointerdown', (e) => { if (e.target.id === 'modal') this.closeModal(); });
 
@@ -1801,6 +1826,47 @@ class App {
       ta, status,
     ]);
     ta.focus();
+  }
+
+  // ------------------------------------------------------- performance window (click the fps)
+  openPerf() {
+    const fmt = (v) => (v >= 10 ? v.toFixed(0) : v.toFixed(2));
+    const head = h('div', { class: 'perf-head' });
+    const table = h('div', { class: 'perf-table' });
+    const hitches = h('div', { class: 'perf-list' });
+    const events = h('div', { class: 'perf-list' });
+    const bar = (v, max, cls) => h('span', { class: 'perf-bar ' + cls }, h('i', { style: `width:${Math.min(100, (v / Math.max(0.5, max)) * 100)}%` }));
+    const draw = () => {
+      if (!body.isConnected) { clearInterval(timer); return; }
+      const F = perf.frame;
+      head.innerHTML = '';
+      head.append(h('b', {}, `${F.fps.toFixed(0)} fps`), ` · frame ${F.interval.toFixed(1)} ms · CPU ${F.cpu.toFixed(1)} ms`,
+        perf.gpuOk ? ` · GPU ${F.gpu.toFixed(1)} ms` : ' · GPU time: not available on this driver', h('div', { class: 'dim' }, perf.gpuName || ''));
+      const rows = topParts(30), max = Math.max(1, ...rows.map(([, s]) => Math.max(s.cpu, s.gpu)));
+      table.innerHTML = '';
+      table.append(h('div', { class: 'perf-row th' }, h('span', {}, 'Part of the frame'), h('span', {}, 'CPU ms'), h('span', {}, 'GPU ms')));
+      for (const [k, st] of rows) table.append(h('div', { class: 'perf-row' }, h('span', { class: 'pn', title: k }, k),
+        h('span', {}, bar(st.cpu, max, 'cpu'), fmt(st.cpu), h('em', {}, ' max ' + fmt(st.cpuMax))), h('span', {}, st.gpuN ? [bar(st.gpu, max, 'gpu'), fmt(st.gpu)] : '–')));
+      hitches.innerHTML = '';
+      const hl = perf.hitches.slice(-12).reverse();
+      if (!hl.length) hitches.append(h('div', { class: 'dim' }, 'No slow frames so far.'));
+      for (const x of hl) hitches.append(h('div', { class: 'perf-item' }, h('b', { class: x.ms > 250 ? 'hot' : 'warm' }, `${x.t}  ${x.ms} ms`),
+        ` CPU ${x.cpu} · ${x.top.slice(0, 3).map(([l, m]) => `${l} ${m}`).join(', ')}`, x.ev.length ? h('div', { class: 'dim' }, x.ev.slice(0, 4).join(' | ')) : ''));
+      events.innerHTML = '';
+      const el = perf.events.filter((e) => e.kind !== 'alloc' || e.ms > 5).slice(-14).reverse();
+      if (!el.length) events.append(h('div', { class: 'dim' }, 'Nothing yet.'));
+      for (const e of el) events.append(h('div', { class: 'perf-item' }, h('b', {}, `${e.t} [${e.kind}]`), ' ' + e.text + (e.ms ? ` · ${e.ms} ms` : '')));
+    };
+    const copy = h('button', { onclick: async () => { try { await navigator.clipboard.writeText(reportText()); copy.textContent = 'Copied ✓'; } catch (_) { copy.textContent = 'Copy failed'; } setTimeout(() => (copy.textContent = 'Copy report'), 1500); } }, 'Copy report');
+    const save = h('button', { onclick: () => { const t = reportText(); if (native?.perfSaveReport) native.perfSaveReport(t); else { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], { type: 'text/plain' })); a.download = 'resonance-performance.txt'; a.click(); } } }, 'Save report…');
+    const folder = native?.perfReveal ? h('button', { onclick: () => { perfFlush(); native.perfReveal(); } }, 'Open log folder') : null;
+    const body = h('div', { class: 'perf' }, head,
+      h('div', { class: 'hint' }, 'Every part of a frame with what it costs on the processor (CPU) and on the graphics card (GPU, sampled in turn). Slow frames are kept with what ran in them, and everything goes to a log file. To find a freeze: leave this open or save the report after it happens and send it.'),
+      h('div', { class: 'group' }, copy, save, folder), table,
+      h('h4', {}, 'Slow frames (newest first)'), hitches, h('h4', {}, 'Events: shader compiles, new simulations, UI, GPU'), events);
+    this.openModal('Performance', [body]);
+    draw();
+    const timer = setInterval(draw, 700);
   }
 
   openModal(title, children) {

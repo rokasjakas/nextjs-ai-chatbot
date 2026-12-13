@@ -263,7 +263,7 @@ export class NodeEditor {
         }
         box.append(row);
       });
-      if (def.multi) {
+      if (def.multi && def.multi.min < def.multi.max) {
         const add = h('button', { class: 'ne-mini', title: 'Add an input', disabled: n.inputCount >= def.multi.max }, '+ input');
         const rem = h('button', { class: 'ne-mini', title: 'Remove the last input', disabled: n.inputCount <= def.multi.min }, '−');
         add.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -755,7 +755,7 @@ export class NodeEditor {
     const def = n.def;
     const body = [];
     if (def.help) body.push(h('div', { class: 'hint' }, def.help));
-    if (def.multi) {
+    if (def.multi && def.multi.min < def.multi.max) {
       body.push(field('Inputs', h('div', { class: 'group' },
         h('button', { class: 'small', disabled: n.inputCount <= def.multi.min, onclick: () => this.setInputs(n, n.inputCount - 1) }, '−'),
         h('span', {}, String(n.inputCount)),

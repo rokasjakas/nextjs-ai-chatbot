@@ -432,8 +432,38 @@ app.on('second-instance', (_e, argv) => {
   if (mainWin) { if (mainWin.isMinimized()) mainWin.restore(); mainWin.focus(); if (p) mainWin.webContents.send('show:open-file', p); }
 });
 
+// ------------------------------------------------- performance log ---
+// <user data>/logs/perf-YYYY-MM-DD.log: slow frames, shader compiles, GPU resets… (the renderer sends batches)
+const logsDir = () => { const d = path.join(app.getPath('userData'), 'logs'); fs.mkdirSync(d, { recursive: true }); return d; };
+const perfFile = () => path.join(logsDir(), `perf-${new Date().toISOString().slice(0, 10)}.log`);
+function perfAppend(txt) {
+  try {
+    const f = perfFile();
+    let size = 0; try { size = fs.statSync(f).size; } catch (_) {}
+    if (size > 20 * 1048576) return; // a day's file stops at 20 MB
+    fs.appendFileSync(f, txt);
+  } catch (_) {}
+}
+function perfCleanup() {
+  try { const d = logsDir(); for (const n of fs.readdirSync(d)) { const p = path.join(d, n); if (/^perf-.*\.log$/.test(n) && Date.now() - fs.statSync(p).mtimeMs > 14 * 864e5) fs.unlinkSync(p); } } catch (_) {}
+}
+const stampNow = () => new Date().toISOString().replace('T', ' ').slice(0, 23);
+ipcMain.on('perf:log', (_e, txt) => { if (typeof txt === 'string') perfAppend(txt); });
+ipcMain.handle('perf:reveal', () => { const f = perfFile(); if (fs.existsSync(f)) shell.showItemInFolder(f); else shell.openPath(logsDir()); return true; });
+ipcMain.handle('perf:save-report', async (_e, txt) => {
+  const r = await dialog.showSaveDialog(mainWin, { defaultPath: `resonance-performance-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.txt`, filters: [{ name: 'Text', extensions: ['txt'] }] });
+  if (r.canceled || !r.filePath) return null;
+  fs.writeFileSync(r.filePath, txt, 'utf8'); return r.filePath;
+});
+// the graphics process crashing / being reset is the usual cause of a full freeze: keep it in the log
+app.on('child-process-gone', (_e, d) => perfAppend(`${stampNow()}  [main] ${d.type} process gone: ${d.reason} (exit ${d.exitCode})${d.name ? ' ' + d.name : ''}\n`));
+app.on('render-process-gone', (_e, _wc, d) => perfAppend(`${stampNow()}  [main] renderer gone: ${d.reason} (exit ${d.exitCode})\n`));
+
 app.whenReady().then(() => {
   registerAppProtocol();
+  perfCleanup();
+  perfAppend(`${stampNow()}  [main] start ${app.getVersion()} · ${process.platform} ${require('os').release()} · ${require('os').cpus()[0]?.model || ''} · RAM ${(require('os').totalmem() / 1073741824).toFixed(0)} GB · GPU features ${JSON.stringify(app.getGPUFeatureStatus())}\n`);
+  app.getGPUInfo('basic').then((g) => perfAppend(`${stampNow()}  [main] GPU devices ${JSON.stringify((g.gpuDevice || []).map((d) => ({ vendor: d.vendorId, device: d.deviceId, active: d.active, driver: d.driverVersion })))}\n`)).catch(() => {});
   const ses = session.defaultSession;
   ses.setPermissionRequestHandler((_wc, permission, cb) => {
     cb(['media', 'midi', 'midiSysex', 'display-capture', 'fullscreen'].includes(permission));

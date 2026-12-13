@@ -233,7 +233,7 @@ for (const e of EFFECTS) {
   IMAGE_NODES.push({ type: 'fx:' + e.id, cat: 'Filter', label: e.name, inputs: ['in'], params: [...e.params, { key: 'fxOpacity', label: 'Opacity', min: 0, max: 1, value: 1 }], fs: FX_PRELUDE + e.frag, fx: true, vcol: !!e.vcol, feedback: !!e.feedback, frames: !!e.frames, overlay: e.overlay, texts: e.texts });
 }
 IMAGE_NODES.push({
-  type: 'output', cat: null, label: 'Output', inputs: ['in'], params: [], multi: { min: 1, max: 8 },
+  type: 'output', cat: null, label: 'Output', inputs: ['in 1'], params: [], multi: { min: 8, max: 8 },
   // several inputs are layered over each other (first = bottom)
   // each input can blend in its own way (the blend mode of the patch fader its node is on)
   frag: `uniform int uModes[8];

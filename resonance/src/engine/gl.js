@@ -1,4 +1,5 @@
 // Minimal WebGL2 helpers
+import { perfEvent } from './perf.js';
 export const FULLSCREEN_VS = `#version 300 es
 in vec2 aPos;
 out vec2 vUv;
@@ -18,10 +19,19 @@ export function compile(gl, type, src, label = '') {
 
 // Programs can compile in the background (KHR_parallel_shader_compile): nothing blocks until ready() is asked
 // and says the driver is done. Without the extension (or with async = false) they are checked immediately.
+// Inside deferCompile(fn) every program is left compiling in the background: the caller waits with pending().
 const parallelExt = new WeakMap();
+let collecting = null;
+export function deferCompile(fn) {
+  const prev = collecting; collecting = [];
+  try { const obj = fn(); return { obj, progs: collecting }; } finally { collecting = prev; }
+}
+// true while one of the programs is still compiling (throws if one failed)
+export function pending(progs) { for (const p of progs) if (!p.ready()) return true; return false; }
 export class Program {
   constructor(gl, vs, fs, label = '', async = false) {
     this.gl = gl;
+    this._t0 = performance.now();
     if (!parallelExt.has(gl)) parallelExt.set(gl, gl.getExtension('KHR_parallel_shader_compile'));
     this.ext = parallelExt.get(gl);
     const p = gl.createProgram();
@@ -38,6 +48,7 @@ export class Program {
     this.label = label;
     this.ok = false;
     this.error = null;
+    if (collecting && this.ext) { collecting.push(this); return; }
     if (!async || !this.ext) this._finish();
   }
   // true when usable; false while the driver is still compiling; throws if the shader has an error
@@ -50,7 +61,11 @@ export class Program {
   }
   _finish() {
     const gl = this.gl;
-    if (!gl.getProgramParameter(this.p, gl.LINK_STATUS)) {
+    const tb = performance.now();
+    const linked = gl.getProgramParameter(this.p, gl.LINK_STATUS);
+    const blocked = performance.now() - tb, total = performance.now() - this._t0;
+    if (blocked > 8 || total > 120) perfEvent('compile', `shader "${this.label || '?'}" ready after ${total.toFixed(0)} ms, blocked the frame ${blocked.toFixed(0)} ms`, blocked);
+    if (!linked) {
       let msg = '';
       if (!gl.getShaderParameter(this._v, gl.COMPILE_STATUS)) msg = `Shader compile error (${this.label}:vs):\n${gl.getShaderInfoLog(this._v)}`;
       else if (!gl.getShaderParameter(this._f, gl.COMPILE_STATUS)) msg = `Shader compile error (${this.label}:fs):\n${gl.getShaderInfoLog(this._f)}`;
@@ -62,7 +77,7 @@ export class Program {
     gl.deleteShader(this._v); gl.deleteShader(this._f);
     this.ok = true;
   }
-  use() { this.gl.useProgram(this.p); return this; }
+  use() { if (!this.ok) { if (this.error) throw this.error; this._finish(); } this.gl.useProgram(this.p); return this; }
   u(name) {
     let l = this.loc.get(name);
     if (l === undefined) { l = this.gl.getUniformLocation(this.p, name); this.loc.set(name, l); }
@@ -117,6 +132,7 @@ export class FBO {
   resize(w, h) {
     const gl = this.gl;
     if (this.w === w && this.h === h) return;
+    if (this.tex) perfEvent('alloc', `buffer ${this.w}×${this.h} → ${w}×${h}`);
     this.dispose();
     this.w = w;
     this.h = h;

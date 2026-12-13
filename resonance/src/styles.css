@@ -201,14 +201,15 @@ body.mode-nodes #pane-output { position: absolute; right: 22px; bottom: 22px; wi
 .is-output .ne-head { background: linear-gradient(90deg, #3ddc9733, transparent); }
 .ne-prev { display: block; width: 100%; height: auto; aspect-ratio: 16/9; background: #000; }
 .ne-inputs, .ne-params { padding: 3px 0; }
-.ne-row { position: relative; display: flex; align-items: center; gap: 6px; height: 16px; padding: 0 8px 0 12px; font-size: 10px; color: var(--dim); }
+.ne-row { position: relative; display: flex; align-items: center; gap: 6px; height: 20px; padding: 0 8px 0 12px; font-size: 10px; color: var(--dim); }
 .ne-row .pl { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ne-row .pbar { width: 60px; height: 4px; background: #0d0d0d; border-radius: 2px; overflow: hidden; }
 .ne-row .pbar i { display: block; height: 100%; background: #ffffff99; }
 .ne-row .pbar i.live { background: #b9d7ee; }
-.ne-port { position: absolute; width: 11px; height: 11px; border-radius: 50%; border: 2px solid #0c0c0c; cursor: crosshair; z-index: 3; }
-.ne-port.in { left: -6px; }
-.ne-port.out { right: -6px; top: 50%; transform: translateY(-50%); }
+.ne-port { position: absolute; width: 15px; height: 15px; border-radius: 50%; border: 2px solid #0c0c0c; cursor: crosshair; z-index: 3; }
+.ne-port::after { content: ''; position: absolute; inset: -8px; border-radius: 50%; } /* bigger invisible grab / drop area */
+.ne-port.in { left: -8px; }
+.ne-port.out { right: -8px; top: 50%; transform: translateY(-50%); }
 .ne-port.image { background: #ffffff; }
 .ne-port.value { background: #b9d7ee; }
 .ne-port:hover { box-shadow: 0 0 0 3px #ffffff55; }
@@ -732,3 +733,20 @@ input[type=range] { min-width: 0; }
 .ne-hoverpv{position:fixed;z-index:9999;background:#111;border:1px solid #444;border-radius:6px;padding:6px;box-shadow:0 6px 24px #000a;pointer-events:none}
 .ne-hoverpv canvas{display:block;width:320px;height:180px;background:#000;border-radius:3px}
 .ne-hoverpv-l{font-size:11px;color:#ccc;margin-top:4px}
+
+/* performance window */
+.perf { display: flex; flex-direction: column; gap: 8px; min-width: 760px; font-size: 11px; }
+.perf-head b { font-size: 14px; }
+.perf-table { display: flex; flex-direction: column; border: 1px solid #222; border-radius: 4px; max-height: 340px; overflow: auto; }
+.perf-row { display: grid; grid-template-columns: 1fr 170px 130px; gap: 8px; padding: 3px 8px; align-items: center; border-bottom: 1px solid #1a1a1a; }
+.perf-row.th { color: var(--dim); position: sticky; top: 0; background: #111; }
+.perf-row .pn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.perf-row em { color: var(--dim); font-style: normal; }
+.perf-bar { display: inline-block; width: 50px; height: 5px; background: #0d0d0d; border-radius: 3px; overflow: hidden; margin-right: 6px; vertical-align: middle; }
+.perf-bar i { display: block; height: 100%; }
+.perf-bar.cpu i { background: #7ec8ff; }
+.perf-bar.gpu i { background: #ff9a5a; }
+.perf-list { display: flex; flex-direction: column; gap: 3px; max-height: 170px; overflow: auto; }
+.perf-item b.hot { color: #ff6b5a; }
+.perf-item b.warm { color: #ffc24a; }
+.perf h4 { margin: 6px 0 0; font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: 0.06em; }
