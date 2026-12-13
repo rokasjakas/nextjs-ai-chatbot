@@ -48,6 +48,7 @@ export class Param {
     // slider changes how fast things go without the picture jumping (uTime*speed would jump).
     this.integrate = !!def.integrate;
     this.sec = def.sec || null; // a section title shown above this parameter (long generator panels)
+    this.secFold = !!def.secFold; this.look = !!def.look; // look params: a folded section, kept off node cards
     this.localColor = !!def.localColor; // a colour of one element only: no whole-output saturation / brightness partners
     this.models = def.models || null; // only for these 3D models (the generator's "model" parameter): hidden otherwise
     // motion: a position / angle. It gets a companion "speed" slider that keeps moving / spinning it (wraps around).

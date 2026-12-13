@@ -1,6 +1,7 @@
 // Layer + clip model. A layer has a row of clips (Resolume style); the active clip is its source.
 import { makeParams, paramsToJSON, disposeParams } from './params.js';
 import { GENERATOR_MAP } from './generators.js';
+import { LOOK_PARAMS } from './look.js';
 import { EFFECT_MAP } from './effects.js';
 import { Patch } from './nodes.js';
 
@@ -59,8 +60,8 @@ const VIDEO_CUT = [
 export const AUTO_ADVANCE = [[0, 'Off'], [1, 'Every bar'], [2, 'Every 2 bars'], [3, 'Every 4 bars'], [4, 'Every 8 bars'], [5, 'On drop'], [6, 'Random, every 4 bars']];
 
 export function sourceParamDefs(desc) {
-  if (desc.type === 'generator') return [...SOURCE_COMMON, ...(GENERATOR_MAP[desc.genId]?.params || [])];
-  if (desc.type === 'shader') return [...SOURCE_COMMON, ...parseShaderParams(desc.code || '')];
+  if (desc.type === 'generator') return [...SOURCE_COMMON, ...(GENERATOR_MAP[desc.genId]?.params || []), ...LOOK_PARAMS];
+  if (desc.type === 'shader') return [...SOURCE_COMMON, ...parseShaderParams(desc.code || ''), ...LOOK_PARAMS];
   if (desc.type === 'patch') return SOURCE_COMMON;
   if (desc.type === 'video') return [...MEDIA_COMMON, ...VIDEO_CUT];
   return MEDIA_COMMON.slice(0, 1);

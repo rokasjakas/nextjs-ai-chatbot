@@ -282,7 +282,7 @@ export class NodeEditor {
       val = { i: h('i'), t: h('span') };
       el.append(h('div', { class: 'ne-val' }, h('div', { class: 'bar' }, val.i), val.t));
     }
-    const plist = def.params.filter((p) => !p.options);
+    const plist = def.params.filter((p) => !p.options && !p.look);
     if (plist.length) {
       const box = h('div', { class: 'ne-params' });
       for (const pd of plist) {
@@ -768,14 +768,26 @@ export class NodeEditor {
     for (const [k, label] of def.colors) {
       body.push(field(label, h('input', { type: 'color', value: n.colors[k], oninput: (e) => { n.colors[k] = e.target.value; } })));
     }
+    let secBody = null, secName = null;
+    const closed = this.app._secClosed || (this.app._secClosed = new Set()), seen = this.app._secSeen || (this.app._secSeen = new Set());
     for (const pd of def.params) {
       const p = n.params[pd.key];
       if (!shownParam(p, n.params)) continue;
+      if (p.sec && p.sec !== secName) {   // sections (the Look block starts folded)
+        secName = p.sec;
+        const id = (p.look ? '' : def.type) + ':' + p.sec;
+        if (p.secFold && !seen.has(id)) { seen.add(id); closed.add(id); }
+        const open = !closed.has(id), sb = h('div', { class: 'psec-body' + (open ? '' : ' hidden') });
+        const head = h('div', { class: 'psec-head' }, (open ? '▾ ' : '▸ ') + p.sec);
+        head.onclick = () => { const o = closed.has(id); if (o) closed.delete(id); else closed.add(id); sb.classList.toggle('hidden', !o); head.textContent = (o ? '▾ ' : '▸ ') + p.sec; };
+        body.push(head, sb); secBody = sb;
+      }
+      const tgt = secBody ? { push: (...x) => secBody.append(...x) } : body;
       const l = patch.linkTo(n.id, 'p:' + pd.key);
-      body.push(paramControl(p, this.app, pd.key === 'model' ? { onchange: () => this.app.renderInspector() } : undefined));
+      tgt.push(paramControl(p, this.app, pd.key === 'model' ? { onchange: () => this.app.renderInspector() } : undefined));
       if (l) {
         const src = patch.nodes.get(l.from);
-        body.push(h('div', { class: 'linked' }, '⟵ driven by ' + (src ? src.label : '?'),
+        tgt.push(h('div', { class: 'linked' }, '⟵ driven by ' + (src ? src.label : '?'),
           h('button', { class: 'small', onclick: () => { patch.disconnect(n.id, 'p:' + pd.key); this.app.renderInspector(); } }, 'unlink')));
       }
     }

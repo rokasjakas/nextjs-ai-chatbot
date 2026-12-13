@@ -3,6 +3,7 @@ import { Program, FBO, createQuad, createTexture, FULLSCREEN_VS, deferCompile, p
 import { perfEvent, pBegin, pEnd } from './perf.js';
 import { PRELUDE, GENERATOR_MAP, TEST_PATTERN, genHSB, genHSBList } from './generators.js';
 import { FX_PRELUDE } from './effects.js';
+import { lookActive, lookProgram, lookUniforms } from './look.js';
 import { SPECTRUM_BINS } from './audio.js';
 import { parseShaderParams } from './layers.js';
 import { buildSliceMesh, polyUniform, MAX_POLY } from './mapping.js';
@@ -674,6 +675,7 @@ export class Renderer {
         if (layer.patch) this.renderPatch(layer, st, a, m);
       } else if (c.type === 'generator' && GENERATOR_MAP[c.genId]?.particles) {
         this.renderSwarm(layer, src, a, m, dt);
+        this.applyLook(src, (k) => layer.sourceParams[k]?.evaluate(m), layer.time, a);
       } else if (c.type === 'generator' || c.type === 'shader') {
         let p, defs;
         if (c.type === 'generator') { const g = GENERATOR_MAP[c.genId]; if (!g) return null; p = this.genProgram(c.genId); defs = g.params; }
@@ -685,6 +687,7 @@ export class Renderer {
         this.setAudioUniforms(p, a);
         this.quad.draw();
         if (c.type === 'generator') this.applyGenColors(src, layer.sourceParams, m);
+        this.applyLook(src, (k) => layer.sourceParams[k]?.evaluate(m), layer.time, a);
         if (layer.error && c.type === 'shader') layer.error = null;
       } else {
         const md = this.media.get(layer.uid);
@@ -921,6 +924,20 @@ void main(){ vec4 c = texture(uTex, vUv); vec3 o = c.rgb;
     if (n > 1) return this.applyColors(fbo, params, m);
     const hsb = genHSB(params, m, this._hsb || (this._hsb = [1, 1])); this.applyHSB(fbo, hsb[0], hsb[1]);
   }
+  // the Look pass (colour mode, grain, spikes, deform… on every generator). val(key) = value of a look param.
+  applyLook(fbo, val, t, a) {
+    if (!lookActive(val)) return;
+    const gl = this.gl;
+    this.lookP = lookProgram(gl, this.lookP);
+    const tmp = this._hsbTmp && this._hsbTmp.format === fbo.format ? this._hsbTmp : (this._hsbTmp?.dispose(), this._hsbTmp = new FBO(gl, fbo.w, fbo.h, fbo.format));
+    tmp.resize(fbo.w, fbo.h);
+    this.drawCopyAlpha(fbo.tex, tmp);
+    fbo.bind();
+    const { U, C } = lookUniforms(val);
+    this.lookP.use().tex('uTex', 0, tmp.tex).fv('uL', U).v3('uLC', C).f2('uRes', fbo.w, fbo.h).f1('uTime', t)
+      .f1('uBass', a.bass).f1('uKick', a.kickT ?? 9).f1('uBeats', (a.clock || 0) % 4096);
+    this.quad.draw();
+  }
   // black background → transparent: the brightest channel becomes the coverage (premultiplied, so the picture over
   // black is unchanged while dark parts let the nodes / layers below show through)
   keyBlackFbo(fbo) {
@@ -997,7 +1014,7 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
         for (const d of def.params) prm[d.key] = P.paramValue(n, d.key, m);
         const err = this.particleStep(def.genId, ns, prm, 1, ns.fbo, a, this._dt || 1 / 60, layer.time);
         if (err) (layer.nodeErrors ||= {})[n.id] = err;
-        else this.applyColors(ns.fbo, n.params, m);
+        else { this.applyColors(ns.fbo, n.params, m); this.applyLook(ns.fbo, (k) => n.params[k] && P.paramValue(n, k, m), layer.time, a); }
         if (n.params.bgAlpha?.value >= 0.5) this.keyBlackFbo(ns.fbo);
         if (fl < 0.999) this.scaleFbo(ns.fbo, fl);
         continue;
@@ -1049,7 +1066,7 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
         ns.ring.bind(p, 11);
       }
       this.quad.draw();
-      if (def.genFrag) { this.applyGenColors(ns.fbo, n.params, m); if (n.params.bgAlpha?.value >= 0.5) this.keyBlackFbo(ns.fbo); }
+      if (def.genFrag) { this.applyGenColors(ns.fbo, n.params, m); this.applyLook(ns.fbo, (k) => n.params[k] && P.paramValue(n, k, m), layer.time, a); if (n.params.bgAlpha?.value >= 0.5) this.keyBlackFbo(ns.fbo); }
       if (def.feedback) this.drawCopyAlpha(ns.fbo.tex, ns.hist);
       if (def.fx) {   // effect node opacity: mix the untouched input back in
         const w = Math.max(0, Math.min(1, P.paramValue(n, 'fxOpacity', m)));

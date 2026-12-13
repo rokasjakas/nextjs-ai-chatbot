@@ -87,11 +87,23 @@ export class CompNodes {
     if (n) {
       params.append(h('div', { class: 'cn-ptitle' }, h('span', { class: 'cn-dot', style: 'background:' + (CAT_COLORS[n.def.cat] || '#999') }), n.label));
       for (const [k, label] of n.def.colors) params.append(field(label, h('input', { type: 'color', value: n.colors[k], oninput: (e) => { n.colors[k] = e.target.value; } })));
+      let sb = null, sn = null;
+      const closed = this.app._secClosed || (this.app._secClosed = new Set()), seen = this.app._secSeen || (this.app._secSeen = new Set());
       for (const pd of n.def.params) {
-        if (!shownParam(n.params[pd.key], n.params)) continue;
-        params.append(paramControl(n.params[pd.key], this.app, pd.key === 'model' ? { onchange: () => this.sync(true) } : undefined));
+        const q = n.params[pd.key];
+        if (!shownParam(q, n.params)) continue;
+        if (q.sec && q.sec !== sn) {   // folding sections (Look starts folded)
+          sn = q.sec;
+          const id = (q.look ? '' : n.def.type) + ':' + q.sec;
+          if (q.secFold && !seen.has(id)) { seen.add(id); closed.add(id); }
+          const open = !closed.has(id), b = h('div', { class: 'psec-body' + (open ? '' : ' hidden') });
+          const head = h('div', { class: 'psec-head' }, (open ? '▾ ' : '▸ ') + q.sec);
+          head.onclick = () => { const o = closed.has(id); if (o) closed.delete(id); else closed.add(id); b.classList.toggle('hidden', !o); head.textContent = (o ? '▾ ' : '▸ ') + q.sec; };
+          params.append(head, b); sb = b;
+        }
+        (sb || params).append(paramControl(n.params[pd.key], this.app, pd.key === 'model' ? { onchange: () => this.sync(true) } : undefined));
         const l = P.linkTo(n.id, 'p:' + pd.key);
-        if (l) { const src = P.nodes.get(l.from); params.append(h('div', { class: 'linked' }, '⟵ driven by ' + (src ? src.label : '?'))); }
+        if (l) { const src = P.nodes.get(l.from); (sb || params).append(h('div', { class: 'linked' }, '⟵ driven by ' + (src ? src.label : '?'))); }
       }
       if (!n.def.params.length && !n.def.colors.length) params.append(h('div', { class: 'hint' }, 'This node has no parameters.'));
     } else {

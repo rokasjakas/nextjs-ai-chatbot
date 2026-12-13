@@ -1779,7 +1779,9 @@ class App {
       if (!shownParam(p, l.sourceParams)) continue;
       if (p.sec && p.sec !== secName) {
         secName = p.sec;
-        const id = (gdef ? gdef.id : '') + ':' + p.sec, open = !this._secClosed.has(id);
+        const id = (p.look ? '' : gdef ? gdef.id : '') + ':' + p.sec;
+        if (p.secFold && !(this._secSeen ||= new Set()).has(id)) { this._secSeen.add(id); this._secClosed.add(id); }   // Look sections start folded
+        const open = !this._secClosed.has(id);
         secBody = h('div', { class: 'psec-body' + (open ? '' : ' hidden') });
         const head = h('div', { class: 'psec-head' }, (open ? '▾ ' : '▸ ') + p.sec);
         head.onclick = () => { const o = this._secClosed.has(id); if (o) this._secClosed.delete(id); else this._secClosed.add(id); secBody2.classList.toggle('hidden', !o); head.textContent = (o ? '▾ ' : '▸ ') + p.sec; };

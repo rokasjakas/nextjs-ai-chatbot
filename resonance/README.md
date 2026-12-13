@@ -224,6 +224,8 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Importuoti modeliai talpinami pagal didžiausią matmenį (ilgi gyvūnai nebeiškrenta iš kadro)
 - Importuojant 3D modelį automatiškai pašalinamas fonas (dangaus / fono sfera, studijos fonas, didžiulės grindys) – anksčiau toks modelis atrodydavo kaip rutulys. Išjungiama varnele „Remove the background“
 - Animuoti modeliai 3D Object Engine'e daug greitesni: animacijos poza perduodama vaizdo plokštei tekstūra (~1,4 MB per kadrą vietoje ~12 MB), procesoriaus laikas kadrui sumažėjo apie 4 kartus
+- Naujas generatorius **Op-Art Club**: klubinė op-art vizualika (veidrodiniai brūkšniai, ištepti blokai, banguojantis tinklelis, raibuliuojantys žiedai, tekančios linijos, koraliniai blokai, Auto kaita pagal ritmą), 3 spalvų gradientas, grain, spalvų išsiskyrimas, kick kirpimai
+- **Look** blokas kiekviename generatoriuje (sluoksnyje ir node'e, pradžioje suskleistas): spalvų režimas (gradientas iš 3 spalvų, duotonas, tonavimas, invertavimas, nespalvotas), atspalvio poslinkis, sotis, kontrastas, ekspozicija, posterizacija, grain, deform, spikes, banga, veidrodis / kaleidoskopas, pikseliavimas, blokų glitch pagal ritmą, juostų poslinkis, RGB split, scanlines, vinjetė, reakcija į garsą. Kol viskas numatyta, nieko nekainuoja
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**
