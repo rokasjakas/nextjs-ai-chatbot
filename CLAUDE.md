@@ -129,3 +129,8 @@
   pickups: the history lines of `rtHistDiff` → `eqcRt`); the record keeps `eqcId` + `eqcMsg`; „💬 Chate“ = `eqcOpen`.
 - Chat sidebar sections (Kanalai, eqc, evyYYYY, ppl, dm) are reordered by dragging (v907): `chatSecOrdered` + `makeSortable` on `.sk-scroll`
   (items skipped, so only the heading drags), order in pref `chatSecs`; a key missing from the saved order keeps its place after its default predecessor.
+- Negrąžinti / trūkstami daiktai + „Dingę daiktai“ (v908): grąžinant išdavimą (`hvReturnModal`, units per `hvRetItems`) or preparing a
+  pickup's return (`rtReturnPrep` → `rtMissModal`) the short units make a NEW record in the same list (`kind:'missing'`, `missingOf`;
+  parent `missingId`) with `resp` member ids (picker `respWire`), a task for them (`missTask`; later-added people via `missRespChanged`);
+  „Grąžinta“ on it → `missResolved` (tasks off, linked lost items → Rasta). Missing handovers need no photos / signatures.
+  Tab `lost` (Sandėlis, `renderLostTab`, `LOST`, table `lost_items` – `supabase/sql/lost_items.sql`): seen by who sees Išdavimai or Paėmimai.
