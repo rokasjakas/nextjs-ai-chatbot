@@ -13,6 +13,7 @@
 // POST {action:"links"}                        the same member: the links still valid (who opened them)
 // POST {action:"rlink", rental_id}            the same member: that rental's own link (made with the rental, rental_links_auto.sql) → { url }
 //                                              – it shows only that rental and works until the rental is marked „Grąžinta“
+// POST {action:"rlinks", ids}               the same member: many rentals' links at once (the list's link icons)
 // POST {action:"revoke", id}                   the same member: the link stops working
 // POST {action:"hello", token, name}           the link: valid? (the name is remembered on the link)
 // POST {action:"list", token}                  the rentals
@@ -187,6 +188,24 @@ Deno.serve(async (req) => {
   const action = String(b.action || "");
   try {
     // ---- the app ----
+    if (action === "rlinks") {   // the list's link icons: the links of many rentals at once (made now where missing)
+      const m = await member(req);
+      if (!m) return json({ error: "Prisijunk iš naujo." }, 401);
+      const ids = (Array.isArray(b.ids) ? b.ids : []).map(String).filter(Boolean).slice(0, 300);
+      if (!ids.length) return json({ ok: true, links: {} });
+      const inl = enc(`(${ids.map((x) => `"${x.replace(/"/g, "")}"`).join(",")})`);
+      let rows = await db<{ rental_id: string; token: string | null }[]>(`rental_links?select=rental_id,token&rental_id=in.${inl}`);
+      const have = new Set(rows.filter((x) => x.token).map((x) => x.rental_id));
+      const miss = ids.filter((x) => !have.has(x));
+      if (miss.length) {
+        const ok = await db<{ id: string }[]>(`rentals?select=id&id=in.${enc(`(${miss.map((x) => `"${x.replace(/"/g, "")}"`).join(",")})`)}`);
+        for (const r of ok) await db("rpc/rental_link_new", { method: "POST", body: JSON.stringify({ rid: r.id }) });
+        if (ok.length) rows = await db<{ rental_id: string; token: string | null }[]>(`rental_links?select=rental_id,token&rental_id=in.${inl}`);
+      }
+      const links: Record<string, string> = {};
+      rows.forEach((x) => { if (x.token) links[x.rental_id] = `${APP}/paemimai.html#${x.token}`; });
+      return json({ ok: true, links });
+    }
     if (action === "rlink") {
       const m = await member(req);
       if (!m) return json({ error: "Prisijunk iš naujo." }, 401);
