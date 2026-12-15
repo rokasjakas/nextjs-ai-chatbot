@@ -146,3 +146,7 @@
   `rp_set_load_state` merges sorted marks per item by `sortedTs` (`rp_load_state_merge`) so writers don't erase each other.
 - Projektai tabs (v914): opened projects stay as tabs on top (`npTabsBar`, pref `npTabs`, `npTabAdd` in `npOpen`, `npTabClose`);
   `npRender` draws the list / editor and then the bar. Phones (v913): the right panel strip is hidden, the header bell `#gsdHdr` opens it.
+- Paėmimai own links (v916): every rental gets a link on insert (trigger `rentals_link_auto`, `supabase/sql/rental_links_auto.sql`,
+  `rental_links.rental_id`); `rentals-guest` action `rlink` / scoped `link()` (only that rental, until status `grazinta`); app „🔗 Nuoroda“
+  in the rental view (`rtLinkCopy`, cache `RGL`). Items ticked through a link (`okByName` „… (nuoroda)“) need a warehouse confirmation
+  (`whOk/whBy/whAt`, `rtWhHtml`, `data-ria="whok"`, card flag `rtWhWait`).

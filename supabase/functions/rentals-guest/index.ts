@@ -11,6 +11,8 @@
 //
 // POST {action:"create"}                       member (session) who may edit Paėmimai → { url, token, expires_at }
 // POST {action:"links"}                        the same member: the links still valid (who opened them)
+// POST {action:"rlink", rental_id}            the same member: that rental's own link (made with the rental, rental_links_auto.sql) → { url }
+//                                              – it shows only that rental and works until the rental is marked „Grąžinta“
 // POST {action:"revoke", id}                   the same member: the link stops working
 // POST {action:"hello", token, name}           the link: valid? (the name is remembered on the link)
 // POST {action:"list", token}                  the rentals
@@ -43,7 +45,7 @@ async function db<T = unknown>(path: string, init: RequestInit = {}): Promise<T>
   });
   const t = await res.text();
   if (!res.ok) {
-    if (/rental_links|does not exist|schema cache/i.test(t)) throw new UserError("Nuorodos dar neparuoštos – paleisk supabase/sql/rental_links.sql.");
+    if (/rental_links|rental_link_new|does not exist|schema cache/i.test(t)) throw new UserError("Nuorodos dar neparuoštos – paleisk supabase/sql/rental_links.sql.");
     throw new Error(`Database ${res.status}: ${t.slice(0, 300)}`);
   }
   return (t ? JSON.parse(t) : null) as T;
@@ -76,12 +78,18 @@ async function member(req: Request): Promise<{ id: string; name: string } | null
 }
 
 // ---- the link ----
-type Link = { id: string; expires_at: string; revoked_at: string | null; opened: { name: string; at: string }[]; created_by_name: string };
+type Link = { id: string; expires_at: string; revoked_at: string | null; opened: { name: string; at: string }[]; created_by_name: string; rental_id: string | null };
 async function link(token: string): Promise<Link> {
   if (!token || token.length < 20) throw new UserError("Nuoroda neteisinga.");
-  const [l] = await db<Link[]>(`rental_links?select=id,expires_at,revoked_at,opened,created_by_name&token_hash=eq.${await sha(token)}`);
+  const [l] = await db<Link[]>(`rental_links?select=id,expires_at,revoked_at,opened,created_by_name,rental_id&token_hash=eq.${await sha(token)}`);
   if (!l) throw new UserError("Nuoroda neteisinga.");
   if (l.revoked_at) throw new UserError("Ši nuoroda atšaukta.");
+  if (l.rental_id) {   // one rental's own link: until that rental is returned
+    const [row] = await db<{ data: Rental }[]>(`rentals?select=data&id=eq.${enc(l.rental_id)}`);
+    if (!row?.data || row.data.deletedAt) throw new UserError("Šis paėmimas ištrintas – nuoroda nebegalioja.");
+    if (row.data.status === "grazinta") throw new UserError("Paėmimas jau grąžintas – nuoroda nebegalioja.");
+    return l;
+  }
   if (Date.parse(l.expires_at) < Date.now()) throw new UserError("Nuorodos galiojimas (48 val.) baigėsi – paprašyk naujos.");
   return l;
 }
@@ -179,6 +187,19 @@ Deno.serve(async (req) => {
   const action = String(b.action || "");
   try {
     // ---- the app ----
+    if (action === "rlink") {
+      const m = await member(req);
+      if (!m) return json({ error: "Prisijunk iš naujo." }, 401);
+      const rid = String(b.rental_id || "");
+      const r = await loadRental(rid);
+      let [l] = await db<{ token: string | null }[]>(`rental_links?select=token&rental_id=eq.${enc(rid)}`);
+      if (!l?.token) {   // made with the rental; one made before that – now
+        await db("rpc/rental_link_new", { method: "POST", body: JSON.stringify({ rid }) });
+        [l] = await db<{ token: string | null }[]>(`rental_links?select=token&rental_id=eq.${enc(rid)}`);
+        if (!l?.token) throw new Error("nuorodos sukurti nepavyko");
+      }
+      return json({ ok: true, url: `${APP}/paemimai.html#${l.token}`, expired: r.status === "grazinta" });
+    }
     if (action === "create" || action === "links" || action === "revoke") {
       const m = await member(req);
       if (!m) return json({ error: "Prisijunk iš naujo." }, 401);
@@ -188,7 +209,7 @@ Deno.serve(async (req) => {
         return json({ ok: true, token, url: `${APP}/paemimai.html#${token}`, expires_at: exp });
       }
       if (action === "links") {
-        const rows = await db<(Link & { created_at: string; token: string | null })[]>(`rental_links?select=id,created_at,expires_at,revoked_at,opened,created_by_name,token&revoked_at=is.null&expires_at=gt.${enc(new Date().toISOString())}&order=created_at.desc`);
+        const rows = await db<(Link & { created_at: string; token: string | null })[]>(`rental_links?select=id,created_at,expires_at,revoked_at,opened,created_by_name,token&revoked_at=is.null&rental_id=is.null&expires_at=gt.${enc(new Date().toISOString())}&order=created_at.desc`);
         return json({ ok: true, links: rows.map(({ token, ...l }) => ({ ...l, url: token ? `${APP}/paemimai.html#${token}` : "" })) });
       }
       await db(`rental_links?id=eq.${enc(String(b.id || ""))}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ revoked_at: new Date().toISOString() }) });
@@ -203,9 +224,10 @@ Deno.serve(async (req) => {
       return json({ ok: true, expires_at: l.expires_at, by: l.created_by_name });
     }
     if (action === "list") {
-      const rs = await rentalsNow(), names = await evNamesOf(rs);
-      return json({ ok: true, expires_at: l.expires_at, rentals: rs.map((r) => view(r, names)) });
+      const rs = l.rental_id ? [await loadRental(l.rental_id)] : await rentalsNow(), names = await evNamesOf(rs);
+      return json({ ok: true, expires_at: l.rental_id ? "" : l.expires_at, one: l.rental_id || "", rentals: rs.map((r) => view(r, names)) });
     }
+    if (l.rental_id && b.rental_id != null && String(b.rental_id) !== l.rental_id) throw new UserError("Ši nuoroda – tik vienam paėmimui.");
     if (action === "photos") {
       const r = await loadRental(String(b.rental_id || "")), p = r.photos || {};
       const groups: [string, string, Photo[]][] = [["out", "", p.out || []], ["in", "", p.in || []]];
@@ -222,7 +244,7 @@ Deno.serve(async (req) => {
         const it = r.list.find((x) => x.id === op.item_id); if (!it) throw new UserError("Daiktas nerastas – atnaujink puslapį.");
         const s = (op.set || {}) as Record<string, unknown>;
         const nm = String(it.name || "daiktas"), nv = (v: unknown) => String(v ?? "").replace(".", ","), was = { ok: !!it.ok, back: !!it.back, backQty: String(it.backQty ?? "") };
-        if ("ok" in s) { it.ok = !!s.ok; if (it.ok) { it.okByName = mark; it.okAt = now; } else { delete it.okByName; delete it.okAt; } }
+        if ("ok" in s) { it.ok = !!s.ok; if (it.ok) { it.okByName = mark; it.okAt = now; } else { delete it.okByName; delete it.okAt; delete (it as Record<string, unknown>).whOk; delete (it as Record<string, unknown>).whBy; delete (it as Record<string, unknown>).whAt; } }
         if ("okNote" in s) { const v = txt(s.okNote); if (v !== (it.okNote || "")) hist(r, mark, `${nm}: paimant – „${v || "—"}“`); it.okNote = v; }
         if ("backQty" in s) { it.backQty = num(s.backQty); if (it.backQty !== "" && !it.back) { it.back = true; it.backByName = mark; it.backAt = now; } }
         if ("back" in s) { it.back = !!s.back; if (it.back) { if (it.backQty === "" || it.backQty == null) it.backQty = it.qty; it.backByName = mark; it.backAt = now; } else { delete it.backByName; delete it.backAt; } }
