@@ -10,6 +10,7 @@
 //     the app takes it at once (realtime, ldRemote → ldMergeSorted).
 //
 // POST {action:"get", pid}          member who may edit Projektai / Krovimas → { url, expires_at, opened }
+// POST {action:"many", pids}       the same member: the links of many projects at once (the list's link icons) → { links:{pid:{url, expires_at, expired}} }
 // POST {action:"renew", pid}        the same member: a new link (the old one stops working)
 // POST {action:"hello", token, name}
 // POST {action:"list", token}       → { project:{name, from, to}, items:[{k, label, g, qty, n}] }
@@ -125,6 +126,23 @@ Deno.serve(async (req) => {
   const action = String(b.action || "");
   try {
     // ---- the app ----
+    if (action === "many") {
+      const m = await member(req);
+      if (!m) return json({ error: "Prisijunk iš naujo." }, 401);
+      const pids = (Array.isArray(b.pids) ? b.pids : []).map(String).filter(Boolean).slice(0, 400);
+      if (!pids.length) return json({ ok: true, links: {} });
+      const list = `(${pids.map((x) => `"${x.replace(/"/g, "")}"`).join(",")})`;
+      const ps = await db<Proj[]>(`rp_projects?select=id,name,date_from,date_to,is_template&is_template=eq.false&id=in.${enc(list)}`);
+      const have = await db<{ project_id: string; token: string | null }[]>(`sort_links?select=project_id,token&project_id=in.${enc(list)}`);
+      const tok: Record<string, string> = {};
+      have.forEach((l) => { if (l.token) tok[l.project_id] = l.token; });
+      const add = [];
+      for (const p of ps) if (!tok[p.id]) { const t = newToken(); tok[p.id] = t; add.push({ project_id: p.id, token_hash: await sha(t), token: t, created_by: m.id, created_by_name: m.name, created_at: new Date().toISOString(), opened: [] }); }
+      if (add.length) await db("sort_links?on_conflict=project_id", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify(add) });
+      const links: Record<string, unknown> = {};
+      ps.forEach((p) => { links[p.id] = { url: `${APP}/rusiavimas.html#${tok[p.id]}`, expires_at: p.date_to, expired: expired(p) }; });
+      return json({ ok: true, links });
+    }
     if (action === "get" || action === "renew") {
       const m = await member(req);
       if (!m) return json({ error: "Prisijunk iš naujo." }, 401);
