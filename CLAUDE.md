@@ -143,3 +143,5 @@
   `site/rusiavimas.html`), button „Nuoroda technikui“ (`sortLinkModal`, `sgCan`) in the project head and in Rūšiavimas. Valid until
   `rp_projects.date_to`; the guest can only mark sorted (`rp_sort_guest_set` → `load_state.sorted/sortedTs`, by „Vardas (nuoroda)“).
   `rp_set_load_state` merges sorted marks per item by `sortedTs` (`rp_load_state_merge`) so writers don't erase each other.
+- Projektai tabs (v914): opened projects stay as tabs on top (`npTabsBar`, pref `npTabs`, `npTabAdd` in `npOpen`, `npTabClose`);
+  `npRender` draws the list / editor and then the bar. Phones (v913): the right panel strip is hidden, the header bell `#gsdHdr` opens it.
