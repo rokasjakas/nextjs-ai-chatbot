@@ -263,12 +263,17 @@ async function logNotes(userIds: string[], p: Payload) {
   const rows = [...new Set(userIds)].map((u) => ({ user_id: u, tag: p.tag || "n-" + now, kind: p.kind ?? null, title: (p.title || "").slice(0, 300), body: (p.body || "").slice(0, 600), url: p.url || "./", created_at: now, read_at: null }));
   await db(`user_notifications?on_conflict=user_id,tag`, { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify(rows) });
 }
-async function sendTo(userIds: string[], payload: Payload, ttl = 86400, except = ""): Promise<{ sent: number; gone: number; devices?: number; stale?: number; failed?: string[] }> {
+// a phone (or tablet) – by the browser the device subscribed with
+export const isMobileSub = (s: Sub) => /iPhone|iPad|iPod|Android|Mobile/i.test(s.user_agent || "");
+// part: "computers" – only computers (no phone, no iPhone app; the bell entry is written), "phones" – only phones and the
+// iPhone app (no bell entry, no Windows app: those had it already)
+async function sendTo(userIds: string[], payload: Payload, ttl = 86400, except = "", part: "" | "computers" | "phones" = ""): Promise<{ sent: number; gone: number; devices?: number; stale?: number; failed?: string[] }> {
   if (!userIds.length) return { sent: 0, gone: 0 };
-  try { await logNotes(userIds, payload); } catch (e) { console.error("notes", (e as Error).message); }   // before user_notifications.sql the table is missing
+  if (part !== "phones") { try { await logNotes(userIds, payload); } catch (e) { console.error("notes", (e as Error).message); } }   // before user_notifications.sql the table is missing
   let subs = await db<Sub[]>(`push_subscriptions?select=*&user_id=in.${inList(userIds)}`);
   const devices = subs.length;
   if (except) subs = subs.filter((s) => s.endpoint !== except);
+  if (part) subs = subs.filter((s) => isMobileSub(s) === (part === "phones"));
   let sent = 0, gone = 0, staleN = 0;
   const failed: string[] = [];
   await Promise.all(subs.map(async (s) => {
@@ -291,8 +296,8 @@ async function sendTo(userIds: string[], payload: Payload, ttl = 86400, except =
       }
     }
   }));
-  const desktop = payload.kind === "dial" ? 0 : await toDesktop(userIds, payload);
-  const ios = await toIos(userIds, payload, ttl);
+  const desktop = payload.kind === "dial" || part === "phones" ? 0 : await toDesktop(userIds, payload);
+  const ios = part === "computers" ? 0 : await toIos(userIds, payload, ttl);
   return { sent, gone, devices, ...(staleN ? { stale: staleN } : {}), ...(desktop ? { desktop } : {}), ...(ios ? { ios } : {}), ...(failed.length ? { failed } : {}) };
 }
 
@@ -430,6 +435,17 @@ async function onMailNew(userId: string, items: { uid?: number; from?: string; s
 }
 // one notice per chat message: the database trigger (push_server.sql) and the sender's app both ask –
 // whichever comes first sends it (before push_server.sql there is no table: always sent)
+const PHONE_WAIT_MS = 60e3;
+// who still has not read the message: no read mark in that conversation after it and no own message there after it
+async function stillUnread(ids: string[], m: { conversation_id: string; created_at?: string }): Promise<Set<string>> {
+  const at = m.created_at || new Date(Date.now() - PHONE_WAIT_MS).toISOString();
+  const [reads, wrote] = await Promise.all([
+    db<{ user_id: string }[]>(`conversation_members?select=user_id&conversation_id=eq.${m.conversation_id}&user_id=in.${inList(ids)}&last_read_at=gte.${encodeURIComponent(at)}`).catch(() => []),
+    db<{ sender_id: string }[]>(`messages?select=sender_id&conversation_id=eq.${m.conversation_id}&sender_id=in.${inList(ids)}&created_at=gt.${encodeURIComponent(at)}`).catch(() => []),
+  ]);
+  const seen = new Set([...reads.map((r) => r.user_id), ...wrote.map((r) => r.sender_id)]);
+  return new Set(ids.filter((id) => !seen.has(id)));
+}
 async function claimMessage(id: string): Promise<boolean> {
   try {
     const rows = await db<{ message_id: string }[]>("message_push?on_conflict=message_id", {
@@ -486,12 +502,33 @@ async function onMessage(uid: string, messageId: string, server = false) {
   const payload: Payload = c.kind === "direct" && !thread
     ? { title: name(sender), body: text, tag: c.id, url }
     : { title: thread ? `Gija · ${where || name(sender)}` : where, body: `${name(sender)}: ${text}`, tag: thread ? "t-" + m.parent_id : c.id, url };
-  const a = await sendTo(to, payload);
   // @mentions reach the person even in a muted chat
   const mto = mentioned.filter((id) => wantsMention(byId.get(id)!.notify_prefs));
-  const b = await sendTo(mto, { title: `${name(sender)} paminėjo tave${where ? " · " + where : ""}`, body: text, tag: "m-" + m.id, url });
-  const v = await sendTo(vip, { title: `⭐ ${name(sender)}${thread ? " · gija" : ""}${where ? " · " + where : ""}`, body: text, tag: "vip-" + m.id, url });
-  return { sent: a.sent + b.sent + v.sent, gone: a.gone + b.gone + v.gone, mentioned: mto.length, vip: vip.length };
+  const jobs: [string[], Payload][] = [[to, payload],
+    [mto, { title: `${name(sender)} paminėjo tave${where ? " · " + where : ""}`, body: text, tag: "m-" + m.id, url }],
+    [vip, { title: `⭐ ${name(sender)}${thread ? " · gija" : ""}${where ? " · " + where : ""}`, body: text, tag: "vip-" + m.id, url }]];
+  // who has the app open somewhere right now (seen in the last 6 min): their computers are told at once, their phones only
+  // a minute later and only if the message is still unread – read (or answered) on the computer, the phone stays quiet
+  const all = [...new Set(jobs.flatMap((j) => j[0]))];
+  const since = new Date(Date.now() - 6 * 60e3).toISOString();
+  const active = new Set(all.length ? (await db<{ id: string }[]>(`profiles?select=id&id=in.${inList(all)}&last_seen=gte.${since}`).catch(() => [])).map((x) => x.id) : []);
+  let sent = 0, gone = 0;
+  for (const [ids, pl] of jobs) {
+    const now = ids.filter((id) => !active.has(id)), later = ids.filter((id) => active.has(id));
+    const r1 = await sendTo(now, pl), r2 = await sendTo(later, pl, 86400, "", "computers");
+    sent += r1.sent + r2.sent; gone += r1.gone + r2.gone;
+  }
+  if (active.size) {
+    const late = (async () => {
+      await new Promise((r) => setTimeout(r, PHONE_WAIT_MS));
+      const unread = await stillUnread([...active], m);
+      for (const [ids, pl] of jobs) { const w = ids.filter((id) => unread.has(id)); if (w.length) await sendTo(w, pl, 86400, "", "phones"); }
+    })().catch((e) => console.error("phone later", (e as Error).message));
+    // the answer goes back at once; the phones' part finishes in the background
+    const rt = (globalThis as unknown as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime;
+    if (rt?.waitUntil) rt.waitUntil(late); else await late;
+  }
+  return { sent, gone, mentioned: mto.length, vip: vip.length, phonesLater: active.size };
 }
 export function wantsMention(p: Prefs | null): boolean {
   const pr = p ?? {};

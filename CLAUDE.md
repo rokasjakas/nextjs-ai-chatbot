@@ -134,3 +134,6 @@
   parent `missingId`) with `resp` member ids (picker `respWire`), a task for them (`missTask`; later-added people via `missRespChanged`);
   „Grąžinta“ on it → `missResolved` (tasks off, linked lost items → Rasta). Missing handovers need no photos / signatures.
   Tab `lost` (Sandėlis, `renderLostTab`, `LOST`, table `lost_items` – `supabase/sql/lost_items.sql`): seen by who sees Išdavimai or Paėmimai.
+- Chat pushes (v909, `onMessage` in push-notify): recipients seen in the app in the last 6 min (`profiles.last_seen`) get the push on
+  computers at once (`sendTo(…, "computers")`), on phones (`isMobileSub` by user agent + iPhone app) after `PHONE_WAIT_MS` only if
+  `stillUnread` (no `last_read_at` / own message after it) – EdgeRuntime.waitUntil. Others: every device at once.
