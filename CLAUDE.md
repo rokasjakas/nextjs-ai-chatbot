@@ -137,3 +137,9 @@
 - Chat pushes (v909, `onMessage` in push-notify): recipients seen in the app in the last 6 min (`profiles.last_seen`) get the push on
   computers at once (`sendTo(…, "computers")`), on phones (`isMobileSub` by user agent + iPhone app) after `PHONE_WAIT_MS` only if
   `stillUnread` (no `last_read_at` / own message after it) – EdgeRuntime.waitUntil. Others: every device at once.
+- Projektai (v910): times are one Rentman-like table `table.npt` (`npTimes`, selection `NP.tSel`, bar shift/copy/delete, dates typed as
+  19.12 / 1912 via `npParseDate`); the list has one toolbar `.npl-bar` (period `#npPer`, status `#npStSel`, search, view, Excel, templates).
+- Rūšiavimo nuoroda technikui (v911): one link per project (`sort_links`, `supabase/sql/sort_links.sql`, function `sort-guest`, page
+  `site/rusiavimas.html`), button „Nuoroda technikui“ (`sortLinkModal`, `sgCan`) in the project head and in Rūšiavimas. Valid until
+  `rp_projects.date_to`; the guest can only mark sorted (`rp_sort_guest_set` → `load_state.sorted/sortedTs`, by „Vardas (nuoroda)“).
+  `rp_set_load_state` merges sorted marks per item by `sortedTs` (`rp_load_state_merge`) so writers don't erase each other.

@@ -78,6 +78,12 @@ open(headers_out, 'w').write(f"""/*
 /paemimai.html
   Cache-Control: no-cache
   Referrer-Policy: no-referrer
+/rusiavimas
+  Cache-Control: no-cache
+  Referrer-Policy: no-referrer
+/rusiavimas.html
+  Cache-Control: no-cache
+  Referrer-Policy: no-referrer
 /demo
   Cache-Control: no-cache
   X-Robots-Tag: noindex, nofollow

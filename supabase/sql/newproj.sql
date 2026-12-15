@@ -69,6 +69,7 @@ $$;
 -- Krovimas / Pasiruošimas iš vakaro → projektas: kiek pakrauta, paruošta ir koks tikras kiekis
 alter table public.rp_projects add column if not exists load_state jsonb not null default '{}'::jsonb;
 -- krauti ir ruošti gali ir tie, kas redaguoja Krovimą (ne tik projektus): tik šis stulpelis
+-- (naujesnė versija, sujungianti rūšiavimo žymes pagal laiką – supabase/sql/sort_links.sql)
 create or replace function public.rp_set_load_state(pid text, st jsonb) returns void
   language plpgsql security definer set search_path = public as $$
 begin
