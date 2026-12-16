@@ -150,3 +150,5 @@
   `rental_links.rental_id`); `rentals-guest` action `rlink` / scoped `link()` (only that rental, until status `grazinta`); app „🔗 Nuoroda“
   in the rental view and a link icon on every card (`rtLinkCopy`, cache `RGL` filled by action `rlinks`). Items ticked through a link (`okByName` „… (nuoroda)“) need a warehouse confirmation
   (`whOk/whBy/whAt`, `rtWhHtml`, `data-ria="whok"`, card flag `rtWhWait`).
+- Event letter „Kur atvyksta“ (`lmArrHtml`, `lmArrText`): per person `p.arrive[name] = {w:'wh'|'site'|'custom', c:<own text>, t:'HH:MM'}`;
+  saved CUSTOM texts are the shared list `STATE.eventOptions.arrOpts` (`lmArrOpts`, select values `c:<text>`, save/remove `arrsave`/`arrdel`).
