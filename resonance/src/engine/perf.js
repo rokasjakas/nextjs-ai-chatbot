@@ -40,6 +40,23 @@ export function perfInit(glCtx, sink, header) {
     new PerformanceObserver((list) => { for (const e of list.getEntries()) if (e.duration > 80) perfEvent('ui', `main thread busy ${e.duration.toFixed(0)} ms${perf._uiWhat ? ' (' + perf._uiWhat + ')' : ''}`, e.duration); })
       .observe({ type: 'longtask', buffered: false });
   } catch (_) {}
+  // long frames as the browser saw them: how much was script (and whose), style / layout, and waiting to paint,
+  // so a stall outside our own frame code shows where it went
+  try {
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) {
+        if (e.duration < 120) continue;
+        const end = e.startTime + e.duration;
+        const scr = (e.scripts || []).reduce((a, x) => a + x.duration, 0);
+        const top = (e.scripts || []).slice().sort((a, b) => b.duration - a.duration).slice(0, 2)
+          .map((x) => `${(x.invoker || x.invokerType || '?').slice(0, 50)} ${x.duration.toFixed(0)}ms${x.sourceURL ? ' @' + x.sourceURL.split('/').pop() + (x.sourceFunctionName ? ':' + x.sourceFunctionName : '') : ''}`).join(', ');
+        const lay = e.styleAndLayoutStart ? end - e.styleAndLayoutStart : 0;
+        const ren = e.renderStart ? end - e.renderStart : 0;
+        const idle = Math.max(0, e.duration - scr - lay);
+        perfEvent('frame', `browser frame ${e.duration.toFixed(0)} ms: script ${scr.toFixed(0)} ms${top ? ' (' + top + ')' : ''}, style/layout ${lay.toFixed(0)} ms, rendering ${ren.toFixed(0)} ms, other / waiting ${idle.toFixed(0)} ms${document.hidden ? ', window hidden' : ''}${document.hasFocus() ? '' : ', window not focused'}`, e.duration, true);
+      }
+    }).observe({ type: 'long-animation-frame', buffered: false });
+  } catch (_) {}
 }
 
 // an event: kind = compile | create | alloc | ui | gpu | info
@@ -78,6 +95,7 @@ function pollGpu() {
     if (!gl.getQueryParameter(p.q, gl.QUERY_RESULT_AVAILABLE)) continue;
     const ns = gl.getQueryParameter(p.q, gl.QUERY_RESULT);
     pending.splice(i--, 1); pool.push(p.q);
+    if (disjoint) { perf.disjoint = (perf.disjoint || 0) + 1; const t = now(); if (!perf._djT || t - perf._djT > 5000) { perf._djT = t; perfEvent('gpu', `GPU timer disjoint (graphics card clock / power state changed; ${perf.disjoint} so far)`, 0); } }
     if (disjoint || p.label === '?') continue;
     const ms = ns / 1e6, s = stat(p.label);
     s.gpu = s.gpuN ? s.gpu * 0.8 + ms * 0.2 : ms; s.gpuN++;
@@ -121,6 +139,7 @@ export function frameEnd(interval) {
     const h = { t: stamp(), ms: Math.round(interval), cpu: +cpu.toFixed(1), gpu: +F.gpu.toFixed(1), top, ev: [...perf._ev] };
     RING(perf.hitches, 80, h);
     const why = cpu > interval * 0.6 ? 'CPU / driver blocked in this frame' : 'waited outside the frame (GPU busy, swap, or UI task)';
+    h.why = why + (document.hidden ? '; window hidden' : '') + (typeof document.hasFocus === 'function' && !document.hasFocus() ? '; window not focused' : '');
     line(`[HITCH] ${h.ms} ms frame — ${why}; frame CPU ${h.cpu} ms, GPU avg ${h.gpu} ms; top: ${top.map(([l, m]) => `${l} ${m}ms`).join(', ')}${h.ev.length ? '; events: ' + h.ev.join(' | ') : ''}`);
   }
   const t = now();
@@ -147,8 +166,8 @@ export function summaryText(n = 10) {
 }
 export function reportText() {
   const out = [`Resonance performance report ${new Date().toISOString()}`, `GPU: ${perf.gpuName || '?'}`, '', summaryText(40), '', 'Recent slow frames:'];
-  for (const h of perf.hitches.slice(-40)) out.push(`${h.t}  ${h.ms} ms (CPU ${h.cpu}, GPU ${h.gpu}) top: ${h.top.map(([l, m]) => `${l} ${m}`).join(', ')}${h.ev.length ? ' | ' + h.ev.join(' | ') : ''}`);
+  for (const h of perf.hitches.slice(-40)) out.push(`${h.t}  ${h.ms} ms (CPU ${h.cpu}, GPU ${h.gpu}) ${h.why ? h.why + ' · ' : ''}top: ${h.top.map(([l, m]) => `${l} ${m}`).join(', ')}${h.ev.length ? ' | ' + h.ev.join(' | ') : ''}`);
   out.push('', 'Recent events:');
-  for (const e of perf.events.slice(-120)) out.push(`${e.t}  [${e.kind}] ${e.text}${e.ms ? ` ${e.ms} ms` : ''}`);
+  for (const e of perf.events.filter((x) => x.kind !== 'alloc' || x.ms > 5).slice(-120)) out.push(`${e.t}  [${e.kind}] ${e.text}${e.ms ? ` ${e.ms} ms` : ''}`);
   return out.join('\n');
 }
