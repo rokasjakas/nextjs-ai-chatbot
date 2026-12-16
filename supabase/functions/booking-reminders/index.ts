@@ -20,7 +20,7 @@
 // Secrets: RESEND_API_KEY, CRON_SECRET, REMINDER_FROM (optional sender).
 // SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided by Supabase.
 
-const VERSION = 4;
+const VERSION = 5;
 const AUTO_BEFORE = [9, 3, 1];   // automatic reminders: days before each booked day
 // Admin → Priminimai (app_config 'reminders' → booking): off, hour, days before, subject / extra text, copy to the booker
 type RemOne = { off?: boolean; hour?: number; days?: number[]; title?: string; text?: string; copy?: boolean };
@@ -122,16 +122,25 @@ function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }
 
-// what is known about a booked day: the event the person was booked for (name, place)
-export type DayInfo = Record<string, { name?: string; place?: string }>;
+// what is known about a booked day: the event the person was booked for (name, place), the agreed start time and
+// the comment marked „į laišką“ (contact_calls.work_time / mail_note), and the person's places in events' crews
+// that day (phase, start time, position) – read from the events at the moment the letter is sent
+export type Role = { phase: string; time?: string; pos?: string; ev?: string };
+export type DayFacts = { name?: string; place?: string; time?: string; note?: string; roles?: Role[] };
+export type DayInfo = Record<string, DayFacts>;
 
 // a link that adds the day to the person's Google Calendar (an all-day entry)
-export function gcalLink(d: string, info: { name?: string; place?: string } = {}): string {
+export function gcalLink(d: string, info: DayFacts = {}): string {
   const ymd = (x: string) => x.replace(/-/g, "");
+  const t0 = info.time || info.roles?.find((r) => r.time)?.time || "";
+  const hm = t0 ? t0.replace(":", "") + "00" : "";
+  const end = hm ? String((Number(t0.slice(0, 2)) + 4) % 24).padStart(2, "0") + t0.slice(3, 5) + "00" : "";
+  const endDay = hm && Number(t0.slice(0, 2)) + 4 >= 24 ? addDays(d, 1) : d;
   const q = new URLSearchParams({
     action: "TEMPLATE",
     text: info.name ? `Event Solutions – ${info.name}` : "Event Solutions – darbo diena",
-    dates: `${ymd(d)}/${ymd(addDays(d, 1))}`,
+    dates: hm ? `${ymd(d)}T${hm}/${ymd(endDay)}T${end}` : `${ymd(d)}/${ymd(addDays(d, 1))}`,
+    ...(hm ? { ctz: TIME_ZONE } : {}),
     details: "Darbo diena su Event Solutions.",
     ...(info.place ? { location: info.place } : {}),
   });
@@ -142,7 +151,12 @@ function dayItem(d: string, today: string, info: DayInfo, when: boolean): string
   const i = info[d] ?? {};
   const extra = [i.name, i.place].filter(Boolean).join(", ");
   const tag = !when ? "" : d === today ? " — šiandien" : d === addDays(today, 1) ? " — rytoj" : d === addDays(today, 3) ? " — po 3 dienų" : d === addDays(today, 9) ? " — po 9 dienų" : "";
-  return `<li style="margin:6px 0;"><b>${escapeHtml(dayLabel(d))}</b>${tag}${extra ? ` <span style="color:#555;">(${escapeHtml(extra)})</span>` : ""}<br>` +
+  const multi = new Set((i.roles ?? []).map((r) => r.ev).filter(Boolean)).size > 1;
+  const roles = (i.roles ?? []).map((r) => `<div style="margin:2px 0;">${escapeHtml(r.phase)}${r.time ? ` – <b>${escapeHtml(r.time)}</b>` : ""}${r.pos ? ` · ${escapeHtml(r.pos)}` : ""}${multi && r.ev ? ` <span style="color:#555;">(${escapeHtml(r.ev)})</span>` : ""}</div>`).join("");
+  const time = i.time ? `<div style="margin:2px 0;">Darbų pradžia: <b>${escapeHtml(i.time)}</b></div>` : "";
+  const note = i.note ? `<div style="margin:4px 0;padding:6px 10px;background:#fff8e1;border-left:3px solid #f5a623;white-space:pre-wrap;"><b>Sutarta:</b> ${escapeHtml(i.note)}</div>` : "";
+  return `<li style="margin:8px 0;"><b>${escapeHtml(dayLabel(d))}</b>${tag}${extra ? ` <span style="color:#555;">(${escapeHtml(extra)})</span>` : ""}<br>` +
+    time + roles + note +
     `<a href="${escapeHtml(gcalLink(d, i))}" style="color:#1a73e8;font-size:13px;">📅 Pridėti į Google kalendorių</a></li>`;
 }
 
@@ -181,24 +195,87 @@ async function contactOf(id: string): Promise<Contact | null> {
   return rows[0]?.data ?? null;
 }
 
-// the events the person agreed to work, by day (from their „Sutiko“ marks); nothing found – just the dates
-async function dayInfo(r: Reminder): Promise<DayInfo> {
+// a day's info: the events the person agreed to work (their newest „Sutiko“ / „Kita“ mark of the day, with its
+// agreed time and the comment marked for the letter), and where the person stands in the events' crews that day
+const norm = (x: string) => String(x ?? "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim();
+const HM = (x: string) => { const m = String(x ?? "").match(/(\d{1,2})[:.](\d{2})/); return m && +m[1] < 24 ? String(+m[1]).padStart(2, "0") + ":" + m[2] : ""; };
+type Ev = { name?: string; title?: string; kind?: string; location?: string; venue?: string; date?: string; dateEnd?: string; deletedAt?: string; handoverId?: string; status?: string;
+  times?: { label?: string; time?: string }[]; crew?: { title?: string; note?: string; entries?: { pos?: string; person?: string; status?: string }[] }[] };
+function evDays(e: Ev): string[] {
+  const a = String(e.date ?? "").slice(0, 10), b0 = String(e.dateEnd ?? "").slice(0, 10), b = b0 > a ? b0 : a, out: string[] = [];
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(a)) return out;
+  for (let d = a, n = 0; d <= b && n < 62; d = addDays(d, 1), n++) out.push(d);
+  return out;
+}
+// a crew block's day from its note („17 d. 10:00–14:00“), the same way the app reads it
+function grpDay(e: Ev, note: string): string {
+  const m = /(\d{1,2})\s*d\.?/i.exec(note); const base = String(e.date ?? "").slice(0, 10);
+  if (!m || !base) return "";
+  let y = +base.slice(0, 4), mo = +base.slice(5, 7); const bd = +base.slice(8, 10), dd = +m[1];
+  if (dd < bd - 15) { mo++; if (mo > 12) { mo = 1; y++; } } else if (dd > bd + 15) { mo--; if (mo < 1) { mo = 12; y--; } }
+  return `${y}-${String(mo).padStart(2, "0")}-${String(dd).padStart(2, "0")}`;
+}
+export function crewRoles(e: Ev, who: string[]): { day: string; role: Role }[] {
+  const out: { day: string; role: Role }[] = [];
+  const days = evDays(e); if (!days.length) return out;
+  const lab = (re: RegExp) => (e.times ?? []).filter((t) => HM(t.time ?? "") && re.test(norm(t.label ?? ""))).map((t) => HM(t.time ?? "")).sort();
+  const mont = (e.times ?? []).filter((t) => HM(t.time ?? "") && /sandel|isvaz|lokacij|montav/.test(norm(t.label ?? "")) && !/demont/.test(norm(t.label ?? ""))).map((t) => HM(t.time ?? "")).sort()[0] ?? "";
+  const evName = (e.kind === "work" ? e.title : e.name) || "";
+  for (const g of e.crew ?? []) {
+    const t = norm(g.title ?? ""), note = String(g.note ?? "");
+    const mine = (g.entries ?? []).filter((x) => x.status !== "negali" && who.includes(norm(x.person ?? "")));
+    if (!mine.length) continue;
+    const dem = /demont/.test(t), mon = !dem && /montav/.test(t);
+    const phase = dem ? "Demontažas" : mon ? "Montažas" : /budi/.test(t) ? "Budėjimas renginyje" : /operator/.test(t) ? "Darbas renginyje (operatorius)" : /rusiav/.test(t) ? "Daiktų rūšiavimas" : "Darbas renginyje";
+    const own = HM(note.replace(/\d{1,2}\s*d\.?/i, " "));
+    const time = own || (dem ? lab(/demont/)[0] : mon ? mont : lab(/pradzi/)[0]) || "";
+    const gd = grpDay(e, note);
+    const at = gd ? [gd] : dem ? [days[days.length - 1]] : mon && /pries/.test(t) ? [addDays(days[0], -1)] : mon ? [days[0]] : days;
+    for (const d of at) for (const x of mine) out.push({ day: d, role: { phase, time: time || undefined, pos: String(x.pos ?? "").trim() || undefined, ev: evName || undefined } });
+  }
+  return out;
+}
+async function dayInfo(r: Reminder, c: Contact | null = null): Promise<DayInfo> {
   const out: DayInfo = {};
+  const days = upcoming(r, todayInVilnius());
   try {
-    const marks = (await (await db(
-      `contact_calls?select=for_date,event_id,called_at&contact_id=eq.${encodeURIComponent(r.contact_id)}&outcome=eq.sutiko&order=called_at.desc`,
-    )).json()) as { for_date: string; event_id: string | null }[];
-    const byDay = new Map<string, string>();
-    marks.forEach((m) => { const d = String(m.for_date).slice(0, 10); if (m.event_id && !byDay.has(d)) byDay.set(d, m.event_id); });
-    const ids = [...new Set(byDay.values())];
-    if (!ids.length) return out;
-    const evs = (await (await db(`events?select=id,data&id=in.(${ids.map((x) => `"${x.replace(/"/g, "")}"`).join(",")})`)).json()) as
-      { id: string; data: { name?: string; title?: string; kind?: string; location?: string; venue?: string } }[];
-    const m = new Map(evs.map((e) => [e.id, e.data ?? {}]));
-    byDay.forEach((id, d) => {
-      const e = m.get(id); if (!e) return;
-      out[d] = { name: (e.kind === "work" ? e.title : e.name) || undefined, place: e.location || e.venue || undefined };
+    let marks: { for_date: string; event_id: string | null; outcome: string; work_time?: string | null; mail_note?: string | null }[];
+    try {
+      marks = await (await db(`contact_calls?select=for_date,event_id,outcome,work_time,mail_note,called_at&contact_id=eq.${encodeURIComponent(r.contact_id)}&outcome=in.(sutiko,placiau)&order=called_at.desc`)).json();
+    } catch {   // before people7.sql
+      marks = await (await db(`contact_calls?select=for_date,event_id,outcome,called_at&contact_id=eq.${encodeURIComponent(r.contact_id)}&outcome=eq.sutiko&order=called_at.desc`)).json();
+    }
+    const byDay = new Map<string, typeof marks[number]>();
+    marks.forEach((m) => { const d = String(m.for_date).slice(0, 10); if (!byDay.has(d)) byDay.set(d, m); });
+    byDay.forEach((m, d) => {
+      out[d] = { ...(m.work_time ? { time: HM(m.work_time) || m.work_time } : {}), ...(m.mail_note && String(m.mail_note).trim() ? { note: String(m.mail_note).trim() } : {}) };
     });
+    const ids = [...new Set([...byDay.values()].map((m) => m.event_id).filter(Boolean) as string[])];
+    if (ids.length) {
+      const evs = (await (await db(`events?select=id,data&id=in.(${ids.map((x) => `"${x.replace(/"/g, "")}"`).join(",")})`)).json()) as { id: string; data: Ev }[];
+      const m = new Map(evs.map((e) => [e.id, e.data ?? {}]));
+      byDay.forEach((x, d) => {
+        const e = x.event_id ? m.get(x.event_id) : null; if (!e) return;
+        out[d] = { ...out[d], name: (e.kind === "work" ? e.title : e.name) || undefined, place: e.location || e.venue || undefined };
+      });
+    }
+    // the person's places in the crews of the events on these days (as the events are now)
+    const who = [norm(`${c?.first ?? ""} ${c?.last ?? ""}`), norm(`${c?.last ?? ""} ${c?.first ?? ""}`)].filter((x) => x.includes(" "));
+    if (who.length && days.length) {
+      const from = addDays(days[0], -40), to = addDays(days[days.length - 1], 1);
+      const evs = (await (await db(`events?select=id,data&data->>date=gte.${from}&data->>date=lte.${to}`)).json()) as { id: string; data: Ev }[];
+      for (const { data: e } of evs) {
+        if (!e || e.deletedAt || e.handoverId || e.status === "cancel") continue;
+        for (const { day, role } of crewRoles(e, who)) {
+          if (!days.includes(day)) continue;
+          const o = out[day] = out[day] ?? {};
+          (o.roles = o.roles ?? []).push(role);
+          if (!o.name && role.ev) { o.name = role.ev; o.place = o.place || e.location || e.venue || undefined; }
+        }
+      }
+      const order = (p: string) => p === "Montažas" ? 0 : p === "Demontažas" ? 2 : 1;
+      Object.values(out).forEach((o) => o.roles?.sort((a, b) => order(a.phase) - order(b.phase) || String(a.time ?? "").localeCompare(String(b.time ?? ""))));
+    }
   } catch (err) {
     console.error("day info:", err);
   }
@@ -261,7 +338,8 @@ async function sendEmail(to: string, subject: string, html: string, replyTo: str
 }
 
 async function deliver(r: Reminder, today: string) {
-  const { subject, html } = buildEmail(r, await contactOf(r.contact_id), today, r.auto ? await dayInfo(r) : {});
+  const c = await contactOf(r.contact_id);
+  const { subject, html } = buildEmail(r, c, today, await dayInfo(r, c));
   await sendEmail(r.email, subject, html, r.reply_to, copyTo(r));
   await patch(r.id, { last_sent: today, sent_count: (r.sent_count ?? 0) + 1, last_error: null });
 }
@@ -325,7 +403,8 @@ if (import.meta.main) Deno.serve(async (req) => {
       const today = todayInVilnius();
       if (!upcoming(r, today).length) return json({ error: "Visos dienos jau praėjo." }, 400);
       if (BK.off) return json({ sent: false, off: true });
-      const { subject, html } = buildConfirm(r, await contactOf(r.contact_id), today, await dayInfo(r));
+      const c = await contactOf(r.contact_id);
+      const { subject, html } = buildConfirm(r, c, today, await dayInfo(r, c));
       await sendEmail(r.email, subject, html, r.reply_to, copyTo(r));
       await patch(r.id, { sent_count: (r.sent_count ?? 0) + 1, last_error: null });
       return json({ sent: true, to: r.email, cc: copyTo(r) });
