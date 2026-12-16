@@ -22,6 +22,8 @@ float numText(vec2 px, vec2 o, float v, int decimals, float sz){
 `;
 const P = (key, label, min, max, value, extra = {}) => ({ key, label, min, max, value, ...extra });
 const OPT = (key, label, options, value = 0) => ({ key, label, min: 0, max: options.length - 1, value, int: true, options: options.map((o, i) => [i, o]) });
+// a trigger choice gets "Off" listed first; its value comes after the others, so saved shows keep their choice
+const OFF = (d) => ({ ...d, max: d.options.length, options: [[d.options.length, 'Off'], ...d.options] });
 
 export const EXTRA_EFFECTS = [
   {
@@ -339,11 +341,11 @@ void main(){
     params: [P('cols', 'Columns', 1, 10, 5, { int: true }), P('rows', 'Rows', 1, 6, 5, { int: true }), P('size', 'Clone size', 0.3, 3, 1.5),
       P('stagger', 'Row offset', 0, 1, 0.5), P('depth', 'Depth (back rows smaller)', 0, 1, 0.35), P('spread', 'Row spacing', 0.3, 2.5, 1.4),
       OPT('react', 'Clone reaction', ['Light up', 'Colour shift', 'Size pump', 'Blink off', 'Brightness']),
-      OPT('trig', 'Reacts to', ['Kick', 'Snare / tempo beat', 'Level', 'Bass', 'Random flicker']),
+      OFF(OPT('trig', 'Reacts to', ['Kick', 'Snare / tempo beat', 'Level', 'Bass', 'Random flicker'])),
       P('chance', 'Clones that react', 0, 1, 0.25), P('decay', 'Reaction decay (s)', 0.05, 1.5, 0.35), P('hue', 'Light / shift colour', 0, 1, 0.0),
       OPT('cut', 'Cut-out by', ['Alpha', 'Brightness']), P('bob', 'Clone bob', 0, 1, 0.2), P('zoom', 'Zoom into the picture', 1, 4, 2.2),
       P('count', 'Clones shown', 0, 72, 72, { int: true }), P('hide', 'Hide clones with music', 0, 1, 0),
-      OPT('hideBy', 'Hide on', ['Kick', 'Tempo beat', 'Bass', 'Level', 'Drop', 'Random flicker'])],
+      OFF(OPT('hideBy', 'Hide on', ['Kick', 'Tempo beat', 'Bass', 'Level', 'Drop', 'Random flicker']))],
     frag: `
 // order in which clones appear when "Clones shown" goes up: a fixed random order, the inner ones first,
 // the half-visible ones at the left / right edge last
@@ -376,7 +378,7 @@ void main(){
   else if(hb == 2) hs = smoothstep(0.05, 0.8, uBass);
   else if(hb == 3) hs = smoothstep(0.03, 0.6, uLevel);
   else if(hb == 4) hs = uDrop;
-  else { hs = 1.0; hseed = floor(uTime*8.0); }
+  else if(hb == 5){ hs = 1.0; hseed = floor(uTime*8.0); }
   for(int r = 0; r < 6; r++){
     if(r >= rows) break;
     float back = rows > 1 ? float(rows - 1 - r)/float(rows - 1) : 0.0;  // 1 = back row
@@ -395,7 +397,7 @@ void main(){
       else if(trig == 1){ float bt = fract(uBeats); e = step(hash1(id*1.37 + floor(uBeats)*3.71), uP[8])*exp(-bt*0.5/uP[9]); }
       else if(trig == 2){ float h = hash1(id*2.11); e = smoothstep(h, h + 0.15, uLevel*(0.6 + uP[8])); }
       else if(trig == 3){ float h = hash1(id*2.11); e = smoothstep(h, h + 0.15, uBass*(0.6 + uP[8])); }
-      else e = step(hash1(id*1.37 + floor(uTime*10.0)), uP[8]*0.4);
+      else if(trig == 4) e = step(hash1(id*1.37 + floor(uTime*10.0)), uP[8]*0.4);
       float ws = w*(react == 2 ? 1.0 + 0.18*e : 1.0);
       float bob = sin(uTime*(1.1 + hash1(id)*0.8) + id)*0.006*uP[12];
       vec2 luv = (vUv - vec2(xc, yc + bob))/(ws*uP[13]) + 0.5;
@@ -774,7 +776,7 @@ void main(){
       P('thr', 'Threshold', 0, 1, 0.35), P('amount', 'Amount', 0, 1, 0.45), P('rate', 'Updates per second', 1, 30, 10),
       OPT('fill', 'Inside boxes', ['Scan glitch', 'Invert', 'Dark', 'Edges', 'Clear']), P('rainbow', 'Rainbow fringe', 0, 2, 1),
       P('outline', 'Outline', 0, 2, 1), P('lines', 'Lines', 0, 16, 6, { int: true }), P('lineOp', 'Line brightness', 0, 1, 0.7),
-      P('stretch', 'Pixel stretch', 0, 1, 0), P('keepW', 'Stretch: sharp strip width', 0, 1, 0.25), OPT('stretchOn', 'Stretch on', ['Always', 'Kick', 'Drop', 'Random']),
+      P('stretch', 'Pixel stretch', 0, 1, 0), P('keepW', 'Stretch: sharp strip width', 0, 1, 0.25), OFF(OPT('stretchOn', 'Stretch on', ['Always', 'Kick', 'Drop', 'Random'])),
       P('kick', 'Kick: more boxes', 0, 1, 0.5), P('big', 'Merge into bigger blocks', 0, 1, 0.4)],
     frag: FRAMES_GLSL + `
 float TQ;   // quantised time (the tracker updates a few times per second)
@@ -801,7 +803,7 @@ void main(){
   // pixel stretch: outside a sharp vertical strip each row repeats the pixel at the strip's edge
   vec2 uv = vUv;
   int so = int(uP[12] + 0.5);
-  float sOn = so == 0 ? 1.0 : so == 1 ? step(uKick, 0.25) : so == 2 ? step(0.5, uDrop) : step(0.6, hash1(TQ*0.71));
+  float sOn = so == 0 ? 1.0 : so == 1 ? step(uKick, 0.25) : so == 2 ? step(0.5, uDrop) : so == 3 ? step(0.6, hash1(TQ*0.71)) : 0.0;
   float sAmt = uP[10]*sOn;
   if(sAmt > 0.0){
     float c0 = 0.2 + 0.6*hash1(floor(uTime*uP[4]*0.25) + 3.0), w = uP[11]*0.5;

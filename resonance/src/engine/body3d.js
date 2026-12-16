@@ -9,6 +9,8 @@ import { EXTRA_MODELS, MODEL_EXTRA0, onModelsChanged } from './models3d.js';
 
 const P = (key, label, min, max, value, extra = {}) => ({ key, label, min, max, value, ...extra });
 const OPT = (key, label, options, value = 0, extra = {}) => ({ key, label, min: 0, max: options.length - 1, value, int: true, options: options.map((o, i) => [i, o]), ...extra });
+// a trigger choice gets "Off" listed first; its value comes after the others, so saved shows keep their choice
+const OFF = (d) => ({ ...d, max: d.options.length, options: [[d.options.length, 'Off'], ...d.options] });
 
 export const BODY_MODELS = ['Man (anatomy)', 'Mannequin (male)', 'Wooden mannequin (female)', 'Wooden mannequin (male)', 'Head (digital face)', 'Face mask', 'Hand', 'Robot (woman)', ...EXTRA_MODELS.map((m) => m.name)];
 const MODEL_KEYS = ['anatomy', 'mannequin', 'woodF', 'woodM', 'head', 'face', 'hand', 'robot', ...EXTRA_MODELS.map((m) => m.key)];
@@ -1152,7 +1154,7 @@ export class HumanBody {
     else {
       const bn = Math.floor(a.clock || this.t * 2);
       rs.tm += D;
-      const hit = mt === 0 ? (rs.kn >= 0 && kn !== rs.kn0) : mt === 1 ? bn !== rs.bn && bn % 4 === 0 : mt === 2 ? bn !== rs.bn && bn % 8 === 0 : rs.tm > (prm.morphTime ?? 2) * 2;
+      const hit = mt === 4 ? false : mt === 0 ? (rs.kn >= 0 && kn !== rs.kn0) : mt === 1 ? bn !== rs.bn && bn % 4 === 0 : mt === 2 ? bn !== rs.bn && bn % 8 === 0 : rs.tm > (prm.morphTime ?? 2) * 2;
       rs.kn0 = kn; rs.bn = bn;
       if (hit && rs.t >= 1) { rs.tm = 0; rs.a = rs.b; rs.sa = rs.sb; let n = rs.b; while (n === rs.b) n = Math.floor(Math.random() * 8); rs.b = n; rs.sb = Math.random(); rs.t = 0; }
     }
@@ -1310,7 +1312,7 @@ export class HumanBody {
     const on = Math.round(prm.smOn ?? 0), dec = Math.max(0.05, prm.smDecay ?? 0.35);
     const bt = a.clock || this.t * 2, bf = bt - Math.floor(bt);
     const env = on === 0 ? Math.exp(-(a.kickT ?? 9) / dec) : on === 1 ? Math.min(1, (a.bass || 0) * 1.4) : on === 2 ? Math.min(1, (a.level || 0) * 1.8)
-      : on === 3 ? Math.exp(-bf * 0.5 / dec) : on === 4 ? (a.drop || 0) : 1;
+      : on === 3 ? Math.exp(-bf * 0.5 / dec) : on === 4 ? (a.drop || 0) : on === 6 ? 0 : 1;
     const len = Math.max(0, (prm.smBase ?? 0.08) + (prm.smLen ?? 0.5) * env);
     // a new strip pattern on every kick (or beat)
     const seed = on === 0 ? (a.kickN || 0) : Math.floor(bt);
@@ -1334,7 +1336,7 @@ export class HumanBody {
     const fall = Math.round(prm.fall ?? 0), on = Math.round(prm.fPoseOn ?? 0);
     const list = fall === 2 ? SKYDIVE_POSES : FALL_POSES;
     const bt = a.clock || this.t * 2;
-    const ev = on === 0 ? (a.kickN || 0) : on === 1 ? Math.floor(bt) : on === 2 ? Math.floor(bt / 4) : Math.floor(st.ft * 0.45 + i * 0.37);
+    const ev = on === 4 ? pl.ev : on === 0 ? (a.kickN || 0) : on === 1 ? Math.floor(bt) : on === 2 ? Math.floor(bt / 4) : Math.floor(st.ft * 0.45 + i * 0.37);
     if (ev !== pl.ev) {
       if (pl.ev !== undefined && (on !== 0 || i === 0 || Math.random() < 0.7)) {
         pl.from = pl.cur || PV[list[pl.to % list.length]];
@@ -1459,14 +1461,14 @@ export const BODY_GENERATOR = {
     OPT('fall', 'Falling', ['Off', 'Tumbling fall', 'Skydive (calmer)', 'Tumble in place'], 0, { sec: 'Falling & clones' }),
     P('fSpeed', 'Fall speed', 0, 4, 1), P('fDir', 'Fall direction (°)', -80, 80, 25), P('fTumble', 'Tumble (spin)', 0, 3, 1),
     P('fKick', 'Kick spin shove', 0, 4, 1), P('fLimbs', 'Limbs flail', 0, 2, 1, { models: RIGGED_IDX }),
-    OPT('fPoseOn', 'New fall pose on', ['Kick', 'Every beat', 'Every bar', 'Slowly (timer)'], 0, { models: RIGGED_IDX }),
+    OFF(OPT('fPoseOn', 'New fall pose on', ['Kick', 'Every beat', 'Every bar', 'Slowly (timer)'], 0, { models: RIGGED_IDX })),
     P('clones', 'Clones', 1, 8, 1, { int: true }),
     OPT('clLayout', 'Clone layout', ['Diagonal chain (near → far)', 'Scattered', 'Side by side', 'Circle'], 0),
     P('clSpread', 'Clone spread', 0, 2, 1), P('clDepth', 'Depth (size difference)', 0, 1, 0.5),
     OPT('clSync', 'Clones move', ['Each its own way', 'All the same'], 0),
     OPT('clCut', 'Shot cuts (close-up ↔ wide)', ['Off', 'Every bar', 'Every 2 bars', 'On kick (random)'], 0),
     OPT('smear', 'Pixel smear', ['Off', 'Streaks', 'Hard pixel sort', 'Soft melt'], 0, { sec: 'Pixel smear (audio)' }),
-    OPT('smOn', 'Reacts to', ['Kick', 'Bass', 'Level', 'Beat', 'Drop', 'Constant'], 0),
+    OFF(OPT('smOn', 'Reacts to', ['Kick', 'Bass', 'Level', 'Beat', 'Drop', 'Constant'], 0)),
     P('smLen', 'Length on hit', 0, 1.5, 0.3), P('smBase', 'Length always', 0, 1, 0.06), P('smDecay', 'Decay (s)', 0.05, 1.5, 0.35),
     OPT('smDir', 'Direction', ['Against the fall', 'Angle (below)'], 0), P('smAngle', 'Angle (°, 0 = up)', -180, 180, -30),
     P('smStrip', 'Strip width (px)', 1, 40, 2), P('smJag', 'Uneven lengths', 0, 1, 0.7), P('smPrism', 'Prism colours', 0, 1, 0.45),
@@ -1487,7 +1489,7 @@ export const PAPER_GENERATOR = {
     P('scale', 'Size', 0.4, 2, 1), P('flash', 'Kick flash', 0, 1, 0.35), OPT('model', 'Model', BODY_MODELS, 1),
     ...staticParams(),
     OPT('shape', 'Ring shape', ['Circle', 'Square', 'Triangle', 'Hexagon', 'Star', 'Gear', 'Flower', 'Blob', 'Random (morphs)'], 0, { sec: 'Ring' }),
-    OPT('morphOn', 'Random morph on', ['Kick', 'Every bar', 'Every 2 bars', 'Timer'], 1, { sec: 'Ring' }),
+    OFF(OPT('morphOn', 'Random morph on', ['Kick', 'Every bar', 'Every 2 bars', 'Timer'], 1, { sec: 'Ring' })),
     P('morphTime', 'Morph time (s)', 0.05, 4, 0.8, { sec: 'Ring' }),
     OPT('teeth', 'Teeth', ['Thorns', 'Saw', 'Spikes', 'Blocks', 'Barbed wire', 'Waves', 'None'], 0, { sec: 'Ring' }),
     P('teethN', 'Teeth count', 3, 90, 34, { sec: 'Ring', int: true }), P('teethL', 'Teeth length', 0, 3, 1, { sec: 'Ring' }),

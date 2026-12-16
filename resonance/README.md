@@ -231,6 +231,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Human Body: klonai (1–8) – įstrižainės grandinė (arti → toli, skirtingo dydžio), išbarstyti, eilėje, ratu; kiekvienas su sava faze ir poza; kadrų kirpimai stambus planas ↔ bendras planas
 - Human Body: nauja išvaizda „Chrome (silver mirror)“ – sidabrinis veidrodinis kūnas su studijos atspindžiais
 - Human Body: skyrius „Pixel smear (audio)“ – juostelių streak'ai už figūros (Streaks / Hard pixel sort / Soft melt) su prizmės spalvomis; ilgis reaguoja į kick / bass / level / beat / drop; kryptis prieš kritimą arba pasirinktu kampu
+- Visi trigerio parametrai (Kick / Every beat / Every bar / Timer / Drop…) turi „Off“ – pirmą sąraše: Human Body (fall pose, pixel smear, ring morph), Lichtenberg ir kiti sim generatoriai (discharge / tear / wave / auto change), Scratch Lines (cuts), efektų clone reakcijos, slėpimas ir stretch, node'ų Random / Step / Envelope trigeriai; seni projektai išlaiko savo pasirinkimą
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

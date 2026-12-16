@@ -5,6 +5,8 @@ import { HumanBody, BODY_MODELS, RIGGED_IDX, staticParams } from './body3d.js';
 const P = (key, label, min, max, value, extra = {}) => ({ key, label, min, max, value, ...extra });
 const SEC = (sec, list) => list.map((q) => ({ ...q, sec }));
 const OPT = (key, label, options, value = 0, extra = {}) => ({ key, label, min: 0, max: options.length - 1, value, int: true, options: options.map((o, i) => [i, o]), ...extra });
+// a trigger choice gets "Off" listed first; its value comes after the others, so saved shows keep their choice
+const OFF = (d) => ({ ...d, max: d.options.length, options: [[d.options.length, 'Off'], ...d.options] });
 
 // seeded random (mulberry32)
 export function rng(seed) {
@@ -223,7 +225,7 @@ export const LICHTENBERG_GENERATOR = {
   id: 'lichtenberg', name: 'Lichtenberg (branching discharges)', particles: true, onBlack: true,
   create: (gl) => new Lichtenberg(gl),
   params: [
-    OPT('trigger', 'New discharge on', ['Kick', 'Every beat', 'Every 2 beats', 'Every 4 beats', 'Drop', 'Timer'], 3, { sec: 'Trigger' }),
+    OFF(OPT('trigger', 'New discharge on', ['Kick', 'Every beat', 'Every 2 beats', 'Every 4 beats', 'Drop', 'Timer'], 3, { sec: 'Trigger' })),
     P('interval', 'Timer (s)', 0.3, 10, 2.5, { sec: 'Trigger' }),
     OPT('start', 'Starts from', ['Edges', 'Centre', 'Anywhere'], 0, { sec: 'Trigger' }),
     P('grow', 'Grow time (s)', 0.1, 3, 0.7, { sec: 'Shape' }),
@@ -406,7 +408,7 @@ export const PULSE_GENERATOR = {
   create: (gl) => new PulseShapes(gl),
   params: [
     OPT('shape', 'Shape', ['Auto (follow the music)', 'Hollow square', 'Scribbles', 'Dotted outline', 'Blob', 'Double frame', 'Dissolve'], 0, { sec: 'Shape' }),
-    OPT('sequence', 'Auto: change on', ['Kick', 'Every 4 beats', 'Every 2 beats', 'Every beat', 'Drop', 'Timer'], 1, { sec: 'Shape' }),
+    OFF(OPT('sequence', 'Auto: change on', ['Kick', 'Every 4 beats', 'Every 2 beats', 'Every beat', 'Drop', 'Timer'], 1, { sec: 'Shape' })),
     P('interval', 'Timer (s)', 0.3, 10, 2, { sec: 'Shape' }),
     OPT('randomOrder', 'Order', ['Sequence', 'Random'], 0, { sec: 'Shape' }),
     P('size', 'Size', 0.1, 0.9, 0.33, { sec: 'Shape' }),
@@ -910,7 +912,7 @@ export const CHRONOS_GENERATOR = {
     P('win', 'Window size', 0, 2, 1), P('jag', 'Torn edges', 0, 2, 1)
     ]),
     ...SEC('Music', [
-    OPT('trigger', 'Tear on', ['Kick', 'Every beat', 'Every 2 beats', 'Every 4 beats', 'Drop', 'Timer'], 3), P('interval', 'Timer (s)', 0.3, 10, 2),
+    OFF(OPT('trigger', 'Tear on', ['Kick', 'Every beat', 'Every 2 beats', 'Every 4 beats', 'Drop', 'Timer'], 3)), P('interval', 'Timer (s)', 0.3, 10, 2),
     P('tear', 'Tear amount', 0, 1.4, 0.8), P('heal', 'Heal time (s)', 0.1, 6, 1.2), P('kick', 'Kick pulse', 0, 2, 1),
     P('approach', 'Camera walk-in', 0, 1.5, 0.6), P('period', 'Walk-in time (s)', 2, 60, 16)
     ]),
@@ -1118,7 +1120,7 @@ export const BALLSEA_GENERATOR = {
       P('swellSpeed', 'Swell speed', 0, 3, 1), P('noise', 'Turbulence', 0, 2, 1),
     ]),
     ...SEC('Music waves', [
-      OPT('trigger', 'Wave on', ['Kick', 'Every beat', 'Every 2 beats', 'Every 4 beats', 'Drop', 'Timer'], 2), P('interval', 'Timer (s)', 0.3, 10, 2.5),
+      OFF(OPT('trigger', 'Wave on', ['Kick', 'Every beat', 'Every 2 beats', 'Every 4 beats', 'Drop', 'Timer'], 2)), P('interval', 'Timer (s)', 0.3, 10, 2.5),
       P('wave', 'Wave height', 0, 2, 0.9), P('waveSpeed', 'Wave speed', 0.2, 3, 1), P('lean', 'Breaking (lean)', 0, 2, 1), P('spray', 'Spray', 0, 1, 0.5),
       P('bass', 'Bass lifts the sea', 0, 2, 0.6), P('kick', 'Kick flash (blue)', 0, 2, 1),
     ]),

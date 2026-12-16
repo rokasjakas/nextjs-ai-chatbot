@@ -3,6 +3,8 @@
 // Extra audio uniforms: uKick (s since beat), uKickN (beat counter), uBeats (tempo clock), uEnergy, uTone, uDrop.
 const P = (key, label, min, max, value, extra = {}) => ({ key, label, min, max, value, ...extra });
 const OPT = (key, label, options, value = 0) => ({ key, label, min: 0, max: options.length - 1, value, int: true, options: options.map((o, i) => [i, o]) });
+// a trigger choice gets "Off" listed first; its value comes after the others, so saved shows keep their choice
+const OFF = (d) => ({ ...d, max: d.options.length, options: [[d.options.length, 'Off'], ...d.options] });
 
 // shared GLSL helpers for the generators below (prepended to each frag)
 const LIB = `
@@ -902,7 +904,7 @@ void main(){
   {
     id: 'scratch', name: 'Scratch Lines', onBlack: true,
     params: [
-      P('rate', 'Cut rate', 0, 8, 2), OPT('sync', 'Cuts on', ['Time', 'Beat', 'Time + beat'], 2),
+      P('rate', 'Cut rate', 0, 8, 2), OFF(OPT('sync', 'Cuts on', ['Time', 'Beat', 'Time + beat'], 2)),
       P('lines', 'Grid lines', 0, 1, 0.75), P('bars', 'Glow bars', 0, 1, 0.45), P('scribble', 'Scribbles', 0, 1, 0.75),
       P('sparks', 'Star sparks', 0, 1, 0.55), P('boxes', 'Frames', 0, 1, 0.3), P('grain', 'Particle spray', 0, 1, 0.7),
       P('drift', 'Drift speed', -1, 1, 0.15, { integrate: true }), P('invert', 'Invert on drop', 0, 1, 0.6),
@@ -947,7 +949,7 @@ void main(){
   float R = uP[13];
   float bass = uBass*R, kick = exp(-uKick*7.0)*R, drop = clamp(uDrop*R, 0.0, 1.0);
   int sync = int(uP[1] + 0.5);
-  float ep = (sync == 1 ? 0.0 : floor(uTime*uP[0])) + (sync == 0 ? 0.0 : uKickN*3.17);
+  float ep = sync == 3 ? 0.0 : (sync == 1 ? 0.0 : floor(uTime*uP[0])) + (sync == 0 ? 0.0 : uKickN*3.17);
   EP = ep; GR = uP[7]; DI = uP[15]*(1.0 + 0.8*kick);
   vec2 Rs = uRes;
   vec2 P = gl_FragCoord.xy;

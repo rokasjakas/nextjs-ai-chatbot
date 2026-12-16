@@ -8,6 +8,8 @@ import { EFFECTS, FX_PRELUDE } from './effects.js';
 
 const P = (key, label, min, max, value, extra = {}) => ({ key, label, min, max, value, ...extra });
 const OPT = (key, label, options, value = 0) => ({ key, label, min: 0, max: options.length - 1, value, int: true, options: options.map((o, i) => [i, o]) });
+// "Off" listed first; its value comes after the others, so saved patches keep their choice
+const OFF = (d) => ({ ...d, max: d.options.length, options: [[d.options.length, 'Off'], ...d.options] });
 
 const NODE_PRELUDE = PRELUDE + `
 uniform sampler2D uIn0, uIn1, uIn2, uIn3, uIn4, uIn5, uIn6, uIn7;
@@ -254,6 +256,7 @@ void main(){ vec4 o = vec4(0);
 // ------------------------------------------------------------ value nodes
 const TRIG = ['Tempo beat', 'Every 2 beats', 'Every bar (4)', 'Detected kick', 'Drop', 'Kick drum hit', 'Snare / Clap hit', 'Hi-hat hit'];
 function triggered(st, mode, ctx) {
+  if (mode >= TRIG.length) return false;   // Off
   if (mode === 3) return ctx.kick;
   if (mode === 4) return !!ctx.dropHit;
   if (mode >= 5) return !!ctx.partHit?.[['kick', 'snare', 'hat'][mode - 5]];
@@ -303,7 +306,7 @@ const VALUE_NODES = [
   },
   {
     type: 'random', label: 'Random (steps)', help: 'Jumps to a new random value on each trigger. Glide smooths the jump.',
-    params: [OPT('trigger', 'Trigger', TRIG), P('glide', 'Glide (s)', 0, 2, 0.1), P('min', 'Min', 0, 1, 0), P('max', 'Max', 0, 1, 1)],
+    params: [OFF(OPT('trigger', 'Trigger', TRIG)), P('glide', 'Glide (s)', 0, 2, 0.1), P('min', 'Min', 0, 1, 0), P('max', 'Max', 0, 1, 1)],
     eval(st, v, ctx) {
       if (st.target === undefined) { st.target = Math.random(); st.v = st.target; }
       if (triggered(st, Math.round(v('trigger')), ctx)) st.target = Math.random();
@@ -314,7 +317,7 @@ const VALUE_NODES = [
   },
   {
     type: 'step', label: 'Step sequence (color jumps)', help: 'Jumps through a list of values on each trigger – e.g. wire into a Hue to switch colors on the beat (2 steps = A/B toggle).',
-    params: [OPT('trigger', 'Trigger', TRIG), P('count', 'Steps', 2, 6, 4, { int: true }), P('glide', 'Glide (s)', 0, 1, 0),
+    params: [OFF(OPT('trigger', 'Trigger', TRIG)), P('count', 'Steps', 2, 6, 4, { int: true }), P('glide', 'Glide (s)', 0, 1, 0),
       P('s1', 'Step 1', 0, 1, 0.6), P('s2', 'Step 2', 0, 1, 0.5), P('s3', 'Step 3', 0, 1, 0.15), P('s4', 'Step 4', 0, 1, 0.0), P('s5', 'Step 5', 0, 1, 0.08)],
     eval(st, v, ctx) {
       const n = Math.round(v('count'));
@@ -341,7 +344,7 @@ const VALUE_NODES = [
   },
   {
     type: 'envelope', label: 'Beat Envelope', help: 'A pulse on every trigger: rises over Attack, falls over Decay.',
-    params: [OPT('trigger', 'Trigger', TRIG), P('attack', 'Attack (s)', 0, 1, 0.01), P('decay', 'Decay (s)', 0.01, 4, 0.4), P('min', 'Min', 0, 1, 0), P('max', 'Max', 0, 1, 1)],
+    params: [OFF(OPT('trigger', 'Trigger', TRIG)), P('attack', 'Attack (s)', 0, 1, 0.01), P('decay', 'Decay (s)', 0.01, 4, 0.4), P('min', 'Min', 0, 1, 0), P('max', 'Max', 0, 1, 1)],
     eval(st, v, ctx) {
       if (triggered(st, Math.round(v('trigger')), ctx)) st.age = 0;
       st.age = (st.age ?? 99) + ctx.dt;
