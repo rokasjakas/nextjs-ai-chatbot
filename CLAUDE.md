@@ -152,3 +152,6 @@
   (`whOk/whBy/whAt`, `rtWhHtml`, `data-ria="whok"`, card flag `rtWhWait`).
 - Event letter „Kur atvyksta“ (`lmArrHtml`, `lmArrText`): per person `p.arrive[name] = {w:'wh'|'site'|'custom', c:<own text>, t:'HH:MM'}`;
   saved CUSTOM texts are the shared list `STATE.eventOptions.arrOpts` (`lmArrOpts`, select values `c:<text>`, save/remove `arrsave`/`arrdel`).
+- Bookingas mark window (`ppMarkPanel`): per day `work_time` (Darbų pradžia) and `mail_note` (the text the person sees, „į laišką“) in
+  `contact_calls` (`supabase/sql/people7.sql`); „Kita“ (`placiau`) with mail_note goes to the letter too (`ppKitaMail`). The letters
+  (`booking-reminders`: `dayInfo`, `crewRoles`) add the person's crew positions with phase times read from `events` at send time.
