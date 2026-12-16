@@ -156,3 +156,7 @@
 - Bookingas mark window (`ppMarkPanel`): per day `work_time` (Darbų pradžia) and `mail_note` (the text the person sees, „į laišką“) in
   `contact_calls` (`supabase/sql/people7.sql`); „Kita“ (`placiau`) with mail_note goes to the letter too (`ppKitaMail`). The letters
   (`booking-reminders`: `dayInfo`, `crewRoles`) add the person's crew positions with phase times read from `events` at send time.
+- Pop-up windows (v926, the user's wish): a click BESIDE a window never closes it (`POP_BG_SEL` capture blocker – openModal, ui-ask,
+  ov-dlg, ms-pop, rt-asg-bd, veh-pop-bd); every window has an X (`modalCloseX`, re-added by `modalFootWatch`; `popAddX` for small dialogs).
+  A modal without its own finishing button gets `modalFootSync`'s bottom button: „Uždaryti“ (view only) or „Išsaugoti ir uždaryti“ (has fields;
+  blurs the field, then closes). Opt out: `[data-nofoot]` / `.modal-free`. Menus, the search palette and photo viewers still close on a click beside.
