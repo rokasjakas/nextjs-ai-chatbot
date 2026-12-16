@@ -491,7 +491,11 @@ async function onMessage(uid: string, messageId: string, server = false) {
     recipients = [...new Set(rows.map((r) => r.sender_id))];
   } else recipients = c.kind === "general" ? users.map((u) => u.id) : members;
   // the members who made the sender their VIP: told always, in every chat they are in (a thread too)
-  const vip = guest ? [] : members.filter((id) => id !== self && canSee(id) && ((byId.get(id)!.notify_prefs ?? {}).vip ?? []).includes(uid));
+  // Išdavimai / Paėmimai channel (#isdavimai-paemimai, older #isdavimas-*): its threads are change logs – no thread
+  // notifications at all (only an explicit @mention still reaches the person)
+  const eqcThread = thread && c.kind === "channel" && /^#?(isdavimai-paemimai$|isdavimas-)/.test(String(c.title ?? ""));
+  if (eqcThread) recipients = [];
+  const vip = guest || eqcThread ? [] : members.filter((id) => id !== self && canSee(id) && ((byId.get(id)!.notify_prefs ?? {}).vip ?? []).includes(uid));
   const mentioned = mentionIds(m.body).filter((id) => id !== self && canSee(id) && !vip.includes(id));
   const pref = thread ? "threads" : c.kind === "channel" ? "group" : c.kind;
   const to = recipients.filter((id) => id !== self && canSee(id) && !mentioned.includes(id) && !vip.includes(id) && wants(byId.get(id)!.notify_prefs, pref as never, c.id));

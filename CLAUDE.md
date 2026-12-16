@@ -127,6 +127,7 @@
   in the chat sidebar section „Išdavimai / Paėmimai“ (`eqcIs`: it + the older `isdavimas-*` channels). Each handover / pickup =
   one message (`eqcHeadHv` / `eqcHeadRt`), its changes go into that message's thread (`eqcHv` status/dates diff via `eqcSnap`;
   pickups: the history lines of `rtHistDiff` → `eqcRt`); the record keeps `eqcId` + `eqcMsg`; „💬 Chate“ = `eqcOpen`.
+  Its threads send NO notifications (v923, the user's wish): push-notify `eqcThread`, app `eqcIs(c)` in the realtime handler – only an @mention.
 - Chat sidebar sections (Kanalai, eqc, evyYYYY, ppl, dm) are reordered by dragging (v907): `chatSecOrdered` + `makeSortable` on `.sk-scroll`
   (items skipped, so only the heading drags), order in pref `chatSecs`; a key missing from the saved order keeps its place after its default predecessor.
 - Negrąžinti / trūkstami daiktai + „Dingę daiktai“ (v908): grąžinant išdavimą (`hvReturnModal`, units per `hvRetItems`) or preparing a
