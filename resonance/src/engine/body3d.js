@@ -14,7 +14,7 @@ export const BODY_MODELS = ['Man (anatomy)', 'Mannequin (male)', 'Wooden mannequ
 const MODEL_KEYS = ['anatomy', 'mannequin', 'woodF', 'woodM', 'head', 'face', 'hand', 'robot', ...EXTRA_MODELS.map((m) => m.key)];
 // a model you import is added to these lists too
 onModelsChanged((t, i, e) => { BODY_MODELS[i] = e.name; if (t === 'add') MODEL_KEYS[i] = e.key; });
-export const BODY_LOOKS = ['Solid + rim light', 'Light veins', 'Cyber plating', 'X-ray', 'Shaded 3D', 'Starry white', 'Pixel dissolve', 'Model colours (textured models)', 'Nebula smoke'];
+export const BODY_LOOKS = ['Solid + rim light', 'Light veins', 'Cyber plating', 'X-ray', 'Shaded 3D', 'Starry white', 'Pixel dissolve', 'Model colours (textured models)', 'Nebula smoke', 'Chrome (silver mirror)'];
 
 // ---------------------------------------------------------------- poses
 // every limb segment is a direction in the body frame: [abduction (sideways, away from the body), forward] degrees;
@@ -37,7 +37,17 @@ export const POSES = {
   lean: { UL: [70, 10], FL: [110, 10], UR: [10, -10], FR: [-30, 30], T: [6, 0], S: [4, 0], spine: [-6, 14, 0], head: [0, 18, 0] },
   kick: { U: [70, 0], F: [75, 0], TL: [8, 70], SL: [8, 40], TR: [4, 0], SR: [3, 0], spine: [-8, 0, 0] },
   pray: { U: [8, 30], F: [-35, 70], T: [2, 0], S: [2, 0], head: [20, 0, 0] },
+  // free fall / ragdoll poses (Falling motion)
+  ffSpread: { U: [112, -22], F: [125, -12], T: [24, -14], S: [20, -60], foot: -20, spine: [-16, 0, 0], head: [-22, 0, 0] },
+  ffTuck: { U: [35, 55], F: [12, 105], T: [12, 85], S: [6, -15], spine: [32, 0, 0], head: [22, 0, 0] },
+  ffUp: { U: [165, 12], F: [172, 4], T: [6, 12], S: [4, -35], head: [-16, 0, 0] },
+  ffKnee: { UL: [135, 22], FL: [150, 0], UR: [62, -30], FR: [52, -65], TL: [16, 62], SL: [10, -18], TR: [8, -12], SR: [6, -48], spine: [-10, 10, 18], head: [-8, -12, 10] },
+  ffFlail: { UL: [100, 42], FL: [152, 40], UR: [140, -32], FR: [102, -62], TL: [30, 22], SL: [26, -42], TR: [5, -26], SR: [10, -75], spine: [10, -10, -22], head: [-10, 15, 0] },
+  ffDive: { U: [170, -6], F: [176, 0], T: [3, -6], S: [2, -10], foot: -30, spine: [-10, 0, 0], head: [-25, 0, 0] },
+  ffSide: { UL: [80, 60], FL: [40, 95], UR: [150, -10], FR: [165, -5], TL: [40, 30], SL: [30, -40], TR: [12, -30], SR: [8, -70], spine: [5, 22, 10], head: [0, 20, 0] },
 };
+const FALL_POSES = ['ffSpread', 'ffTuck', 'ffUp', 'ffKnee', 'ffFlail', 'ffDive', 'ffSide', 'reach', 'open'];
+const SKYDIVE_POSES = ['ffSpread', 'ffKnee', 'ffUp', 'open'];
 const POSE_KEYS = ['stand', 'palms', 'open', 'raised', 'tpose', 'hips', 'cross'];
 export const PAPER_POSES = ['oneUp', 'vUp', 'wide', 'strong', 'reach', 'crouch', 'lean', 'kick', 'raised', 'open', 'hips', 'pray', 'cross', 'palms'];
 const DANCE = ['oneUp', 'vUp', 'wide', 'strong', 'reach', 'crouch', 'lean', 'kick', 'raised', 'open', 'hips', 'pray'];
@@ -250,6 +260,70 @@ void main(){
   float flick = 0.75 + 0.25*sin(vW.y*0.35 - uTime*2.0 + vW.x*0.2);
   o = vec4(uCh*(0.32*flick + 1.6*pulse), 1.0);
 }`;
+// chrome: a silver mirror reflecting a dark studio with soft boxes and a bright horizon
+const FS_CHROME = `#version 300 es
+precision highp float;
+in vec3 vN; in vec3 vW; flat in float vId; out vec4 o;
+uniform float uHue;
+vec3 env(vec3 r){
+  float y = r.y;
+  vec3 c = mix(vec3(0.015), vec3(0.62, 0.65, 0.72), smoothstep(-0.1, 0.8, y));
+  c += vec3(1.0)*exp(-pow(y*8.0, 2.0))*0.95;                                       // horizon line
+  c += vec3(1.0)*smoothstep(0.32, 0.22, abs(r.x - 0.5))*smoothstep(0.15, 0.3, y)*smoothstep(0.95, 0.7, y)*1.3;   // soft box
+  c += vec3(0.95, 0.97, 1.0)*exp(-pow((r.x + 0.62)*5.0, 2.0))*smoothstep(-0.25, 0.35, y)*0.85;               // strip light
+  c += vec3(0.35, 0.37, 0.42)*smoothstep(0.0, -0.7, y)*(0.5 + 0.5*sin(r.x*9.0));                              // floor
+  return c*(0.82 + 0.18*sin(r.x*17.0 + r.y*5.0));
+}
+void main(){
+  vec3 n = normalize(vN); if(!gl_FrontFacing) n = -n;
+  vec3 r = reflect(vec3(0.0, 0.0, -1.0), n);
+  float fr = pow(1.0 - abs(n.z), 3.0);
+  vec3 c = env(r)*vec3(0.93, 0.95, 1.0);
+  c = mix(c*0.9, vec3(1.0), fr*0.3);
+  o = vec4(c, 1.0);
+}`;
+// pixel smear: every strip of pixels is dragged out into a streak behind the figure, with prism colours,
+// the length driven by the music
+const SMEAR = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 o;
+uniform sampler2D uSrc;
+uniform vec2 uRes, uDir; uniform float uLen, uStrip, uJag, uPrism, uFade, uBright, uMode, uSeed, uTime;
+float hash(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x*p.y); }
+vec3 spec(float x){ return clamp(abs(mod(x*6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0); }
+void main(){
+  vec2 P = vUv*uRes;
+  vec2 d = normalize(uDir), pp = vec2(-d.y, d.x);
+  int mode = int(uMode + 0.5);
+  // prism split of the figure itself (red and blue pulled apart along the streaks)
+  float sh = uPrism*min(uLen, 0.3)*uRes.y*0.03 + uPrism*1.5;
+  vec4 base = texture(uSrc, vUv);
+  vec4 bR = texture(uSrc, (P - d*sh)/uRes), bB = texture(uSrc, (P + d*sh)/uRes);
+  base.rgb = vec3(mix(base.r, bR.r, 0.8), base.g, mix(base.b, bB.b, 0.8));
+  base.a = max(base.a, max(bR.a, bB.a)*0.8);
+  if(uLen < 0.002){ o = base; return; }
+  float sw = max(1.0, uStrip);
+  float sid = floor(dot(P, pp)/sw);
+  float h = hash(vec2(sid*0.0131, uSeed)), h2 = hash(vec2(sid*0.0173 + 3.1, uSeed + 7.1));
+  // this strip's streak length (px): uneven strips, a few very long ones
+  float L = uLen*uRes.y*mix(1.0, pow(h, 2.4)*1.8 + 0.05, uJag);
+  // hard modes sample down the middle of the strip, so each strip becomes one flat streak
+  vec2 Pc = mode == 3 ? P : pp*(sid + 0.5)*sw + d*dot(P, d);
+  vec3 acc = vec3(0.0); float aa = 0.0;
+  for(int i = 1; i <= 56; i++){
+    float s = float(i)/56.0;
+    vec2 q = (Pc - d*L*s)/uRes;
+    if(q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0) continue;
+    vec4 c = texture(uSrc, q);
+    float w = mode == 2 ? 1.0 : mix(1.0, pow(1.0 - s, 1.6), uFade);
+    vec3 tint = mix(vec3(1.0), mix(vec3(0.75), spec(fract(s*0.85 + h2*0.35 - uTime*0.05))*1.3, 0.85), uPrism*smoothstep(0.02, 0.3, s));
+    acc = max(acc, c.rgb*tint*w);
+    aa = max(aa, c.a*w);
+  }
+  // the figure stays readable: the streaks show mostly outside it
+  acc *= uBright*(mode == 3 ? 0.9 : 1.0)*(1.0 - 0.8*smoothstep(0.3, 0.9, base.a));
+  o = vec4(max(base.rgb, acc), max(base.a, clamp(aa*uBright, 0.0, 1.0)));
+}`;
 const COMP = `#version 300 es
 precision highp float;
 in vec2 vUv; out vec4 o;
@@ -346,6 +420,9 @@ void main(){
   } else if(look == 4){
     vec3 base = uAnat > 0.5 && g1.g > 0.0 ? mix(vec3(0.55, 0.12, 0.1), lc, 0.3)*(0.35 + 0.9*g1.g) : mix(vec3(0.75), lc, 0.15)*(0.25 + 0.85*g0.b);
     col = base*(0.4 + uBody*1.5) + lc*rim*0.4*uLines + (uAnat > 0.5 ? (g2.r*vec3(0.5, 0.6, 1.0) + g2.g*vec3(1.0, 0.3, 0.25))*0.5 : vec3(0.0));
+  } else if(look == 9){
+    // chrome: the mirror shading, a cool rim
+    col = g2.rgb*(0.85 + uBody*3.0) + mix(vec3(1.0), lc, 0.5)*rim*0.18*uLines;
   } else if(look == 7){
     // the model's own colours, lit, with a little rim
     col = g2.rgb*(0.3 + 0.85*g0.b)*(0.75 + uBody*3.0) + lc*rim*0.3*uLines;
@@ -366,7 +443,7 @@ void main(){
   vec3 litc = mix(lc, vec3(1.0), 0.8);
   col = mix(col, litc*(0.85 + 0.15*g0.b) + lc*rim*0.5, uLit*m*(look == 5 ? 0.4 : 1.0));
   col *= inside > 0.0 ? 1.0 : 0.0;
-  vec3 gc = look == 5 ? vec3(1.0) : lc;
+  vec3 gc = look == 5 ? vec3(1.0) : look == 9 ? mix(vec3(1.0), lc, 0.35) : lc;
   float glow = gl*(1.0 - m)*uGlow*(0.6 + 0.9*uLit)*(look == 6 ? 0.3 : 1.0);
   col += gc*glow;
   float al = max(inside*m, clamp(glow*1.2, 0.0, 1.0));
@@ -762,6 +839,7 @@ export class HumanBody {
       skin: new Program(gl, VS, FS_SKIN, 'body-skin'), inner: new Program(gl, VS, FS_INNER, 'body-inner'),
       line: new Program(gl, VS, FS_LINE, 'body-line'), comp: new Program(gl, FULLSCREEN_VS, COMP, 'body-comp'),
       paper: new Program(gl, FULLSCREEN_VS, PAPER, 'body-paper'), col: new Program(gl, VS_COL, FS_COL, 'body-col'),
+      chrome: new Program(gl, VS, FS_CHROME, 'body-chrome'), smear: new Program(gl, FULLSCREEN_VS, SMEAR, 'body-smear'),
     };
     this.w = 0; this.h = 0;
     this.cur = null; this.from = null; this.blendT = 1; this.lastKick = -1; this.danceIdx = 0;
@@ -818,6 +896,9 @@ export class HumanBody {
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, this.msC);
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, this.msD);
     }
+    // the finished frame before the pixel smear
+    { const tex = createTexture(gl, w, h); const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0); this.post = { tex, fb }; }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
   _freeTargets() {
@@ -825,6 +906,7 @@ export class HumanBody {
     if (this.g) for (const t of this.g) { gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fb); }
     if (this.depth) gl.deleteRenderbuffer(this.depth);
     if (this.ms) { gl.deleteFramebuffer(this.ms); gl.deleteRenderbuffer(this.msC); gl.deleteRenderbuffer(this.msD); }
+    if (this.post) { gl.deleteTexture(this.post.tex); gl.deleteFramebuffer(this.post.fb); this.post = null; }
     this.g = null; this.depth = null; this.ms = null;
   }
   dispose() {
@@ -1111,9 +1193,15 @@ export class HumanBody {
       ph *= Math.exp(-dt / 0.3); this.spin = Math.abs(ph) < 1e-4 ? 0 : ph;
     }
     const yaw = (prm.view ?? 0) * Math.PI + this.spin;
-    const { VP, view } = this._camera(m, [{ bones, x: 0 }], yaw, prm.scale ?? 1, prm.x ?? 0, prm.y ?? 0, W / H, dt);
+    const fall = Math.round(prm.fall ?? 0);
+    // falling bodies tumble: the framing stays on the model's own height, not the posed limbs
+    const cam = this._camera(m, fall ? [] : [{ bones, x: 0 }], yaw, prm.scale ?? 1, prm.x ?? 0, prm.y ?? 0, W / H, dt);
+    const figs = this._clones(prm, a, dt * sp, m, bones, BB, cam, W / H);
+    const { VP } = figs[0];
     const draw = (prog, l) => { gl.bindVertexArray(l.vao); gl.drawElements(l.type === 'tri' ? gl.TRIANGLES : gl.LINES, l.count, l.it, 0); };
-    const setup = (p) => { p.use(); gl.uniformMatrix4fv(p.u('uB'), false, BB); gl.uniformMatrix4fv(p.u('uVP'), false, VP); gl.uniformMatrix3fv(p.u('uView'), false, view); return p; };
+    // every pass draws every clone
+    const each = (p, fn) => { for (const f of figs) { gl.uniformMatrix4fv(p.u('uB'), false, f.BB); gl.uniformMatrix4fv(p.u('uVP'), false, f.VP); gl.uniformMatrix3fv(p.u('uView'), false, f.view); fn(); } };
+    const setup = (p) => { p.use(); return p; };
     gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
     gl.disable(gl.CULL_FACE);
     gl.viewport(0, 0, W, H);
@@ -1121,10 +1209,10 @@ export class HumanBody {
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.ms || this.g[0].fb);
     gl.clearColor(0, 0, 0, 0); gl.clearDepth(1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const sk = setup(this.progs.skin);
-    for (const l of layers) {
+    each(sk, () => { for (const l of layers) {
       if (l.name === 'skin') { sk.f1('uEye', 0); draw(sk, l); }
       if (l.name === 'eyes') { sk.f1('uEye', 1); draw(sk, l); }
-    }
+    } });
     if (this.ms) {
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.ms); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.g[0].fb);
       gl.blitFramebuffer(0, 0, W, H, 0, 0, W, H, gl.COLOR_BUFFER_BIT, gl.NEAREST);
@@ -1138,10 +1226,10 @@ export class HumanBody {
     if (anat && (look === 2 || look === 3 || look === 4)) {
       const ip = setup(this.progs.inner);
       gl.colorMask(true, true, false, false);
-      for (const l of layers) if (l.name === 'muscle') draw(ip, l);
+      each(ip, () => { for (const l of layers) if (l.name === 'muscle') draw(ip, l); });
       gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.colorMask(false, false, true, false);
-      for (const l of layers) if (l.name === 'bone') draw(ip, l);
+      each(ip, () => { for (const l of layers) if (l.name === 'bone') draw(ip, l); });
       gl.colorMask(true, true, true, true);
     }
     // pass 3: vessels and nerves, additive -> g2
@@ -1158,11 +1246,11 @@ export class HumanBody {
       gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
       const lp = setup(this.progs.line);
       lp.f1('uWave', this.wave).f1('uWaveAmt', 0.4 + 1.2 * (on === 0 ? 0.5 : 1)).f1('uTime', time);
-      for (const l of layers) {
+      each(lp, () => { for (const l of layers) {
         if (l.type !== 'line') continue;
         lp.f3('uCh', l.name === 'vein' ? 1 : 0, l.name === 'artery' ? 1 : 0, l.name === 'nerve' ? 1 : 0);
         draw(lp, l);
-      }
+      } });
       gl.disable(gl.BLEND);
     }
     // model colours -> g2 (front-most surface only)
@@ -1170,12 +1258,19 @@ export class HumanBody {
       gl.enable(gl.DEPTH_TEST); gl.clear(gl.DEPTH_BUFFER_BIT);
       const cp = setup(this.progs.col);
       gl.vertexAttrib4f(3, 0.78, 0.78, 0.8, 1);
-      for (const l of layers) if (l.name === 'skin') draw(cp, l);
+      each(cp, () => { for (const l of layers) if (l.name === 'skin') draw(cp, l); });
+    }
+    // chrome mirror shading -> g2
+    if (look === 9) {
+      gl.enable(gl.DEPTH_TEST); gl.clear(gl.DEPTH_BUFFER_BIT);
+      const hp = setup(this.progs.chrome);
+      each(hp, () => { for (const l of layers) if (l.name === 'skin') draw(hp, l); });
     }
     gl.bindVertexArray(null);
     gl.disable(gl.DEPTH_TEST);
-    // composite
-    target.bind();
+    // composite (into the smear buffer when the pixel smear is on)
+    const smM = Math.round(prm.smear ?? 0);
+    if (smM) { gl.bindFramebuffer(gl.FRAMEBUFFER, this.post.fb); gl.viewport(0, 0, W, H); } else target.bind();
     const cp = this.progs.comp.use();
     cp.tex('uG0', 0, this.g[0].tex).tex('uG1', 1, this.g[1].tex).tex('uG2', 2, this.g[2].tex);
     cp.f2('uRes', W, H).f1('uTime', time).f1('uLook', look).f1('uModel', Math.round(prm.model ?? 1)).f1('uHue', prm.rimHue ?? 0)
@@ -1195,7 +1290,7 @@ export class HumanBody {
         rs.ph += (rs.jump - rs.ph) * (1 - Math.exp(-dt * 14));
       } else rs.ph += (spd + rs.vel) * dt;
       // the figure's middle and height on screen (the runs go round / up from there)
-      const mp = (x, y, z) => { const B = bones[0]; const wx = B[0] * x + B[4] * y + B[8] * z + B[12], wy = B[1] * x + B[5] * y + B[9] * z + B[13], wz = B[2] * x + B[6] * y + B[10] * z + B[14];
+      const mp = (x, y, z) => { const B = figs[0].bones[0]; const wx = B[0] * x + B[4] * y + B[8] * z + B[12], wy = B[1] * x + B[5] * y + B[9] * z + B[13], wz = B[2] * x + B[6] * y + B[10] * z + B[14];
         const cx = VP[0] * wx + VP[4] * wy + VP[8] * wz + VP[12], cy = VP[1] * wx + VP[5] * wy + VP[9] * wz + VP[13], cw = VP[3] * wx + VP[7] * wy + VP[11] * wz + VP[15];
         return [cx / cw * 0.5 + 0.5, cy / cw * 0.5 + 0.5]; };
       const top = mp(0, m.y1, 0), bot = mp(0, m.y0, 0);
@@ -1206,7 +1301,138 @@ export class HumanBody {
         .f2('uCtr', (top[0] + bot[0]) / 2, (top[1] + bot[1]) / 2).f1('uFigH', Math.max(0.05, Math.abs(top[1] - bot[1])));
     } else cp.f1('uRL', 0);
     quad.draw();
+    if (smM) this._smear(prm, a, dt, time, quad, target, figs.dir);
     void hsv;
+  }
+
+  // pixel smear pass: the streak length follows the music (kick / bass / level / beat / drop)
+  _smear(prm, a, dt, time, quad, target, fallDir) {
+    const on = Math.round(prm.smOn ?? 0), dec = Math.max(0.05, prm.smDecay ?? 0.35);
+    const bt = a.clock || this.t * 2, bf = bt - Math.floor(bt);
+    const env = on === 0 ? Math.exp(-(a.kickT ?? 9) / dec) : on === 1 ? Math.min(1, (a.bass || 0) * 1.4) : on === 2 ? Math.min(1, (a.level || 0) * 1.8)
+      : on === 3 ? Math.exp(-bf * 0.5 / dec) : on === 4 ? (a.drop || 0) : 1;
+    const len = Math.max(0, (prm.smBase ?? 0.08) + (prm.smLen ?? 0.5) * env);
+    // a new strip pattern on every kick (or beat)
+    const seed = on === 0 ? (a.kickN || 0) : Math.floor(bt);
+    let d;
+    if (Math.round(prm.smDir ?? 0) === 0) d = fallDir ? [-fallDir[0], -fallDir[1]] : [0, 1];
+    else { const an = (prm.smAngle ?? -30) * D2R; d = [Math.sin(an), Math.cos(an)]; }
+    target.bind();
+    const W = target.w, H = target.h;
+    const sp = this.progs.smear.use();
+    sp.tex('uSrc', 0, this.post.tex).f2('uRes', W, H).f2('uDir', d[0], d[1]).f1('uLen', len).f1('uStrip', (prm.smStrip ?? 4) * H / 1080)
+      .f1('uJag', prm.smJag ?? 0.7).f1('uPrism', prm.smPrism ?? 0.7).f1('uFade', prm.smFade ?? 0.5).f1('uBright', prm.smBright ?? 1.2)
+      .f1('uMode', Math.round(prm.smear ?? 0)).f1('uSeed', (seed % 997) * 0.731).f1('uTime', time);
+    quad.draw();
+    void dt;
+  }
+
+  // free-fall pose of one clone: a new ragdoll pose on every kick / beat / bar, reached in a quick move, and the
+  // limbs flail in the wind
+  _fallPose(i, prm, a, dt, st) {
+    const pl = st.pose[i] ||= { to: i % FALL_POSES.length, k: 1, ev: undefined, from: null, cur: null };
+    const fall = Math.round(prm.fall ?? 0), on = Math.round(prm.fPoseOn ?? 0);
+    const list = fall === 2 ? SKYDIVE_POSES : FALL_POSES;
+    const bt = a.clock || this.t * 2;
+    const ev = on === 0 ? (a.kickN || 0) : on === 1 ? Math.floor(bt) : on === 2 ? Math.floor(bt / 4) : Math.floor(st.ft * 0.45 + i * 0.37);
+    if (ev !== pl.ev) {
+      if (pl.ev !== undefined && (on !== 0 || i === 0 || Math.random() < 0.7)) {
+        pl.from = pl.cur || PV[list[pl.to % list.length]];
+        pl.to = (pl.to + 1 + Math.floor(Math.random() * (list.length - 1))) % list.length; pl.k = 0;
+      }
+      pl.ev = ev;
+    }
+    pl.k = Math.min(1, pl.k + dt / 0.42);
+    const e = pl.k * pl.k * (3 - 2 * pl.k);
+    const tgt = PV[list[pl.to % list.length]];
+    const v = pl.from && e < 1 ? lerpV(pl.from, tgt, e) : tgt.slice();
+    const A = (prm.fLimbs ?? 1) * (fall === 2 ? 0.45 : 1), t = st.ft * 1.3 + i * 3.1;
+    for (const [o, ph] of [[0, 0], [9, 1.9]]) {
+      v[o] += 16 * A * Math.sin(t * 2.3 + ph); v[o + 1] += 14 * A * Math.sin(t * 1.7 + ph + 1);
+      v[o + 2] += 22 * A * Math.sin(t * 2.9 + ph + 0.5); v[o + 3] += 18 * A * Math.sin(t * 2.1 + ph + 2);
+      v[o + 4] += 8 * A * Math.sin(t * 1.5 + ph + 0.7); v[o + 5] += 12 * A * Math.sin(t * 1.9 + ph + 2.4);
+      v[o + 7] -= 14 * A * (0.5 + 0.5 * Math.sin(t * 2.4 + ph + 1.1)); v[o + 8] += 15 * A * Math.sin(t * 2.7 + ph);
+    }
+    v[18] += 8 * A * Math.sin(t * 1.1); v[19] += 6 * A * Math.sin(t * 0.9 + 1); v[20] += 12 * A * Math.sin(t * 0.8 + 2);
+    v[21] += 12 * A * Math.sin(t * 1.4 + 0.3); v[23] += 15 * A * Math.sin(t * 0.7 + 1.2);
+    pl.cur = v;
+    return v;
+  }
+
+  // clones: 1-8 copies of the figure (diagonal chain near -> far, scattered, side by side, circle); when Falling
+  // they drop through the frame and tumble, each with its own pose; shot cuts swap the wide shot for a close-up
+  _clones(prm, a, dt, m, bones0, BB0, cam, asp) {
+    const fall = Math.round(prm.fall ?? 0);
+    let n = Math.max(1, Math.min(8, Math.round(prm.clones ?? 1)));
+    const hs = (x) => { const s = Math.sin(x * 12.9898 + 78.233) * 43758.5453; return s - Math.floor(s); };
+    const cut = Math.round(prm.clCut ?? 0);
+    if (cut) {
+      const ev = cut === 3 ? (a.kickN || 0) : Math.floor((a.clock || this.t * 2) / (cut === 1 ? 4 : 8));
+      if (ev !== this.cutEv) { if (this.cutEv !== undefined) this.close = cut === 3 ? Math.random() < 0.45 : !this.close; this.cutEv = ev; }
+    } else this.close = false;
+    const close = this.close && n > 1;
+    if (close) n = 1;
+    const st = this.fs ||= { ft: 0, rt: 0, spinV: 0, kn: -1, pose: [] };
+    const kn = a.kickN || 0;
+    if (st.kn >= 0 && kn !== st.kn) st.spinV += (prm.fKick ?? 1) * 1.4;
+    st.kn = kn;
+    st.spinV *= Math.exp(-dt * 2.5);
+    st.ft += dt * (prm.fSpeed ?? 1);
+    st.rt += dt * ((prm.fTumble ?? 1) * (fall === 2 ? 0.3 : 0.9) + st.spinV);
+    const layout = Math.round(prm.clLayout ?? 0), spread = prm.clSpread ?? 1, depth = prm.clDepth ?? 0.5, sync = (prm.clSync ?? 0) > 0.5;
+    const fa = (prm.fDir ?? 25) * D2R, fv = [Math.sin(fa), -Math.cos(fa)];
+    const sc = prm.scale ?? 1;
+    const cen = [0, (m.y0 + m.y1) / 2, 0];
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const h1 = sync ? 0.3 : hs(i + 1.3), h2 = sync ? 0.5 : hs(i * 2.7 + 5.1), h3 = sync ? 0.5 : hs(i * 4.1 + 9.7);
+      const u = n > 1 ? i / (n - 1) : 0;
+      let bx = 0, by = 0, sz = 1;
+      if (n > 1) {
+        if (layout === 0) { bx = (u - 0.5) * 1.3 * asp; by = (0.5 - u) * 1.0; }
+        else if (layout === 1) { bx = (hs(i + 0.7) - 0.5) * 1.6 * asp; by = (hs(i * 3.3 + 1.1) - 0.5) * 1.3; }
+        else if (layout === 2) bx = (n === 1 ? 0 : u - 0.5) * 1.6 * asp;
+        else { const an = (i / n) * Math.PI * 2; bx = Math.cos(an) * 0.55 * asp; by = Math.sin(an) * 0.5; }
+        bx *= spread; by *= spread;
+        sz = (layout === 0 ? 1 - depth * 0.7 * u : 1 - depth * 0.6 * hs(i * 5.3 + 2.2)) * (n > 3 ? 0.62 : 0.78);
+      }
+      if (close) sz = 1.9;
+      let px = bx, py = by, R = R3.id();
+      if (fall) {
+        const tr = fall === 3 ? 0 : close ? 0.3 : 1;
+        if (tr > 0) {
+          const ex = Math.abs(fv[0]) > 1e-3 ? asp / Math.abs(fv[0]) : 1e9, ey = Math.abs(fv[1]) > 1e-3 ? 1 / Math.abs(fv[1]) : 1e9;
+          const ext = Math.min(ex, ey) + 0.95 * sz * sc + 0.15;
+          const vel = 0.55 * (fall === 2 ? 0.6 : 1) * (sync ? 1 : 0.8 + 0.4 * h2);
+          let p = (st.ft * vel / (2 * ext) + h1) % 1;
+          p = p * 2 - 1;
+          // the chain keeps its shape across the fall; off one edge, back in from the other
+          px = bx * (1 - Math.abs(fv[0]) * 0.6) + fv[0] * p * ext * tr;
+          py = by * (1 - Math.abs(fv[1]) * 0.6) + fv[1] * p * ext * tr;
+        } else py += 0.04 * Math.sin(st.ft * 1.3 + i);
+        const rt = st.rt * (0.75 + 0.5 * h3), s1 = h2 > 0.5 ? 1 : -1;
+        if (fall === 2) R = R3.mul(R3.z(0.35 * Math.sin(rt * 1.1 + h1 * 6)), R3.mul(R3.x(-1.2 + 0.3 * Math.sin(rt * 0.8 + h2 * 6)), R3.y(rt * 0.9 + h3 * 6)));
+        else R = R3.mul(R3.y(rt * 1.05 + h1 * 6), R3.mul(R3.x(rt * 1.6 * s1 + h2 * 6), R3.z(rt * 0.85 + h3 * 6)));
+      }
+      // world matrix: rotate and scale about the body's middle
+      const W4 = ident();
+      W4[0] = R[0] * sz; W4[1] = R[1] * sz; W4[2] = R[2] * sz; W4[4] = R[3] * sz; W4[5] = R[4] * sz; W4[6] = R[5] * sz; W4[8] = R[6] * sz; W4[9] = R[7] * sz; W4[10] = R[8] * sz;
+      const rc = R3.ap(R, cen);
+      W4[12] = cen[0] - rc[0] * sz; W4[13] = cen[1] - rc[1] * sz; W4[14] = cen[2] - rc[2] * sz;
+      const VPc = mul(cam.VP, W4);
+      VPc[12] += px / asp; VPc[13] += py; VPc[14] += n > 1 ? (i - (n - 1) / 2) * 0.12 : 0;
+      const view = new Float32Array(R3.mul(Array.from(cam.view), R));
+      let BB = BB0, bones = bones0;
+      if (fall && !m.static) {
+        bones = rigPose(m.joints, this._fallPose(i, prm, a, dt, st));
+      } else if (m.static && i > 0 && !sync) {
+        bones = bones0.slice(); staticBones(m, prm, this.t + i * 1.7, a, bones);
+      }
+      if (bones !== bones0) { BB = new Float32Array(256); for (let k = 0; k < 16; k++) BB.set(bones[k] || ident(), k * 16); }
+      out.push({ BB, VP: VPc, view, bones });
+    }
+    out.dir = fall && fall !== 3 ? fv : null;
+    return out;
   }
 }
 
@@ -1230,6 +1456,21 @@ export const BODY_GENERATOR = {
     P('rlTapS', 'Narrow at the head', 0, 1, 0.3), P('rlTapE', 'Narrow at the tail', 0, 1, 0.8), P('rlFade', 'Tail fade', 0, 1, 0.6),
     P('rlSpeed', 'Speed (rounds/s)', -3, 3, 0.4), P('rlKick', 'Kick shove', 0, 4, 1), P('rlPulse', 'Flash on kick', 0, 2, 0.5),
     P('rlBright', 'Brightness', 0, 3, 1.5), P('rlGlow', 'Glow', 0, 2, 0.6), P('rlHue', 'Colour', 0, 1, 0.55, { localColor: true }), P('rlSat', 'Saturation', 0, 1, 0.85), P('rlSpread', 'Colour spread (per line)', 0, 1, 0),
+    OPT('fall', 'Falling', ['Off', 'Tumbling fall', 'Skydive (calmer)', 'Tumble in place'], 0, { sec: 'Falling & clones' }),
+    P('fSpeed', 'Fall speed', 0, 4, 1), P('fDir', 'Fall direction (°)', -80, 80, 25), P('fTumble', 'Tumble (spin)', 0, 3, 1),
+    P('fKick', 'Kick spin shove', 0, 4, 1), P('fLimbs', 'Limbs flail', 0, 2, 1, { models: RIGGED_IDX }),
+    OPT('fPoseOn', 'New fall pose on', ['Kick', 'Every beat', 'Every bar', 'Slowly (timer)'], 0, { models: RIGGED_IDX }),
+    P('clones', 'Clones', 1, 8, 1, { int: true }),
+    OPT('clLayout', 'Clone layout', ['Diagonal chain (near → far)', 'Scattered', 'Side by side', 'Circle'], 0),
+    P('clSpread', 'Clone spread', 0, 2, 1), P('clDepth', 'Depth (size difference)', 0, 1, 0.5),
+    OPT('clSync', 'Clones move', ['Each its own way', 'All the same'], 0),
+    OPT('clCut', 'Shot cuts (close-up ↔ wide)', ['Off', 'Every bar', 'Every 2 bars', 'On kick (random)'], 0),
+    OPT('smear', 'Pixel smear', ['Off', 'Streaks', 'Hard pixel sort', 'Soft melt'], 0, { sec: 'Pixel smear (audio)' }),
+    OPT('smOn', 'Reacts to', ['Kick', 'Bass', 'Level', 'Beat', 'Drop', 'Constant'], 0),
+    P('smLen', 'Length on hit', 0, 1.5, 0.3), P('smBase', 'Length always', 0, 1, 0.06), P('smDecay', 'Decay (s)', 0.05, 1.5, 0.35),
+    OPT('smDir', 'Direction', ['Against the fall', 'Angle (below)'], 0), P('smAngle', 'Angle (°, 0 = up)', -180, 180, -30),
+    P('smStrip', 'Strip width (px)', 1, 40, 2), P('smJag', 'Uneven lengths', 0, 1, 0.7), P('smPrism', 'Prism colours', 0, 1, 0.45),
+    P('smFade', 'Tail fade', 0, 1, 0.7), P('smBright', 'Streak brightness', 0, 3, 1.2),
   ],
 };
 
