@@ -596,6 +596,7 @@ async function onMeeting(id: string, mode: string): Promise<Record<string, unkno
   if (!m || !["all", "private"].includes(String(m.scope))) return { skipped: "ne bendras / privatus" };
   if (!(await slackOn())) return { skipped: "Slack išjungtas" };
   const sl = { ...(m.slack || {}) } as NonNullable<Mt["slack"]>;
+  { const x = sl as Record<string, unknown>; delete x.err; delete x.err_code; delete x.err_at; }   // an earlier failure (push-notify kept it)
   const [org] = await db<{ full_name?: string; first_name?: string; last_name?: string; email?: string }[]>(`profiles?select=full_name,first_name,last_name,email&id=eq.${enc(m.created_by)}`);
   const orgName = org ? (org.full_name || [org.first_name, org.last_name].filter(Boolean).join(" ") || org.email || "") : "";
   if (mode === "cancel") {

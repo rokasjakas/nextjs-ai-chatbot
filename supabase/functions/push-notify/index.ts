@@ -793,7 +793,9 @@ async function onRental(uid: string, id: string, to: string) {
 }
 async function onMeeting(uid: string, id: string, mode: string) {
   const [m] = await db<Meeting[]>(`meetings?select=*&id=eq.${encodeURIComponent(id)}`);
-  if (!m || m.created_by !== uid) return { sent: 0, skipped: "not your meeting" };
+  if (!m) return { sent: 0, skipped: "not your meeting" };
+  if (mode === "retry") return await meetingRetry(uid, m);
+  if (m.created_by !== uid) return { sent: 0, skipped: "not your meeting" };
   const profiles = await db<Profile[]>(`profiles?select=id,role,first_name,last_name,full_name,nickname,email,google_email,notify_prefs&role=in.(${APPROVED.join(",")})`).catch(() =>
     db<Profile[]>(`profiles?select=id,role,first_name,last_name,full_name,nickname,email,notify_prefs&role=in.(${APPROVED.join(",")})`));
   const byId = new Map(profiles.map((p) => [p.id, p]));
@@ -835,6 +837,7 @@ async function onMeeting(uid: string, id: string, mode: string) {
   } catch (e) { gcal = { ok: false, error: (e as Error).message }; }
   const viaGoogle = !!gcal.ok;
   if (gcal.error) failed.push("Google kalendorius: " + gcal.error);
+  if (!gcal.ok && mode !== "cancel") await meetingErr(m.id, "gcal", gcal);
   if (emails.length && !viaGoogle) {
     const subject = (mode === "cancel" ? "Atšaukta: " : mode === "update" ? "Pakeista: " : "") + m.title + " – " + when;
     for (const e of emails) {
@@ -869,8 +872,8 @@ async function onMeeting(uid: string, id: string, mode: string) {
       const r = await fetch(`${env("SUPABASE_URL")}/functions/v1/slack-sync`, { method: "POST", headers: { "Content-Type": "application/json", "x-cron-secret": env("CRON_SECRET") },
         body: JSON.stringify({ action: "meeting", meeting_id: m.id, mode }) });
       const d = await r.json().catch(() => ({})) as { error?: string };
-      if (!r.ok || d.error) failed.push("Slack: " + (d.error || r.status));
-    } catch (err) { failed.push("Slack: " + (err as Error).message); }
+      if (!r.ok || d.error){ failed.push("Slack: " + (d.error || r.status)); if (mode !== "cancel") await meetingErr(m.id, "slack", { error: String(d.error || "HTTP " + r.status) }); }
+    } catch (err) { failed.push("Slack: " + (err as Error).message); if (mode !== "cancel") await meetingErr(m.id, "slack", { error: (err as Error).message }); }
   }
   if (mode === "cancel") {
     await db(`meetings?id=eq.${m.id}`, { method: "DELETE" });
@@ -889,6 +892,46 @@ async function onMeeting(uid: string, id: string, mode: string) {
   return { members: users.length, pushed: push.sent, mailed: mailed + memberMails, failed, google: viaGoogle ? (gcal.invited ?? 0) : null, google_code: gcal.code ?? null };
 }
 
+// what went wrong with a meeting's Google Calendar event / Slack message is kept on the meeting (its card shows it,
+// „Pakartoti“ tries again); a later success writes the part anew and the error goes
+async function meetingErr(id: string, part: "gcal" | "slack", e: { code?: string; error?: string }) {
+  try {
+    const [row] = await db<Record<string, Record<string, unknown> | null>[]>(`meetings?select=${part}&id=eq.${id}`);
+    const cur = (row?.[part] ?? {}) as Record<string, unknown>;
+    await db(`meetings?id=eq.${id}`, { method: "PATCH", headers: { Prefer: "return=minimal" },
+      body: JSON.stringify({ [part]: { ...cur, err: String(e.error || e.code || "klaida").slice(0, 400), err_code: e.code ?? null, err_at: new Date().toISOString() } }) });
+  } catch (err) { console.error("meeting err save", (err as Error).message); }
+}
+// „Pakartoti“ on a meeting (its organizer or an admin): only the Google Calendar event and the Slack message are made
+// again where they are missing – no app notifications or e-mails a second time
+async function meetingRetry(uid: string, m: Meeting) {
+  const [me] = await db<{ role: string }[]>(`profiles?select=role&id=eq.${uid}`);
+  if (m.created_by !== uid && me?.role !== "admin") return { error: "Pakartoti gali susitikimo kūrėjas arba administratorius." };
+  const out: Record<string, unknown> = {};
+  const g = (m as unknown as { gcal?: { id?: string } }).gcal ?? {};
+  if (!g.id) {
+    let gcal: { ok?: boolean; code?: string; error?: string; meet?: string } = {};
+    try {
+      const r = await fetch(`${env("SUPABASE_URL")}/functions/v1/meet`, { method: "POST", signal: AbortSignal.timeout(30000),
+        headers: { "Content-Type": "application/json", "x-cron-secret": env("CRON_SECRET"), apikey: env("SUPABASE_SERVICE_ROLE_KEY"), Authorization: `Bearer ${env("SUPABASE_SERVICE_ROLE_KEY")}` },
+        body: JSON.stringify({ action: "gcal", meeting_id: m.id, mode: "new" }) });
+      gcal = await r.json().catch(() => ({ ok: false, error: "HTTP " + r.status }));
+    } catch (e) { gcal = { ok: false, error: (e as Error).message }; }
+    out.google = gcal.ok ? { ok: true, meet: gcal.meet ?? "" } : { ok: false, code: gcal.code ?? null, error: gcal.error ?? gcal.code ?? "" };
+    if (!gcal.ok) await meetingErr(m.id, "gcal", gcal);
+  }
+  const sl = (m as unknown as { slack?: { ts?: string } }).slack ?? {};
+  if (["all", "private"].includes(String((m as unknown as { scope?: string }).scope)) && !sl.ts) {
+    try {
+      const r = await fetch(`${env("SUPABASE_URL")}/functions/v1/slack-sync`, { method: "POST", headers: { "Content-Type": "application/json", "x-cron-secret": env("CRON_SECRET") },
+        body: JSON.stringify({ action: "meeting", meeting_id: m.id, mode: "new" }) });
+      const d = await r.json().catch(() => ({})) as { error?: string; ok?: boolean; skipped?: string };
+      out.slack = !r.ok || d.error ? { ok: false, error: String(d.error || "HTTP " + r.status) } : { ok: true, skipped: d.skipped ?? null };
+      if (!r.ok || d.error) await meetingErr(m.id, "slack", { error: String(d.error || "HTTP " + r.status) });
+    } catch (e) { out.slack = { ok: false, error: (e as Error).message }; await meetingErr(m.id, "slack", { error: (e as Error).message }); }
+  }
+  return { ok: true, ...out };
+}
 
 // ---------- meetings with people from outside (guest_meetings.sql) ----------
 const validEmail = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
@@ -2108,7 +2151,7 @@ Deno.serve(async (req) => {
     if (body.kind === "call") return json(await onCall(uid, String(body.call_id ?? "")));
     if (body.kind === "reaction") return json(await onReaction(uid, String(body.message_id ?? ""), String(body.emoji ?? "").slice(0, 16)));
     if (body.kind === "meeting") {
-      const mode = ["new", "update", "cancel"].includes(body.mode) ? body.mode : "new";
+      const mode = ["new", "update", "cancel", "retry"].includes(body.mode) ? body.mode : "new";
       return json(await onMeeting(uid, String(body.meeting_id ?? ""), mode));
     }
     if (body.kind === "dial") {

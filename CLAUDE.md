@@ -160,3 +160,6 @@
   ov-dlg, ms-pop, rt-asg-bd, veh-pop-bd); every window has an X (`modalCloseX`, re-added by `modalFootWatch`; `popAddX` for small dialogs).
   A modal without its own finishing button gets `modalFootSync`'s bottom button: „Uždaryti“ (view only) or „Išsaugoti ir uždaryti“ (has fields;
   blurs the field, then closes). Opt out: `[data-nofoot]` / `.modal-free`. Menus, the search palette and photo viewers still close on a click beside.
+- Calendar meetings (v928): push-notify keeps a failed Google Calendar event / Slack message on the meeting (`gcal.err`, `slack.err`,
+  `meetingErr`); the card shows it (`calGErr`, `calMtProblems`) and „↻ Pakartoti“ = push-notify `{kind:'meeting', mode:'retry'}` (`meetingRetry`:
+  organizer or admin, only the missing gcal / Slack part, no mails). Found 2026-12-17: Google Calendar API was disabled in the Google Cloud project.
