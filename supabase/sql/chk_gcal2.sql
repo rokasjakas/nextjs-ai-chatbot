@@ -1,12 +1,11 @@
 -- diagnostic: why the Google Calendar event is not made. A TEMPORARY test meeting with NO attendees and NO e-mails
 -- (nobody is invited or e-mailed) is synced, the answer read, then the event cancelled and the row deleted.
 -- Also: the Slack state of the two „TURO MEETAS“ meetings (why nothing in the common channel).
-select 'slack' k, title, scope, slack::text from meetings where title ilike 'TURO%' order by created_at desc limit 2;
-create temp table _t as
-  insert into meetings (title, meet_date, start_time, attendees, emails, created_by, online, description)
+create temp table _t(id uuid);
+with x as (insert into meetings (title, meet_date, start_time, attendees, emails, created_by, online, description)
   select 'TEST – ištrinti (diagnostika)', current_date + 30, '10:00', '{}', '{}', created_by, true, ''
     from meetings where title ilike 'TURO%' order by created_at desc limit 1
-  returning id;
+  returning id) insert into _t select id from x;
 create temp table _r(k text, id bigint);
 insert into _r select 'new', net.http_post(
   url := 'https://yakmikxkcudwloxruhvx.supabase.co/functions/v1/meet',
