@@ -163,3 +163,7 @@
 - Calendar meetings (v928): push-notify keeps a failed Google Calendar event / Slack message on the meeting (`gcal.err`, `slack.err`,
   `meetingErr`); the card shows it (`calGErr`, `calMtProblems`) and „↻ Pakartoti“ = push-notify `{kind:'meeting', mode:'retry'}` (`meetingRetry`:
   organizer or admin, only the missing gcal / Slack part, no mails). Found 2026-12-17: Google Calendar API was disabled in the Google Cloud project.
+- Meetings in chat (v929/v930): Slack allows no private channels here (`restricted_action`) → slack-sync sends a private meeting
+  as direct messages (`slack.dm` {slackUser: channel}, `mtTargets`). The app chat: push-notify `meetingChat` – Bendras → #bendras,
+  Privatus → its own private chat channel `meet-MM-DD-<tema>` (organizer + invited, `notified.chatCh`; archived on cancel), message
+  by the organizer with `<@id>` tags (`notified.chat`); retry posts it when missing.
