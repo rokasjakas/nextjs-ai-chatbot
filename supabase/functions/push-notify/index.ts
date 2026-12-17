@@ -607,7 +607,7 @@ async function onReaction(uid: string, messageId: string, emoji: string) {
 type Meeting = {
   id: string; title: string; meet_date: string; start_time: string | null; end_time: string | null;
   location: string; description: string; attendees: string[]; emails: string[];
-  notified: { users?: string[]; emails?: string[]; seq?: number; chat?: string } | null; created_by: string;
+  notified: { users?: string[]; emails?: string[]; seq?: number; chat?: string; chatCh?: string } | null; created_by: string;
   online?: boolean; conversation_id?: string | null; notes?: string; summary_sent_at?: string | null;
   scope?: string; slack?: Record<string, unknown> | null;
 };
@@ -875,7 +875,7 @@ async function onMeeting(uid: string, id: string, mode: string) {
       if (!r.ok || d.error){ failed.push("Slack: " + (d.error || r.status)); if (mode !== "cancel") await meetingErr(m.id, "slack", { error: String(d.error || "HTTP " + r.status) }); }
     } catch (err) { failed.push("Slack: " + (err as Error).message); if (mode !== "cancel") await meetingErr(m.id, "slack", { error: (err as Error).message }); }
   }
-  const chat = await meetingChat(m, mode, profiles.map((p) => p.id));
+  const chat = await meetingChat(m, mode, profiles.map((p) => p.id));   // { chat, chatCh }
   if (mode === "cancel") {
     await db(`meetings?id=eq.${m.id}`, { method: "DELETE" });
   } else {
@@ -886,7 +886,7 @@ async function onMeeting(uid: string, id: string, mode: string) {
         users: [...new Set([...(notified.users ?? []), ...users])],
         emails: [...new Set([...(notified.emails ?? []), ...okEmails])],
         seq,
-        ...(chat ? { chat } : {}),
+        ...chat,
         ...(team ? { memberMails: (notified as { memberMails?: string[] }).memberMails ?? [] } : {}),
       } }),
     });
@@ -904,33 +904,59 @@ async function meetingErr(id: string, part: "gcal" | "slack", e: { code?: string
       body: JSON.stringify({ [part]: { ...cur, err: String(e.error || e.code || "klaida").slice(0, 400), err_code: e.code ?? null, err_at: new Date().toISOString() } }) });
   } catch (err) { console.error("meeting err save", (err as Error).message); }
 }
-// „Pakartoti“ on a meeting (its organizer or an admin): only the Google Calendar event and the Slack message are made
-// again where they are missing – no app notifications or e-mails a second time
-// the app's own chat: a common meeting (or one with every member invited) is posted into the #bendras channel,
-// sent by the organizer; once when made, again when changed / cancelled. Returns the message id (or "").
-async function meetingChat(m: Meeting, mode: string, approved: string[]): Promise<string> {
+// the app's own chat: a common meeting is posted into #bendras; a private one gets a private channel of its own
+// (the organizer and the invited members – the ones added later too; archived when cancelled). Sent by the organizer,
+// the invited members tagged (<@id>, no extra push – the meeting notification went already); once when made, again
+// when changed / cancelled. Returns where it went { chat: message id, chatCh: the private channel } (or {}).
+const ltSlug = (t: string) => t.toLowerCase().replace(/[ąčęėįšųūž]/g, (c) => ({ ą: "a", č: "c", ę: "e", ė: "e", į: "i", š: "s", ų: "u", ū: "u", ž: "z" } as Record<string, string>)[c]).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+async function meetingChat(m: Meeting, mode: string, approved: string[]): Promise<{ chat?: string; chatCh?: string }> {
+  const had = { ...(m.notified?.chat ? { chat: m.notified.chat } : {}), ...(m.notified?.chatCh ? { chatCh: m.notified.chatCh } : {}) };
   try {
     const scope = String((m as unknown as { scope?: string }).scope || "");
-    const inv = new Set([m.created_by, ...(m.attendees ?? [])]);
-    if (scope !== "all" && !(approved.length > 1 && approved.every((u) => inv.has(u)))) return "";
-    if (mode === "new" && m.notified?.chat) return m.notified.chat;
-    if (mode !== "new" && !m.notified?.chat) return "";   // never posted (e.g. made before) – a change alone is not posted
-    const [g] = await db<{ id: string }[]>("conversations?select=id&kind=eq.general&limit=1");
-    if (!g) return "";
+    if (scope !== "all" && scope !== "private") return had;
+    if (mode === "new" && m.notified?.chat) return had;
+    if (mode !== "new" && !m.notified?.chat) return had;   // never posted (e.g. made before) – a change alone is not posted
+    const ok = new Set(approved), inv = [...new Set(m.attendees ?? [])].filter((u) => u !== m.created_by && ok.has(u));
+    const tags = inv.map((u) => `<@${u}>`).join(" ");
+    let cid = "", chatCh = m.notified?.chatCh || "";
+    if (scope === "all") {
+      const [g] = await db<{ id: string }[]>("conversations?select=id&kind=eq.general&limit=1");
+      if (!g) return had; cid = g.id;
+    } else {
+      if (!chatCh) {
+        const base = (`meet-${m.meet_date.slice(5)}-` + ltSlug(m.title)).replace(/-+$/, "").slice(0, 60);
+        const taken = new Set((await db<{ title: string }[]>(`conversations?select=title&kind=in.(channel,group)&archived_at=is.null&title=like.${encodeURIComponent(base + "*")}`).catch(() => [])).map((x) => String(x.title).toLowerCase()));
+        let nm = base; for (let i = 2; taken.has(nm); i++) nm = `${base}-${i}`;
+        const [c] = await db<{ id: string }[]>("conversations", { method: "POST", headers: { Prefer: "return=representation" },
+          body: JSON.stringify({ kind: "channel", title: nm, topic: `${m.title} · ${meetingWhen(m)}`, is_private: true, created_by: m.created_by }) });
+        chatCh = c.id;
+      }
+      // the members (new ones too); who may not use the chat is left out
+      const can: string[] = [];
+      for (const u of [m.created_by, ...inv]) if (await db<boolean>("rpc/user_can_chat", { method: "POST", body: JSON.stringify({ uid: u }) }).catch(() => true)) can.push(u);
+      if (can.length) await db("conversation_members?on_conflict=conversation_id,user_id", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
+        body: JSON.stringify(can.map((u) => ({ conversation_id: chatCh, user_id: u }))) });
+      cid = chatCh;
+    }
     const [fresh] = await db<{ gcal?: { meet?: string } | null; online?: boolean }[]>(`meetings?select=gcal,online&id=eq.${encodeURIComponent(m.id)}`).catch(() => []);
     const meet = fresh?.gcal?.meet || "";
     const head = mode === "cancel" ? "❌ Atšaukta:" : mode === "update" ? "✏️ Pakeista:" : "📅 Susitikimas:";
-    const body = mode === "cancel" ? `${head} ${m.title} (${meetingWhen(m)})` : [
+    const body = mode === "cancel" ? `${head} ${m.title} (${meetingWhen(m)})${tags ? "\n" + tags : ""}` : [
       `${head} ${m.title}`,
       `🕒 ${meetingWhen(m)}${m.location ? " · 📍 " + m.location : ""}${fresh?.online ? " · 💻 online" : ""}`,
       m.description ? `📝 ${m.description}` : "",
       meet ? `💻 Google Meet: ${meet}` : "",
+      tags ? `👥 ${tags}` : "",
     ].filter(Boolean).join("\n");
     const r = await db<{ id: string }[]>("messages", { method: "POST", headers: { Prefer: "return=representation" },
-      body: JSON.stringify({ conversation_id: g.id, sender_id: m.created_by, body }) });
-    return r?.[0]?.id || m.notified?.chat || "";
-  } catch (e) { console.error("meeting chat", (e as Error).message); return m.notified?.chat || ""; }
+      body: JSON.stringify({ conversation_id: cid, sender_id: m.created_by, body }) });
+    if (mode === "cancel" && scope === "private" && chatCh)
+      await db(`conversations?id=eq.${chatCh}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ archived_at: new Date().toISOString() }) }).catch(() => null);
+    return { chat: r?.[0]?.id || m.notified?.chat || "", ...(chatCh ? { chatCh } : {}) };
+  } catch (e) { console.error("meeting chat", (e as Error).message); return had; }
 }
+// „Pakartoti“ on a meeting (its organizer or an admin): only the Google Calendar event the Slack message and the #bendras chat post are made
+// again where they are missing – no app notifications or e-mails a second time
 async function meetingRetry(uid: string, m: Meeting) {
   const [me] = await db<{ role: string }[]>(`profiles?select=role&id=eq.${uid}`);
   if (m.created_by !== uid && me?.role !== "admin") return { error: "Pakartoti gali susitikimo kūrėjas arba administratorius." };
@@ -959,8 +985,8 @@ async function meetingRetry(uid: string, m: Meeting) {
   }
   if (!m.notified?.chat) {
     const ap = await db<{ id: string }[]>(`profiles?select=id&role=in.(${APPROVED.join(",")})`).catch(() => []);
-    const chat = await meetingChat(m, "new", ap.map((p) => p.id));
-    if (chat) { out.chat = true; await db(`meetings?id=eq.${m.id}`, { method: "PATCH", body: JSON.stringify({ notified: { ...(m.notified ?? {}), chat } }) }); }
+    const ch = await meetingChat(m, "new", ap.map((p) => p.id));
+    if (ch.chat) { out.chat = true; await db(`meetings?id=eq.${m.id}`, { method: "PATCH", body: JSON.stringify({ notified: { ...(m.notified ?? {}), ...ch } }) }); }
   }
   return { ok: true, ...out };
 }
