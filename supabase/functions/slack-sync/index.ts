@@ -536,7 +536,7 @@ async function reportMissing(rentalId: string, itemId: string, by: string): Prom
 // ---- Calendar meetings: common (the whole team – #general) and private (chosen members – a private channel) ----
 // the announcement with @channel; reminders: 1 h and 30 min. before (meet_tick, every minute)
 type Mt = { gcal?: { id?: string; meet?: string; cancelled?: boolean } | null; id: string; title: string; meet_date: string; start_time: string | null; end_time: string | null; location: string; description: string;
-  attendees: string[]; created_by: string; scope?: string; online?: boolean; slack?: { channel?: string; ts?: string; private?: boolean; sent?: string[]; invited?: string[] } | null };
+  attendees: string[]; created_by: string; scope?: string; online?: boolean; slack?: { channel?: string; ts?: string; private?: boolean; sent?: string[]; invited?: string[]; dm?: Record<string, string> } | null };
 const TZ = "Europe/Vilnius";
 const hm5 = (t: string | null) => String(t || "").slice(0, 5);
 function vUtc(date: string, time: string): Date {
@@ -578,12 +578,16 @@ async function slackIdsOf(userIds: string[]): Promise<{ ids: string[]; missing: 
   }
   return { ids, missing };
 }
+// where a meeting's messages go: its channel, or (a private meeting when Slack allows no private channel) each member's direct messages
+const mtTargets = (sl: NonNullable<Mt["slack"]>): string[] => sl.dm ? [...new Set(Object.values(sl.dm))] : sl.channel ? [sl.channel] : [];
+const mtAt = (sl: NonNullable<Mt["slack"]>) => sl.dm ? "" : "<!channel> ";
 async function privateChannel(m: Mt): Promise<string> {
   const base = (`meet-${m.meet_date.slice(5)}-` + norm(m.title).replace(/[^a-z0-9]+/g, "-")).replace(/-+$/, "").slice(0, 70);
   for (let k = 1; k <= 6; k++) {
     const name = k === 1 ? base : `${base}-${k}`;
     const r = await slack("conversations.create", { name, is_private: true });
     if (r.ok) { const id = (r.channel as { id: string }).id; await slack("conversations.setPurpose", { channel: id, purpose: `${m.title} · ${mtWhen(m)} · iš Event Solutions programos` }).catch(() => null); return id; }
+    if (r.error === "restricted_action") return "";   // the workspace lets no one (the bot neither) create private channels: direct messages instead
     if (r.error !== "name_taken") throw new UserError("Privataus Slack kanalo sukurti nepavyko: " + r.error);
   }
   throw new UserError("Privataus Slack kanalo sukurti nepavyko (pavadinimas užimtas).");
@@ -600,35 +604,42 @@ async function onMeeting(id: string, mode: string): Promise<Record<string, unkno
   const [org] = await db<{ full_name?: string; first_name?: string; last_name?: string; email?: string }[]>(`profiles?select=full_name,first_name,last_name,email&id=eq.${enc(m.created_by)}`);
   const orgName = org ? (org.full_name || [org.first_name, org.last_name].filter(Boolean).join(" ") || org.email || "") : "";
   if (mode === "cancel") {
-    if (sl.channel) {
-      await slack("chat.postMessage", { channel: sl.channel, text: `<!channel> ❌ *Atšaukta:* ${md(m.title)} (${md(mtWhen(m))})` });
+    for (const ch of mtTargets(sl)) await slack("chat.postMessage", { channel: ch, text: `${mtAt(sl)}❌ *Atšaukta:* ${md(m.title)} (${md(mtWhen(m))})` });
+    if (sl.channel && !sl.dm) {
       if (sl.private) await slack("conversations.archive", { channel: sl.channel }).catch(() => null);
     }
     return { ok: true, cancelled: true };
   }
   const out: Record<string, unknown> = {};
-  if (!sl.channel) { sl.channel = m.scope === "all" ? await generalChannel() : await privateChannel(m); sl.private = m.scope === "private"; sl.sent = []; }
+  if (!sl.channel && !sl.dm) {
+    sl.channel = m.scope === "all" ? await generalChannel() : await privateChannel(m); sl.private = m.scope === "private"; sl.sent = [];
+    if (!sl.channel) { sl.dm = {}; out.dm = true; }
+  }
   // a private channel: the chosen members (and the organizer) – the ones added later too
   if (sl.private) {
     const { ids, missing } = await slackIdsOf([...new Set([m.created_by, ...(m.attendees || [])])]);
     const todo = ids.filter((x) => !(sl.invited || []).includes(x));
-    if (todo.length) { const inv = await slack("conversations.invite", { channel: sl.channel, users: todo.join(","), force: true }); if (inv.ok || Array.isArray(inv.errors)) sl.invited = [...new Set([...(sl.invited || []), ...todo])]; else out.invite_error = inv.error; }
+    if (sl.dm) {
+      for (const u of ids) if (!sl.dm[u]) { const o = await slack("conversations.open", { users: u }); if (o.ok) sl.dm[u] = String((o.channel as { id: string }).id); else out.dm_error = o.error; }
+      if (!Object.keys(sl.dm).length) throw new UserError("Slack neleidžia kurti privačių kanalų, o asmeninių žinučių išsiųsti nepavyko" + (out.dm_error ? ": " + out.dm_error : "."));
+    } else if (todo.length) { const inv = await slack("conversations.invite", { channel: sl.channel, users: todo.join(","), force: true }); if (inv.ok || Array.isArray(inv.errors)) sl.invited = [...new Set([...(sl.invited || []), ...todo])]; else out.invite_error = inv.error; }
     if (missing.length) out.not_in_slack = missing;
   }
   const head = mode === "update" ? "✏️ *Pakeista:*" : m.scope === "all" ? "📅 *Bendras susitikimas:*" : "📅 *Susitikimas:*";
   const lines = [
-    `<!channel> ${head} *${md(m.title)}*`,
+    `${mtAt(sl)}${head} *${md(m.title)}*`,
     `📅 ${md(mtWhen(m))}${m.location ? `  ·  📍 ${md(m.location)}` : ""}${m.online ? "  ·  💻 online" : ""}`,
     m.description ? `📝 ${md(m.description)}` : "",
     m.gcal?.id && !m.gcal.cancelled ? "📅 Pakvietimai išsiųsti per Google kalendorių – įsidės į visų kalendorius" : "✉ Kvietimai išsiųsti el. paštu (su nuoroda „Pridėti į Google kalendorių“)",
     m.gcal?.meet ? `💻 Google Meet: <${m.gcal.meet}>` : "",
   ].filter(Boolean);
-  const p = await slack("chat.postMessage", { channel: sl.channel, text: lines.join("\n"), unfurl_links: false });
-  if (!p.ok) throw new UserError("Slack žinutės išsiųsti nepavyko: " + p.error);
-  sl.ts = String(p.ts);
+  let ts = "", perr = "";
+  for (const ch of mtTargets(sl)) { const p = await slack("chat.postMessage", { channel: ch, text: lines.join("\n"), unfurl_links: false }); if (p.ok) ts = ts || String(p.ts); else perr = String(p.error); }
+  if (!ts) throw new UserError("Slack žinutės išsiųsti nepavyko: " + perr);
+  sl.ts = ts;
   if (mode === "update") sl.sent = [];   // the time may have changed: the reminders again
   await meetSave(m, sl);
-  return { ok: true, channel: sl.channel, ...out };
+  return { ok: true, channel: sl.channel || "dm", ...out };
 }
 // every minute: the reminders that are due (a missed one more than 15 min. ago is not sent late)
 // Admin → Priminimai (app_config 'reminders'): meetings / lost items can be turned off, a text of their own
@@ -642,7 +653,7 @@ async function meetTick(): Promise<number> {
   const rows = await db<Mt[]>(`meetings?select=*&meet_date=gte.${from}&meet_date=lte.${to}&scope=in.(all,private)`).catch(() => [] as Mt[]);
   let n = 0;
   for (const m of rows) {
-    const sl = m.slack || {}; if (!sl.channel) continue;
+    const sl = m.slack || {}; if (!mtTargets(sl).length) continue;
     const start = m.start_time ? vUtc(m.meet_date, hm5(m.start_time)).getTime() : vUtc(m.meet_date, "08:00").getTime();
     if (now > start) continue;
     const t = m.start_time ? hm5(m.start_time) : "";
@@ -657,8 +668,7 @@ async function meetTick(): Promise<number> {
     const [, at, text] = now_due.sort((a, b) => b[1] - a[1])[0];
     if (now - at <= 10 * 60e3) {
       const where = m.location ? `  ·  📍 ${md(m.location)}` : "";
-      const r = await slack("chat.postMessage", { channel: sl.channel, text: `<!channel> ${remTpl(rc.text, text)}${where}`, unfurl_links: false });
-      if (r.ok) n++;
+      for (const ch of mtTargets(sl)) { const r = await slack("chat.postMessage", { channel: ch, text: `${mtAt(sl)}${remTpl(rc.text, text)}${where}`, unfurl_links: false }); if (r.ok) n++; }
     }
     await meetSave(m, { ...sl, sent: [...sent] });
   }
