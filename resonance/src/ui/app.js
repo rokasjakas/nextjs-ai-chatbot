@@ -9,6 +9,7 @@ import { makeSlice, resampleSlice, makeMask } from '../engine/mapping.js';
 import { Midi } from '../engine/midi.js';
 import { isoKnob, h, select, field, paramControl, vFader, liveEl, updateLive, openPopover, closePopover, getPalettes, setPalettes, askFields, askText, askConfirm, askDelete } from './widgets.js';
 import { setupCollapse } from './collapse.js';
+import { setupDropdowns } from './dropdown.js';
 import { renderKnobs } from './knobs.js';
 import { ControlMap } from './control-map.js';
 import { MappingEditor } from './mapping-editor.js';
@@ -2255,6 +2256,7 @@ function clipStyle(c) {
   try {
     window.app = new App();
     setupCollapse();
+    setupDropdowns();
     // start-up sound once the app is loaded (Settings → App → Start-up sound)
     if (localStorage.getItem('resonance.startSound') !== '0') { const snd = new Audio('assets/sounds/startup.wav'); snd.volume = 0.9; snd.play().catch(() => {}); }
   } catch (e) {

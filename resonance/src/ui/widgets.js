@@ -85,6 +85,7 @@ export function paramControl(p, app, opts = {}) {
       const refresh = () => { if (sel.options.length !== p.options.length) { sel.innerHTML = ''; for (const [v, l] of p.options) sel.append(h('option', { value: String(v) }, l)); } sel.value = String(p.value); };
       const open = (e) => { e.preventDefault(); e.stopPropagation(); refresh();
         import('./model-preview.js').then((M) => M.openModelPicker(sel, p, (v) => { p.set(v); refresh(); opts.onchange?.(); }, app, openPopover, closePopover)); };
+      sel.dataset.ownPicker = '1';
       sel.addEventListener('mousedown', open); sel.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') open(e); });
     }
     live.add({ el, update() { if (p.value !== lastO) { lastO = p.value; sel.value = String(p.value); } } });
