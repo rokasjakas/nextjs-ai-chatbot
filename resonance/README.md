@@ -237,6 +237,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Settings → Audio out: pasirinktas įrenginys (pvz. Realtek speakers, kai Windows numatytasis yra VB-Audio Cable) lieka pasirinktas ir neperšoka į System default; pakeitus parodomas patvirtinimas
 - Jei programos langas nulūžta (juodas ekranas, dingsta interfeisas), jis pats persikrauna ir atkuria show iš autosave (kas 5 s); nulūžus 3 kartus per minutę – startuoja tuščias. Žurnale (logs/perf-*.log) – lūžimo priežastis, kas minutę – programos atminties naudojimas, „nereaguoja“ įvykiai
 - Išskleidžiami sąrašai dabar piešiami pačios programos (ne Windows), todėl atidarius sąrašą peržiūra ir išvestis nebestringa (~0,4 s strigimai)
+- Atidarius išskleidžiamą sąrašą vaizdas nebekrenta iki 30 fps (pašalintas senas ribojimas)
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

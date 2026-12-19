@@ -67,12 +67,6 @@ class App {
       if (typeof this[k] !== 'function') continue;
       const f = this[k].bind(this); this[k] = (...args) => pTime(k, () => f(...args));
     }
-    // native drop-down lists: while one is open the picture runs at ≤ 30 fps and the small previews pause, so the
-    // list opens and scrolls without lag
-    const isSel = (e) => e.target && e.target.tagName === 'SELECT';
-    document.addEventListener('pointerdown', (e) => { if (isSel(e)) this.menuOpen = performance.now(); }, true);
-    document.addEventListener('focusin', (e) => { if (isSel(e)) this.menuOpen = performance.now(); }, true);
-    for (const ev of ['change', 'focusout', 'keydown']) document.addEventListener(ev, (e) => { if (isSel(e) && (ev !== 'keydown' || e.key === 'Escape' || e.key === 'Enter')) this.menuOpen = 0; }, true);
     // render quality is a per-computer setting, not part of the project
     this.quality = localStorage.getItem('resonance.quality') || 'auto';
     this.autoScale = { refresh: 60, low: 0, high: 0, holdUntil: 0 };
@@ -224,8 +218,7 @@ class App {
     // frame pacing: render at most fpsCap frames per second (0 = display rate, still capped at 250).
     // While the window is hidden and nothing is sent out (output window / NDI), drop to ~8 fps.
     const idle = document.hidden && !(this.outWin && !this.outWin.closed) && !this.renderer.ndi.enabled;
-    if (this.menuOpen && performance.now() - this.menuOpen > 15000) this.menuOpen = 0; // closed without an event
-    const cap = idle ? 8 : this.menuOpen ? Math.min(30, this.fpsCap || 250) : this.fpsCap || 250;
+    const cap = idle ? 8 : this.fpsCap || 250;
     const interval = 1000 / cap;
     if (tms < this._nextT - 1.5) return;
     this._nextT = Math.max(this._nextT + interval, tms + interval * 0.5); // keeps an even rhythm, no drift
@@ -271,7 +264,7 @@ class App {
     } else this.renderer.compPreview = null;
     // preview screen (next to the output, or floating in the node editor while editing in preview)
     const pc = $('pv-canvas');
-    if (pc.offsetParent && pc.clientWidth > 4 && !this.menuOpen) {
+    if (pc.offsetParent && pc.clientWidth > 4) {
       const dpr = window.devicePixelRatio || 1;
       const w = Math.max(1, Math.round(pc.clientWidth * dpr)), hh = Math.max(1, Math.round(pc.clientHeight * dpr));
       if (pc.width !== w || pc.height !== hh) { pc.width = w; pc.height = hh; }
@@ -282,7 +275,7 @@ class App {
     // small previews in the layer list
     const views = this._deckViews || (this._deckViews = []);
     views.length = 0;
-    if (this.deckCanvas?.size && !this.menuOpen) for (const [D, cv] of this.deckCanvas) {
+    if (this.deckCanvas?.size) for (const [D, cv] of this.deckCanvas) {
       if (!cv.isConnected || !cv.offsetParent || !this.project.layers.includes(D)) continue;
       const w = Math.max(1, Math.round(cv.clientWidth)), hh = Math.max(1, Math.round(cv.clientHeight));
       if (cv.width !== w || cv.height !== hh) { cv.width = w; cv.height = hh; }
