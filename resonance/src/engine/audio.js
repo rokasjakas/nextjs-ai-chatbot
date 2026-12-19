@@ -85,6 +85,8 @@ export class AudioEngine {
       this.isoOut.connect(this.beatAnalyser);
       this.beatFreq = new Float32Array(this.beatAnalyser.frequencyBinCount);
       this.freq = new Uint8Array(this.analyser.frequencyBinCount);
+      const out = this.outputId ?? localStorage.getItem('resonance.audioOutput') ?? '';
+      if (out && this.ctx.setSinkId) this.ctx.setSinkId(out).catch(() => {});
       this.time = new Uint8Array(this.analyser.fftSize);
     }
     if (this.ctx.state !== 'running') await this.ctx.resume();
@@ -102,6 +104,27 @@ export class AudioEngine {
       const prm = this.isoGain[k].gain;
       if (Math.abs(prm.value - g) > 1e-4) prm.setTargetAtTime(g, this.ctx.currentTime, 0.015);
     }
+  }
+
+  async listOutputs() {
+    try {
+      const devs = await navigator.mediaDevices.enumerateDevices();
+      return devs.filter((d) => d.kind === 'audiooutput' && d.deviceId !== 'default' && d.deviceId !== 'communications').map((d, i) => ({ id: d.deviceId, label: d.label || `Output ${i + 1}` }));
+    } catch (_) {
+      return [];
+    }
+  }
+  // where you hear it (audio files, timecode songs, the input when "Listen" is on): '' = the system default
+  async setOutput(id) {
+    this.outputId = id || '';
+    localStorage.setItem('resonance.audioOutput', this.outputId);
+    if (this.ctx && this.ctx.setSinkId) await this.ctx.setSinkId(this.outputId);
+  }
+  // hear a live input (microphone / line in) through the output; files always play
+  setListen(on) {
+    this.listen = !!on;
+    localStorage.setItem('resonance.audioListen', on ? '1' : '0');
+    if (this.monitorGain && !this.mediaEl) this.monitorGain.gain.value = this.listen && this.stream && this.inputLabel !== 'System audio' ? 1 : 0;
   }
 
   async listInputs() {
@@ -132,8 +155,8 @@ export class AudioEngine {
     this.stream = stream;
     this.source = this.ctx.createMediaStreamSource(stream);
     this.source.connect(this.inputGain);
-    this.monitorGain.gain.value = 0;
     this.inputLabel = label || 'Microphone';
+    this.monitorGain.gain.value = (this.listen ?? localStorage.getItem('resonance.audioListen') === '1') ? 1 : 0;
   }
 
   // Windows: capture what is playing on the system (Electron grants 'loopback')

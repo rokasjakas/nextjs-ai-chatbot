@@ -1993,15 +1993,26 @@ class App {
       this.fpsCap = +v; localStorage.setItem('resonance.fpsCap', v); this.autoScale.refresh = 60; this._nextT = 0;
     });
     const qSel = select([['auto', 'Auto (keeps it smooth, 65–100%)'], ['2', '200% – ultra (supersampling, smoothest edges)'], ['1.5', '150% – high (supersampling)'], ['1', '100% – full'], ['0.75', '75%'], ['0.5', '50% – fastest']], this.quality, (v) => this.setQuality(v));
+    // audio in / out: the same input list as the audio bar (changing one changes the other)
+    const barSel = $('audio-input');
+    const inSel = select([...barSel.options].map((o) => [o.value, o.textContent]), barSel.value, (v) => { barSel.value = v; barSel.dispatchEvent(new Event('change')); });
+    const audOut = select([['', 'System default']], this.audio.outputId ?? localStorage.getItem('resonance.audioOutput') ?? '', async (v) => {
+      try { await this.audio.setOutput(v); } catch (e) { this.toast('Audio output failed: ' + e.message); }
+    });
+    this.audio.listOutputs().then((ds) => { const cur = audOut.value; for (const d of ds) audOut.append(h('option', { value: d.id }, d.label)); audOut.value = cur; });
+    const canOut = typeof AudioContext !== 'undefined' && 'setSinkId' in AudioContext.prototype;
+    const listen = h('label', { class: 'group', style: 'cursor:pointer' }, h('input', { type: 'checkbox', checked: (this.audio.listen ?? localStorage.getItem('resonance.audioListen') === '1'), onchange: (e) => this.audio.setListen(e.target.checked) }), 'Listen to the input (microphone / line in) on the output');
     const r = this.renderer;
     const gpuHint = h('div', { class: 'hint' + (r.gpuSoftware || r.gpuIntegrated ? ' warn' : '') }, 'GPU: ' + r.gpu +
       (r.gpuSoftware ? ' — SOFTWARE rendering! Update your graphics driver.' : r.gpuIntegrated ? ' — integrated graphics. On a laptop with NVIDIA/AMD: Windows Settings → System → Display → Graphics → Resonance → High performance, then restart.' : ''));
     this.openModal('Settings', [
-      h('div', { class: 'grid2' },
+      h('div', { class: 'grid2 settings-grid' },
         h('div', { class: 'sec-body' }, h('b', {}, 'Composition / output'), field('Composition size', resSel), h('div', { class: 'hint' }, 'Pixel size of the composition: every layer, effect and the mapping input (left view of Mapping).'),
           field('Output size', outSel), h('div', { class: 'hint' }, 'Pixel size of the advanced output after mapping: the right view of Mapping, the output window and the projector. E.g. a 3840 × 1080 output for two projectors from a 1920 × 1080 composition.'),
           field('Frame rate limit', capSel), h('div', { class: 'hint' }, 'Frames above this are never rendered: less GPU/CPU load, cooler laptop, smoother UI.'),
           field('Render quality', qSel), h('div', { class: 'hint' }, 'Internal resolution of layers and nodes. 150% / 200% render bigger and scale down: smooth, anti-aliased lines and particles (needs a strong GPU). Lower = faster; the output stays at full resolution.'), gpuHint),
+        h('div', { class: 'sec-body' }, h('b', {}, 'Audio in / out'), field('Audio in', inSel), field('Audio out', audOut), listen,
+          h('div', { class: 'hint' }, 'Audio in: what the visuals react to (also in the audio bar). Audio out: where you hear audio files, timecode songs and the input when Listen is on.' + (canOut ? '' : ' Choosing the output needs a newer app build.'))),
         h('div', { class: 'sec-body' }, h('b', {}, 'Audio bands (Hz)'),
           ...['bass', 'mid', 'high'].map((k) => field(k[0].toUpperCase() + k.slice(1), h('div', { class: 'group' },
             h('input', { type: 'number', min: 10, max: 20000, value: this.audio.ranges[k][0], onchange: (e) => { this.audio.ranges[k][0] = Math.max(10, Math.min(+e.target.value || 10, this.audio.ranges[k][1] - 5)); } }), '–',

@@ -233,6 +233,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Human Body: skyrius „Pixel smear (audio)“ – juostelių streak'ai už figūros (Streaks / Hard pixel sort / Soft melt) su prizmės spalvomis; ilgis reaguoja į kick / bass / level / beat / drop; kryptis prieš kritimą arba pasirinktu kampu
 - Visi trigerio parametrai (Kick / Every beat / Every bar / Timer / Drop…) turi „Off“ – pirmą sąraše: Human Body (fall pose, pixel smear, ring morph), Lichtenberg ir kiti sim generatoriai (discharge / tear / wave / auto change), Scratch Lines (cuts), efektų clone reakcijos, slėpimas ir stretch, node'ų Random / Step / Envelope trigeriai; seni projektai išlaiko savo pasirinkimą
 - Performance ataskaita tikslesnė: kiekvienas ilgas naršyklės kadras išskaidomas (scriptas ir kieno, stilius / išdėstymas, piešimas, laukimas), pažymima, kai vaizdo plokštė keičia taktą / energijos režimą, prie lėto kadro – ar langas buvo paslėptas / ne aktyvus
+- Settings: pavadinimai nebeužlenda už laukų (tvarkingas išdėstymas); naujas skyrius „Audio in / out“ – įvesties pasirinkimas (tas pats kaip audio juostoje), išvesties įrenginio pasirinkimas (kur girdisi failai, timecode dainos) ir „Listen“ – girdėti mikrofoną / line in per išvestį
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**
