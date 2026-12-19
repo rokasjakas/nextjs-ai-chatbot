@@ -1996,10 +1996,17 @@ class App {
     // audio in / out: the same input list as the audio bar (changing one changes the other)
     const barSel = $('audio-input');
     const inSel = select([...barSel.options].map((o) => [o.value, o.textContent]), barSel.value, (v) => { barSel.value = v; barSel.dispatchEvent(new Event('change')); });
-    const audOut = select([['', 'System default']], this.audio.outputId ?? localStorage.getItem('resonance.audioOutput') ?? '', async (v) => {
-      try { await this.audio.setOutput(v); } catch (e) { this.toast('Audio output failed: ' + e.message); }
+    // the saved output is kept even before the device list has loaded (the list fills in a moment later)
+    const outCur = this.audio.outputId ?? localStorage.getItem('resonance.audioOutput') ?? '';
+    const audOut = select([['', 'System default (Windows sound settings)']], '', async (v) => {
+      try { await this.audio.setOutput(v); this.toast('Audio out: ' + (audOut.selectedOptions[0]?.textContent || 'System default')); }
+      catch (e) { this.toast('Audio output failed: ' + e.message); audOut.value = this.audio.outputId || ''; }
     });
-    this.audio.listOutputs().then((ds) => { const cur = audOut.value; for (const d of ds) audOut.append(h('option', { value: d.id }, d.label)); audOut.value = cur; });
+    this.audio.listOutputs().then((ds) => {
+      for (const d of ds) audOut.append(h('option', { value: d.id }, d.label));
+      if (outCur && !ds.some((d) => d.id === outCur)) audOut.append(h('option', { value: outCur }, 'Saved device (not connected)'));
+      audOut.value = outCur;
+    });
     const canOut = typeof AudioContext !== 'undefined' && 'setSinkId' in AudioContext.prototype;
     const listen = h('label', { class: 'group', style: 'cursor:pointer' }, h('input', { type: 'checkbox', checked: (this.audio.listen ?? localStorage.getItem('resonance.audioListen') === '1'), onchange: (e) => this.audio.setListen(e.target.checked) }), 'Listen to the input (microphone / line in) on the output');
     const r = this.renderer;

@@ -108,8 +108,12 @@ export class AudioEngine {
 
   async listOutputs() {
     try {
-      const devs = await navigator.mediaDevices.enumerateDevices();
-      return devs.filter((d) => d.kind === 'audiooutput' && d.deviceId !== 'default' && d.deviceId !== 'communications').map((d, i) => ({ id: d.deviceId, label: d.label || `Output ${i + 1}` }));
+      let devs = await navigator.mediaDevices.enumerateDevices();
+      // without an audio permission the devices come without ids / names: ask once, then list again
+      if (devs.some((d) => d.kind === 'audiooutput' && (!d.deviceId || !d.label))) {
+        try { const st = await navigator.mediaDevices.getUserMedia({ audio: true }); st.getTracks().forEach((t) => t.stop()); devs = await navigator.mediaDevices.enumerateDevices(); } catch (_) {}
+      }
+      return devs.filter((d) => d.kind === 'audiooutput' && d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications').map((d, i) => ({ id: d.deviceId, label: d.label || `Output ${i + 1}` }));
     } catch (_) {
       return [];
     }
