@@ -235,6 +235,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Performance ataskaita tikslesnė: kiekvienas ilgas naršyklės kadras išskaidomas (scriptas ir kieno, stilius / išdėstymas, piešimas, laukimas), pažymima, kai vaizdo plokštė keičia taktą / energijos režimą, prie lėto kadro – ar langas buvo paslėptas / ne aktyvus
 - Settings: pavadinimai nebeužlenda už laukų (tvarkingas išdėstymas); naujas skyrius „Audio in / out“ – įvesties pasirinkimas (tas pats kaip audio juostoje), išvesties įrenginio pasirinkimas (kur girdisi failai, timecode dainos) ir „Listen“ – girdėti mikrofoną / line in per išvestį
 - Settings → Audio out: pasirinktas įrenginys (pvz. Realtek speakers, kai Windows numatytasis yra VB-Audio Cable) lieka pasirinktas ir neperšoka į System default; pakeitus parodomas patvirtinimas
+- Jei programos langas nulūžta (juodas ekranas, dingsta interfeisas), jis pats persikrauna ir atkuria show iš autosave (kas 5 s); nulūžus 3 kartus per minutę – startuoja tuščias. Žurnale (logs/perf-*.log) – lūžimo priežastis, kas minutę – programos atminties naudojimas, „nereaguoja“ įvykiai
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

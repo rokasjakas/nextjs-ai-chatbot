@@ -398,6 +398,17 @@ function createMain() {
 
   mainWin.once('ready-to-show', () => mainWin.show());
   mainWin.loadURL('app://resonance/index.html');
+  // the page crashed (out of memory, graphics driver…): the window would stay black for good. Load it again;
+  // the show comes back from the autosave (saved every 5 s) and the page says what happened
+  let crashes = [];
+  mainWin.webContents.on('render-process-gone', (_e, d) => {
+    if (d.reason === 'clean-exit' || allowClose) return;
+    const now = Date.now(); crashes = crashes.filter((t) => now - t < 60000); crashes.push(now);
+    perfAppend(`${stampNow()}  [main] main window crashed (${d.reason}, exit ${d.exitCode}) - reloading${crashes.length > 2 ? ' without the autosave (crashed 3 times in a minute)' : ''}\n`);
+    setTimeout(() => { if (mainWin && !mainWin.isDestroyed()) mainWin.loadURL(`app://resonance/index.html?recover=${encodeURIComponent(d.reason)}${crashes.length > 2 ? '&safe=1' : ''}`); }, 400);
+  });
+  mainWin.on('unresponsive', () => perfAppend(`${stampNow()}  [main] main window not responding\n`));
+  mainWin.on('responsive', () => perfAppend(`${stampNow()}  [main] main window responding again\n`));
   // X: the renderer shows its Save & Quit / Cancel dialog; if the page does not answer (hung), close anyway
   let closeAsked = 0;
   mainWin.on('close', (e) => {
@@ -458,6 +469,17 @@ ipcMain.handle('perf:save-report', async (_e, txt) => {
 // the graphics process crashing / being reset is the usual cause of a full freeze: keep it in the log
 app.on('child-process-gone', (_e, d) => perfAppend(`${stampNow()}  [main] ${d.type} process gone: ${d.reason} (exit ${d.exitCode})${d.name ? ' ' + d.name : ''}\n`));
 app.on('render-process-gone', (_e, _wc, d) => perfAppend(`${stampNow()}  [main] renderer gone: ${d.reason} (exit ${d.exitCode})\n`));
+
+// memory of the app's processes once a minute (a crash after a long session is usually memory running out)
+setInterval(() => {
+  try {
+    const m = app.getAppMetrics(), mb = (k) => (k / 1024).toFixed(0);
+    const rid = mainWin && !mainWin.isDestroyed() ? mainWin.webContents.getOSProcessId() : -1;
+    const ren = m.find((x) => x.pid === rid), gpu = m.find((x) => x.type === 'GPU');
+    const tot = m.reduce((a, x) => a + (x.memory?.workingSetSize || 0), 0);
+    perfAppend(`${stampNow()}  [main] memory: window ${ren ? mb(ren.memory.workingSetSize) : '?'} MB, GPU process ${gpu ? mb(gpu.memory.workingSetSize) : '?'} MB, all ${mb(tot)} MB\n`);
+  } catch (_) {}
+}, 60000);
 
 app.whenReady().then(() => {
   registerAppProtocol();

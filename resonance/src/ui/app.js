@@ -50,7 +50,9 @@ class App {
     // an untitled show that is still the old built-in demo starts empty (the stage then loops the logo)
     // a start of the program is always a new empty show (the stage loops the logo with START GAME); only a reload
     // of the page (graphics reset) brings the last state back from the autosave
-    this.fresh = !sessionStorage.getItem('resonance.reloading');
+    const qs = new URLSearchParams(location.search);
+    this.recovered = qs.get('recover');
+    this.fresh = !sessionStorage.getItem('resonance.reloading') && !this.recovered || qs.get('safe') === '1';
     sessionStorage.removeItem('resonance.reloading');
     if (this.fresh) { localStorage.removeItem('resonance.show'); localStorage.removeItem('resonance.showHash'); }
     this.project = (!this.fresh && this.loadAutosave()) || new Project();
@@ -143,6 +145,10 @@ class App {
       sessionStorage.setItem('resonance.reloading', '1');
       setTimeout(() => location.reload(), 600);
     });
+    if (this.recovered) {
+      history.replaceState(null, '', location.pathname);
+      setTimeout(() => this.toast(this.fresh ? 'Resonance crashed several times and restarted with an empty show (open your show again).' : `Resonance crashed (${this.recovered}) and restarted - your show was restored from the autosave.`, 7000), 800);
+    }
     window.resonanceGetStream = () => this.getOutputStream();
     this.setupPreviewCamera();
     document.addEventListener('fullscreenchange', () => setTimeout(() => this.layoutStage(), 50));
@@ -2245,7 +2251,7 @@ function clipStyle(c) {
   return `background:${colors[c.type] || '#222'}`;
 }
 
-(sessionStorage.getItem('resonance.skipSplash') ? (sessionStorage.removeItem('resonance.skipSplash'), Promise.resolve()) : playSplash()).then(() => {
+(sessionStorage.getItem('resonance.skipSplash') || /[?&]recover=/.test(location.search) ? (sessionStorage.removeItem('resonance.skipSplash'), Promise.resolve()) : playSplash()).then(() => {
   try {
     window.app = new App();
     setupCollapse();
