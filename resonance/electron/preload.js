@@ -44,6 +44,8 @@ contextBridge.exposeInMainWorld('resonanceNative', {
   perfLog: (txt) => ipcRenderer.send('perf:log', txt),
   perfReveal: () => ipcRenderer.invoke('perf:reveal'),
   perfSaveReport: (txt) => ipcRenderer.invoke('perf:save-report', txt),
+  // notes for Claude: clipboard + a file in Documents\Resonance\Notes + open the chat link
+  notesSend: (txt, url) => ipcRenderer.invoke('notes:send', { txt, url }),
   // the window X: fn() decides; quit() closes for good
   onCloseRequest: (fn) => ipcRenderer.on('app:close-request', () => { ipcRenderer.send('app:close-ack'); fn(); }),
   quit: () => ipcRenderer.send('app:quit'),

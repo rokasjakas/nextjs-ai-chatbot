@@ -1,6 +1,6 @@
 // Resonance - Electron main process
 // Responsibilities: windows, permissions (audio/MIDI/loopback), NDI send/receive, auto-updates, file dialogs.
-const { app, BrowserWindow, ipcMain, session, desktopCapturer, screen, dialog, shell, protocol, net } = require('electron');
+const { app, BrowserWindow, ipcMain, session, desktopCapturer, screen, dialog, shell, protocol, net, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
@@ -461,6 +461,17 @@ function perfCleanup() {
 const stampNow = () => new Date().toISOString().replace('T', ' ').slice(0, 23);
 ipcMain.on('perf:log', (_e, txt) => { if (typeof txt === 'string') perfAppend(txt); });
 ipcMain.handle('perf:reveal', () => { const f = perfFile(); if (fs.existsSync(f)) shell.showItemInFolder(f); else shell.openPath(logsDir()); return true; });
+ipcMain.handle('notes:send', async (_e, { txt, url }) => {
+  clipboard.writeText(String(txt || ''));
+  let file = null;
+  try {
+    const d = path.join(app.getPath('documents'), 'Resonance', 'Notes'); fs.mkdirSync(d, { recursive: true });
+    file = path.join(d, `claude-notes-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.txt`);
+    fs.writeFileSync(file, String(txt || ''), 'utf8');
+  } catch (_) { file = null; }
+  if (/^https:\/\//.test(url || '')) shell.openExternal(url);
+  return file;
+});
 ipcMain.handle('perf:save-report', async (_e, txt) => {
   const r = await dialog.showSaveDialog(mainWin, { defaultPath: `resonance-performance-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.txt`, filters: [{ name: 'Text', extensions: ['txt'] }] });
   if (r.canceled || !r.filePath) return null;

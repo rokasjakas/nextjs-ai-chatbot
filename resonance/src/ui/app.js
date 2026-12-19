@@ -10,6 +10,7 @@ import { Midi } from '../engine/midi.js';
 import { isoKnob, h, select, field, paramControl, vFader, liveEl, updateLive, openPopover, closePopover, getPalettes, setPalettes, askFields, askText, askConfirm, askDelete } from './widgets.js';
 import { setupCollapse } from './collapse.js';
 import { setupDropdowns } from './dropdown.js';
+import { setupClaudeNotes, notesOnQuit } from './claude-notes.js';
 import { renderKnobs } from './knobs.js';
 import { ControlMap } from './control-map.js';
 import { MappingEditor } from './mapping-editor.js';
@@ -61,7 +62,7 @@ class App {
     this.renderer.setSize(this.project.resolution.w, this.project.resolution.h);
     this.renderer.setOutputSize(this.project.outputRes?.w, this.project.outputRes?.h);
     perfInit(this.renderer.gl, native?.perfLog ? (txt) => native.perfLog(txt) : null, navigator.userAgent.match(/Electron\/[\d.]+|Chrome\/[\d.]+/g)?.join(' ') || '');
-    native?.version?.().then((v) => perfEvent('info', 'Resonance ' + v, 0, true)).catch(() => {});
+    native?.version?.().then((v) => (this.appVersion = v, perfEvent('info', 'Resonance ' + v, 0, true))).catch(() => {});
     // UI work that can block the page shows up in the performance log by name
     for (const k of ['renderInspector', 'renderLayers', 'renderMixer', 'openSettings', 'renderAll']) {
       if (typeof this[k] !== 'function') continue;
@@ -210,6 +211,12 @@ class App {
   }
   get deck() { return this.project.layers.find((l) => l.uid === this.selectedUid) || this.project.layers[0] || null; }
   // the selected node of the selected layer (the node editor and the inspector work on it)
+  // where a note for Claude was written: page, layer, node and its generator / clip
+  noteContext() {
+    const D = this.deck, ch = this.layer;
+    const src = ch?.clip?.type === 'generator' ? GENERATORS.find((g) => g.id === ch.clip.genId)?.name : ch?.clip?.name;
+    return [this.tab && `page ${this.tab}`, D && `layer "${D.name || ''}"`, ch && `node "${ch.name || ''}"${src ? ' (' + src + ')' : ''}`].filter(Boolean).join(' · ');
+  }
   get layer() { return this.deck?.channel || null; }
 
   // ------------------------------------------------------------ loop
@@ -780,6 +787,7 @@ class App {
   async quitRequest() {
     if (this._quitOpen) return;
     this._quitOpen = true;
+    if (!(await notesOnQuit())) { this._quitOpen = false; return; }
     const empty = !this.project.layers.length && !this.show?.path;
     const r = await askConfirm('Quit Resonance?', empty ? 'The show is empty, nothing to save.'
       : this.show?.path && this._projHash() === this.savedHash ? `"${this.showName}" is saved.` : `"${this.showName}" will be saved before Resonance closes.`,
@@ -2250,6 +2258,7 @@ function clipStyle(c) {
     window.app = new App();
     setupCollapse();
     setupDropdowns();
+    setupClaudeNotes(window.app);
     // start-up sound once the app is loaded (Settings → App → Start-up sound)
     if (localStorage.getItem('resonance.startSound') !== '0') { const snd = new Audio('assets/sounds/startup.wav'); snd.volume = 0.9; snd.play().catch(() => {}); }
   } catch (e) {
