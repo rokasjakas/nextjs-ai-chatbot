@@ -933,6 +933,7 @@ uniform mat4 uVP;
 uniform vec3 uEye, uR, uU, uL;
 uniform float uT, uAmp, uChop, uLen, uRad, uSpray, uBlueP, uNoise, uLean;
 uniform vec4 uKw[4];                   // kick waves: front z, amplitude, phase, width
+uniform float uEq[16], uEqMode, uEqLift, uEqGain, uHalfW, uZ0;   // glowing balls as an EQ
 out vec2 vUv; out vec3 vC; out float vRad; out float vSh; out float vAo; out float vBlue; out float vRnd;
 float h1(float n){ return fract(sin(n)*43758.5453); }
 float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0 - 2.0*f); float n = i.x + i.y*57.0;
@@ -970,6 +971,14 @@ void main(){
   vec2 p = aI.xy;
   float rnd = aI.z, lay = aI.w;
   vec4 D = disp(p);
+  // EQ: each column (across the sea) or row (from the front) is one frequency band
+  float eq = 0.0;
+  if(uEqMode > 1.5){
+    float u = uEqMode < 2.5 ? (p.x + uHalfW)/(2.0*uHalfW) : 1.0 - (p.y - uZ0)/(1.5 - uZ0);
+    float bi = clamp(u, 0.0, 0.999)*15.0; int i0 = int(bi);
+    eq = mix(uEq[i0], uEq[min(i0 + 1, 15)], fract(bi));
+    D.y += eq*uEqLift*uRad*6.0*(1.0 - lay);
+  }
   vec3 c = vec3(p.x + D.x, D.y - lay*uRad*1.1, p.y + D.z);
   float sz = uRad*(0.78 + 0.32*fract(rnd*7.13));
   // spray: some balls on the crests are thrown up and forward
@@ -987,7 +996,8 @@ void main(){
   vSh = sh;
   // cavities: lower layer and the troughs are darker
   vAo = (1.0 - lay*0.55)*(0.55 + 0.45*smoothstep(-uAmp*0.4, uAmp*0.5, D.y));
-  vBlue = step(fract(rnd*31.7), uBlueP)*(1.0 - lay);
+  float bp = uEqMode > 1.5 ? uBlueP*0.25 + eq*eq*uEqGain*0.5 : uBlueP;
+  vBlue = step(fract(rnd*31.7), bp)*(1.0 - lay);
   vRnd = rnd;
   vUv = aPos; vC = c; vRad = sz;
   vec3 wp = c + (uR*aPos.x + uU*aPos.y)*sz*1.05;
@@ -998,8 +1008,9 @@ precision highp float;
 in vec2 vUv; in vec3 vC; in float vRad; in float vSh; in float vAo; in float vBlue; in float vRnd;
 uniform mat4 uVP;
 uniform vec3 uEye, uR, uU, uL, uCol, uBlueC;
-uniform float uFog, uKick, uGlowB, uFar;
+uniform float uFog, uKick, uGlowB, uFar, uSurf, uRough;
 out vec4 o;
+float hb(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233)))*43758.5453); }
 void main(){
   float d2 = dot(vUv, vUv)*1.1025;
   if(d2 > 1.0) discard;
@@ -1012,9 +1023,13 @@ void main(){
   float dif = max(dot(n, uL), 0.0)*vSh;
   float amb = (0.35 + 0.65*max(n.y, 0.0))*vAo;
   vec3 hv = normalize(uL + F);
-  float spec = pow(max(dot(n, hv), 0.0), 30.0)*0.35*vSh;
+  // surface grain: a fixed speckle on every ball (fine + coarse), bumps the light and the colour
+  vec2 gq = vUv*14.0 + vRnd*37.0;
+  float gr = (hb(floor(gq)) - 0.5)*0.7 + (hb(floor(gq*2.7) + 3.1) - 0.5)*0.5 + (hb(floor(gq*0.45) + 7.7) - 0.5)*0.5;
+  dif *= 1.0 + gr*uSurf*0.8;
+  float spec = pow(max(dot(n, hv), 0.0), mix(30.0, 6.0, uRough))*mix(0.35, 0.12, uRough)*vSh*(1.0 + gr*uSurf);
   float rimL = pow(1.0 - max(dot(n, F), 0.0), 3.0)*0.12*vAo;
-  vec3 alb = uCol*(0.85 + 0.3*vRnd);
+  vec3 alb = uCol*(0.85 + 0.3*vRnd)*(1.0 + gr*uSurf*0.6);
   vec3 col = alb*(dif*1.1 + amb*0.3) + vec3(spec)*0.6 + alb*rimL;
   if(vBlue > 0.5){
     float k = 1.0 + 0.8*uKick;
@@ -1031,7 +1046,7 @@ float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233)))*43758.5453); }
 void main(){ vec3 c = texture(uT, vUv).rgb;
   vec3 g = max(textureLod(uT, vUv, 2.0).rgb - 0.35, 0.0)*0.7 + max(textureLod(uT, vUv, 4.0).rgb - 0.18, 0.0)*1.4 + max(textureLod(uT, vUv, 6.0).rgb - 0.08, 0.0)*1.8;
   c += g*uGlow;
-  c += (h(vUv*uRes + fract(uTime*7.0)*91.0) - 0.5)*uGrain*0.06;
+  c += (h(vUv*uRes + fract(uTime*7.0)*91.0) - 0.5)*uGrain*0.16;
   o = vec4(max(c, 0.0), 1.0); }`;
 
 class BallSea {
@@ -1092,13 +1107,27 @@ class BallSea {
     gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.disable(gl.BLEND);
     const col = hsv(prm.hue, prm.sat, prm.bright), bl = hsv(prm.blueHue, 0.95, 1);
+    // glowing balls: fixed, more with the chosen sound, or an EQ over the sea
+    const bm = Math.round(prm.blueMode ?? 0);
+    const snd = [0, a.bass || 0, a.mid || 0, a.high || 0, a.level || 0, Math.exp(-(a.kickT ?? 9) / 0.15)][Math.round(prm.blueSnd ?? 1)] || 0;
+    let blueP = prm.blue * 0.012;
+    if (bm === 1) blueP *= 0.15 + snd * 2.5 * (prm.eqGain ?? 1);
+    const eq = this.eq || (this.eq = new Float32Array(16)), S = a.spectrum;
+    for (let i = 0; i < 16; i++) {
+      let v = 0;
+      if (S) { const i0 = (i * S.length) >> 4, i1 = ((i + 1) * S.length) >> 4; for (let j = i0; j < i1; j++) v += S[j]; v /= (i1 - i0) * 255; }
+      v = Math.min(1.5, v * 1.4 * (prm.eqGain ?? 1));
+      eq[i] += (v - eq[i]) * Math.min(1, D * (v > eq[i] ? 25 : 6));
+    }
     const p = this.ball.use();
     gl.uniformMatrix4fv(p.u('uVP'), false, VP);
     gl.uniform4fv(p.u('uKw'), kw);
     p.f3('uEye', eye[0], eye[1], eye[2]).f3('uR', Rv[0], Rv[1], Rv[2]).f3('uU', Uv[0], Uv[1], Uv[2]).f3('uL', L[0], L[1], L[2])
       .f1('uT', T * prm.swellSpeed).f1('uAmp', prm.swell * (1 + (a.bass || 0) * prm.bass * 0.6)).f1('uChop', prm.chop).f1('uLen', prm.length)
-      .f1('uRad', this.s * 0.62 * prm.ball).f1('uSpray', prm.spray * 0.35).f1('uBlueP', prm.blue * 0.012).f1('uNoise', prm.noise).f1('uLean', prm.lean)
-      .f3('uCol', col[0], col[1], col[2]).f3('uBlueC', bl[0], bl[1], bl[2]).f1('uFog', prm.fog).f1('uKick', kick * prm.kick).f1('uGlowB', prm.blueB).f1('uFar', z0);
+      .f1('uRad', this.s * 0.62 * prm.ball).f1('uSpray', prm.spray * 0.35).f1('uBlueP', blueP).f1('uNoise', prm.noise).f1('uLean', prm.lean)
+      .f3('uCol', col[0], col[1], col[2]).f3('uBlueC', bl[0], bl[1], bl[2]).f1('uFog', prm.fog).f1('uKick', kick * prm.kick).f1('uGlowB', prm.blueB).f1('uFar', z0)
+      .f1('uSurf', prm.surf ?? 0.6).f1('uRough', prm.rough ?? 0.4).f1('uEqMode', bm).f1('uEqLift', prm.eqLift ?? 0).f1('uEqGain', prm.eqGain ?? 1).f1('uHalfW', W / 2).f1('uZ0', z0);
+    gl.uniform1fv(p.u('uEq'), eq);
     gl.bindVertexArray(this.vao);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.n);
     gl.bindVertexArray(null);
@@ -1127,7 +1156,12 @@ export const BALLSEA_GENERATOR = {
     ...SEC('Look', [
       P('hue', 'Ball hue', 0, 1, 0.6), P('sat', 'Ball saturation', 0, 1, 0.05), P('bright', 'Ball brightness', 0, 1, 0.2),
       P('blue', 'Glowing balls', 0, 3, 0.55), P('blueHue', 'Glow colour', 0, 1, 0.615), P('blueB', 'Glow brightness', 0, 3, 1.4), P('glow', 'Bloom', 0, 3, 1),
-      P('fog', 'Depth fade', 0, 3, 1), P('grain', 'Grain', 0, 1, 0.3),
+      P('fog', 'Depth fade', 0, 3, 1), P('grain', 'Film grain', 0, 1, 0.3), P('surf', 'Ball surface grain', 0, 1.5, 0.6), P('rough', 'Ball roughness (matte)', 0, 1, 0.4),
+    ]),
+    ...SEC('Glowing balls (EQ)', [
+      OPT('blueMode', 'Glowing balls', ['Fixed amount', 'More with the sound', 'EQ across the sea (bass left → highs right)', 'EQ from the front (bass near → highs far)'], 0),
+      OPT('blueSnd', 'Sound (for “More with the sound”)', ['Off', 'Bass', 'Mid', 'High', 'Level (all)', 'Kick hits'], 1),
+      P('eqGain', 'Sound → how many glow', 0, 3, 1), P('eqLift', 'EQ lifts the balls', 0, 2, 0.4),
     ]),
     ...SEC('Camera', [
       P('camH', 'Camera height', 0.1, 4, 0.9), P('zoom', 'Zoom', 0.4, 3, 1), P('yaw', 'Side angle', -1, 1, 0.35), P('drift', 'Drift', 0, 2, 1),

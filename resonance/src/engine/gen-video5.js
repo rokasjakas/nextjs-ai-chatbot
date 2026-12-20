@@ -4,7 +4,7 @@ import { VLIB } from './gen-video.js';
 import { Program } from './gl.js';
 import { loadModel, MODEL_NAMES, modelIndex } from './models3d.js';
 const P = (key, label, min, max, value, extra = {}) => ({ key, label, min, max, value, ...extra });
-const OPT = (key, label, options, value = 0) => ({ key, label, min: 0, max: options.length - 1, value, int: true, options: options.map((o, i) => [i, o]) });
+const OPT = (key, label, options, value = 0, sec) => ({ key, label, min: 0, max: options.length - 1, value, int: true, options: options.map((o, i) => [i, o]), ...(typeof sec === 'string' ? { sec } : sec || {}) });
 const F = (s) => VLIB + s;
 
 export const VIDEO_GENERATORS_5 = [
@@ -58,6 +58,12 @@ void main(){
       P('petals', 'Petals', 3, 12, 7, { int: true }), P('spin', 'Spin', -1, 1, 0.2), P('size', 'Size', 0.3, 1.5, 0.9),
       P('env', 'Reflected nebula', 0, 2, 1), P('bg', 'Nebula background', 0, 1, 0), P('spec', 'Highlights', 0, 2, 1),
       P('react', 'Music reaction', 0, 2, 1), P('speed', 'Speed', 0, 3, 1),
+      OPT('shMode', 'Shape change', ['Every N beats (auto)', 'Off (stays one shape)', 'By hand (morph slider)', 'Every N kicks'], 0, 'Shape'),
+      OPT('shA', 'Shape', ['Liquid blob', 'Dodecahedron', 'Sphere', 'Rounded cube', 'Torus (ring)', 'Star blob'], 0),
+      OPT('shB', 'Second shape', ['Liquid blob', 'Dodecahedron', 'Sphere', 'Rounded cube', 'Torus (ring)', 'Star blob'], 1),
+      P('shMix', 'Morph (by hand)', 0, 1, 0),
+      P('hue', 'Body colour', 0, 1, 0.6, { sec: 'Colour' }), P('bodyAmt', 'Body colour amount (black → coloured)', 0, 1, 0),
+      P('envHue', 'Reflection colour', 0, 1, 0.65), P('envAmt', 'Reflection colour amount', 0, 1, 0.2),
     ],
     frag: F(`
 float T;
@@ -70,13 +76,19 @@ float blob(vec3 p, float r){
   return length(p*vec3(1.0, 1.0, 1.35)) - r + pet + rip + n*(1.0 + uBass*uP[9]);
 }
 mat3 R;
-float shape(int k, vec3 p, float r){ return k == 1 ? sdDodec(p, r*0.72) - 0.02 : blob(p, r); }
+float shape(int k, vec3 p, float r){
+  if(k == 1) return sdDodec(p, r*0.72) - 0.02;
+  if(k == 2) return length(p) - r*0.85 + (vnoise3(p*3.0 + T*0.5) - 0.5)*0.05*uP[2];
+  if(k == 3){ vec3 d = abs(p) - vec3(r*0.52); return length(max(d, 0.0)) + min(max(d.x, max(d.y, d.z)), 0.0) - r*0.16; }
+  if(k == 4){ vec2 q = vec2(length(p.xz) - r*0.62, p.y); return length(q) - r*0.26; }
+  if(k == 5){ float a = atan(p.y, p.x); return blob(p, r*(0.85 + 0.22*abs(sin(a*2.5 + T*0.3)))); }
+  return blob(p, r); }
 float M; int K0, K1;
 float map(vec3 p){ p = R*p; float r = uP[5]*(1.0 + 0.05*kickE(6.0)*uP[9]); return mix(shape(K0, p, r), shape(K1, p, r), M); }
 vec3 nrm(vec3 p){ vec2 e = vec2(0.002, 0.0); return normalize(vec3(map(p + e.xyy) - map(p - e.xyy), map(p + e.yxy) - map(p - e.yxy), map(p + e.yyx) - map(p - e.yyx))); }
 vec3 env(vec3 r){
   float n = fbm(r.xy*2.0 + r.z*1.3 + 3.0);
-  vec3 c = vec3(0.6, 0.62, 0.78)*pow(n, 2.2)*2.2*uP[6];
+  vec3 c = mix(vec3(0.6, 0.62, 0.78), hsv(uP[17], 0.8, 0.85), uP[18])*pow(n, 2.2)*2.2*uP[6];
   c += vec3(1.0)*step(0.996, hash(floor((r.xy + r.z)*140.0)))*0.8*uP[6];
   c += vec3(1.0)*smoothstep(0.75, 0.95, r.y)*0.9*uP[8];
   c += vec3(0.9, 0.95, 1.0)*smoothstep(0.8, 0.97, -r.x*0.8 + r.y*0.3)*0.5*uP[8];
@@ -86,9 +98,16 @@ void main(){
   vec2 p = centered();
   T = uTime*uP[10];
   float n = max(1.0, uP[0]);
-  float id = floor(uBeats/n), f = fract(uBeats/n);
-  K0 = int(mod(id + 1.0, 2.0)); K1 = int(mod(id, 2.0));
-  M = smoothstep(0.0, uP[1], f);
+  int sm = int(uP[11] + 0.5), sA = int(uP[12] + 0.5), sB = int(uP[13] + 0.5);
+  if(sm == 1){ K0 = sA; K1 = sA; M = 0.0; }
+  else if(sm == 2){ K0 = sA; K1 = sB; M = uP[14]; }
+  else {
+    float cnt = sm == 3 ? uKickN : uBeats;
+    float id = floor(cnt/n), f = fract(cnt/n);
+    bool odd = mod(id, 2.0) > 0.5;
+    K0 = odd ? sA : sB; K1 = odd ? sB : sA;
+    M = sm == 3 ? (mod(cnt, n) < 0.5 ? smoothstep(0.0, 1.0, uKick/(uP[1]*1.5 + 0.02)) : 1.0) : smoothstep(0.0, uP[1], f);
+  }
   float a = T*uP[4]*1.5, b = T*uP[4]*0.9 + 0.5;
   R = mat3(cos(a), 0.0, sin(a), 0.0, 1.0, 0.0, -sin(a), 0.0, cos(a))*mat3(1.0, 0.0, 0.0, 0.0, cos(b), -sin(b), 0.0, sin(b), cos(b));
   vec3 ro = vec3(0.0, 0.0, 3.2), rd = normalize(vec3(p, -3.0));
@@ -101,7 +120,8 @@ void main(){
     float ndv = max(dot(nn, -rd), 0.0);
     float fr = 0.04 + 0.96*pow(1.0 - ndv, 5.0);
     vec3 r = reflect(rd, nn);
-    col = vec3(0.012) + env(r)*(0.25 + fr*1.4);
+    vec3 body = mix(vec3(0.012), hsv(uP[15], 0.85, 0.55)*(0.25 + 0.75*max(dot(nn, normalize(vec3(-0.4, 0.7, 0.6))), 0.0)), uP[16]);
+    col = body + env(r)*(0.25 + fr*1.4);
     vec3 L1 = normalize(vec3(-0.5, 0.8, 0.6)), L2 = normalize(vec3(0.7, 0.2, 0.5));
     col += vec3(1.0)*(pow(max(dot(r, L1), 0.0), 120.0)*1.2 + pow(max(dot(r, L2), 0.0), 60.0)*0.4)*uP[8];
   }

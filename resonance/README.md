@@ -242,6 +242,13 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Kiekvienas node'as gali klausytis tik savo garso dalies: „Listens to → Only a part of the sound“, tada spektre pele pažymi ruožą (arba Sub / Kick / Bass / Snare / Vocal / Mids / Hats / Air), jautrumas ir smūgio slenkstis (linija ant matuoklio); visa node'o reakcija į muziką ir jo kick'ai seka tik tą ruožą
 - 3D Object Engine: skenavimo linija eina tiksliai per modelį (Loop be šuolių), nauji režimai „Build → erase“ ir „Erase → rebuild“ (ciklas), „Bounce“ ir „Bounce, eased“, „Model turning“: Spin / Still (be sukimosi) / Swing
 - Pastabų Claude'ui langelis nebeužsidaro, kai persipiešia skydelis; neišsaugotas juodraštis neprarandamas
+- Alcohol Ink: pasirenkama, į ką reaguoja pluoštai, ląstelės ir švytėjimas (Bass / Mid / High / Level / Kick), ląstelių judėjimas (siūbuoja, pulsuoja, dreba, sūkuriuoja, stovi), dydis, plyšių švytėjimas
+- ASCII Glitch: veidą galima išjungti (Picture: be veido, žiedai, spektro stulpeliai, tunelis, garso banga), baltų linijų kiekis / ilgis / atsiradimas su garsu, glitch'o greitis ir reakcija, iškraipymai (banga, sukimas, RGB split, fisheye, lašėjimas, drebėjimas) su reakcija į garsą
+- Ball Sea: grūdėtas kamuoliukų paviršius ir matiškumas, šviečiantys kamuoliukai kaip EQ (per jūros plotį arba nuo priekio į galą) arba daugėja su pasirinktu garsu
+- Beat Strobe: Rate (blyksniai per sekundę arba pagal BPM dalis), reakcija į garsą išjungiama, FLASH mygtukas (laikai = šviečia, priskiriamas MIDI / klavišui)
+- Black Hole Sketch: disko žiedų skaičius, posvyris, kampas, sukimasis, judėjimas aukštyn-žemyn, tarpai, dviejų spalvų perėjimas, reakcija į garsą; čiurkšlių plotis, spalva, detalės, reakcija; sferos forma (išjungta, radialinis spektras, spygliuota, šešiakampis, dvigubas žiedas) ir brūkšniavimo tankis
+- Black Liquid: formos keitimas išjungiamas / rankinis / kas N kick'ų, formų pasirinkimas (lašas, dodekaedras, sfera, kubas, toras, žvaigždė), kūno ir atspindžių spalva
+- Blue Circuit Blocks: judėjimas į visas puses arba stovi, blokų dydis keičiasi su garsu, šviečiančios detalės (spalva, kiek jų, kas šviečia) reaguoja į garsą
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

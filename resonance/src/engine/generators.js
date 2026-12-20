@@ -263,8 +263,20 @@ export const GENERATORS = [
   },
   {
     id: 'strobe', name: 'Beat Strobe',
-    params: [P('decay', 'Decay', 0.1, 1, 0.5), HUE(0), P('sat', 'Saturation', 0, 1, 0), P('bpmSync', 'BPM sync', 0, 1, 0, { int: true })],
-    frag: `void main(){ float f = uP[3]>0.5 ? pow(1.0-uPhase, 1.0/uP[0]*3.0) : pow(uBeat, 1.0/uP[0]);
+    params: [P('decay', 'Decay', 0.1, 1, 0.5), HUE(0), P('sat', 'Saturation', 0, 1, 0), P('bpmSync', 'BPM sync', 0, 1, 0, { int: true }),
+      { key: 'mode', label: 'Flashes on', min: 0, max: 4, value: 0, int: true, options: [[0, 'Beat (detected, or BPM sync)'], [1, 'Rate (free, flashes per second)'], [2, 'Rate in beats (follows the BPM)'], [3, 'Sound level (choose below)'], [4, 'Off – only the FLASH button']] },
+      P('rate', 'Rate (flashes / s)', 0.25, 30, 4),
+      { key: 'div', label: 'Rate in beats', min: 0, max: 6, value: 2, int: true, options: [[0, 'Every 4 beats'], [1, 'Every 2 beats'], [2, 'Every beat'], [3, '1/2 beat'], [4, '1/4 beat'], [5, '1/8 beat'], [6, '1/16 beat']] },
+      { key: 'snd', label: 'Sound', min: 0, max: 4, value: 0, int: true, options: [[0, 'Bass'], [1, 'Mid'], [2, 'High'], [3, 'Level (all)'], [4, 'Kick hits']] },
+      P('thr', 'Sound threshold', 0, 1, 0.4), P('bump', 'FLASH (hold)', 0, 1, 0, { push: true }), P('duty', 'Flash shape (0 = sharp, 1 = soft)', 0, 1, 0)],
+    frag: `void main(){
+      int md = int(uP[4] + 0.5); float f = 0.0, dk = 1.0/uP[0]*3.0;
+      if(md == 0) f = uP[3]>0.5 ? pow(1.0-uPhase, dk) : pow(uBeat, 1.0/uP[0]);
+      else if(md == 1) f = pow(1.0 - fract(uTime*uP[5]), dk);
+      else if(md == 2){ float mul = pow(2.0, uP[6] - 2.0); f = pow(1.0 - fract(uBeats*mul), dk); }
+      else if(md == 3){ int si = int(uP[7] + 0.5); float b = si == 0 ? uBass : si == 1 ? uMid : si == 2 ? uHigh : si == 3 ? uLevel : exp(-uKick*6.0); f = smoothstep(uP[8], uP[8] + 0.12, b); }
+      f = mix(f, smoothstep(0.0, 1.0, f), uP[10]);
+      f = max(f, uP[9]);
       vec3 c = hsv(uP[1],uP[2],1.0)*f; fragColor = vec4(c, f); }`,
   },
 ];

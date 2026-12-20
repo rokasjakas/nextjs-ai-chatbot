@@ -1,11 +1,15 @@
 // Generators made from reference videos (batch 1). Same contract as generators.js: PRELUDE + frag, params -> uP[].
 const P = (key, label, min, max, value, extra = {}) => ({ key, label, min, max, value, ...extra });
-const OPT = (key, label, options, value = 0) => ({ key, label, min: 0, max: options.length - 1, value, int: true, options: options.map((o, i) => [i, o]) });
+// 'reacts to' list for bandSel()
+export const SND = ['Off', 'Bass', 'Mid', 'High', 'Level (all)', 'Kick hits'];
+const OPT = (key, label, options, value = 0, sec) => ({ key, label, min: 0, max: options.length - 1, value, int: true, options: options.map((o, i) => [i, o]), ...(typeof sec === 'string' ? { sec } : sec || {}) });
 
 // shared helpers
 export const VLIB = `
 float PX(){ return 2.0/uRes.y; }
 float kickE(float k){ return exp(-uKick*k); }
+// a "reacts to" choice (SND options): 0 off, 1 bass, 2 mid, 3 high, 4 level, 5 kick hits
+float bandSel(float s){ int i = int(s + 0.5); return i == 1 ? uBass : i == 2 ? uMid : i == 3 ? uHigh : i == 4 ? uLevel : i == 5 ? exp(-uKick*6.0) : 0.0; }
 float sdBox(vec2 p, vec2 b){ vec2 d = abs(p) - b; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0); }
 float sdSeg(vec2 p, vec2 a, vec2 b){ vec2 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba)/dot(ba, ba), 0.0, 1.0); return length(pa - ba*h); }
 float lineA(float d, float w){ float e = PX(); return 1.0 - smoothstep(w, w + e*1.5, d); }
@@ -379,43 +383,78 @@ void main(){
     params: [
       P('cell', 'Character size (px)', 4, 20, 8, { int: true }), P('speed', 'Motion', 0, 2, 0.6), P('glitch', 'Row glitch', 0, 1, 0.5),
       P('blocks', 'Dark blocks', 0, 1, 0.4), P('contrast', 'Contrast', 0.3, 3, 1.4), P('hue', 'Tint', 0, 1, 0.33),
-      P('tint', 'Tint amount', 0, 1, 0.15), P('shape', 'Shape', 0, 2, 1),
+      P('tint', 'Tint amount', 0, 1, 0.15), P('shape', 'Face strength', 0, 2, 1),
+      OPT('pic', 'Picture', ['Face', 'No face (noise + waves)', 'Rings', 'Sound spectrum bars', 'Tunnel', 'Sound wave'], 0, 'Picture'),
+      P('waves', 'Waves', 0, 2, 1), OPT('picSnd', 'Picture reacts to', SND, 4), P('picAmt', 'Picture reaction', 0, 2, 0.5),
+      P('lines', 'White lines (amount)', 0, 1, 0.3, { sec: 'Glitch' }), OPT('lineSnd', 'White lines appear with', ['Random (no sound)', ...SND.slice(1)], 0),
+      P('lineLen', 'White line length', 0.05, 1, 1), P('glRate', 'Glitch rate (per s)', 0.5, 30, 6),
+      OPT('glSnd', 'Glitch reacts to', SND, 5), P('glAmt', 'Glitch reaction', 0, 2, 0.6),
+      OPT('dist', 'Distortion', ['None', 'Wave', 'Twist', 'RGB split', 'Fisheye', 'Melt (drips)', 'Jitter'], 0, 'Distortion'),
+      P('distAmt', 'Distortion amount', 0, 1, 0.4), OPT('distSnd', 'Distortion reacts to', SND, 1), P('distReact', 'Distortion reaction', 0, 2, 1),
     ],
     frag: F(`
 const int GL[10] = int[10](0, 4, 131200, 14336, 1016800, 4357252, 22511061, 11512810, 29342715, 33421311);
 float glyph(int k, vec2 f){ ivec2 b = ivec2(floor(f*5.0)); if(b.x < 0 || b.y < 0 || b.x > 4 || b.y > 4) return 0.0; return float((GL[k] >> (b.y*5 + b.x)) & 1); }
 float scene(vec2 q, float t){
+  int pm = int(uP[8] + 0.5);
   float v = fbm(q*1.5 + vec2(t*0.2, -t*0.1))*0.6;
-  vec2 c = vec2(0.25*sin(t*0.3), 0.1*cos(t*0.27));
-  float head = smoothstep(0.55, 0.2, length((q - c)*vec2(1.3, 1.0)));
-  float eyes = smoothstep(0.1, 0.04, length(vec2(abs(q.x - c.x) - 0.16, q.y - c.y - 0.08)));
-  float mouth = smoothstep(0.05, 0.02, abs(q.y - c.y + 0.2 + 0.03*sin(q.x*20.0)))*step(abs(q.x - c.x), 0.15);
-  v += head*0.8*uP[7] - (eyes + mouth)*0.7*uP[7];
-  v += 0.3*sin(q.y*3.0 + t)*sin(q.x*2.0 - t*0.7);
+  if(pm == 0){
+    vec2 c = vec2(0.25*sin(t*0.3), 0.1*cos(t*0.27));
+    float head = smoothstep(0.55, 0.2, length((q - c)*vec2(1.3, 1.0)));
+    float eyes = smoothstep(0.1, 0.04, length(vec2(abs(q.x - c.x) - 0.16, q.y - c.y - 0.08)));
+    float mouth = smoothstep(0.05, 0.02, abs(q.y - c.y + 0.2 + 0.03*sin(q.x*20.0)))*step(abs(q.x - c.x), 0.15);
+    v += head*0.8*uP[7] - (eyes + mouth)*0.7*uP[7];
+  } else if(pm == 2) v += 0.45*sin(length(q)*10.0 - t*4.0)*smoothstep(1.6, 0.2, length(q));
+  else if(pm == 3){ float x = (q.x/(uRes.x/uRes.y))*0.5 + 0.5; v += step(q.y + 1.0, spec(x)*2.2)*0.9 - 0.2; }
+  else if(pm == 4){ float r = length(q), an = atan(q.y, q.x); v += 0.5*sin(1.0/(r + 0.05)*2.0 - t*5.0)*0.8 + 0.15*sin(an*6.0); }
+  else if(pm == 5){ float x = (q.x/(uRes.x/uRes.y))*0.5 + 0.5; v += smoothstep(0.12, 0.0, abs(q.y - wave(x)*0.8))*1.0 - 0.15; }
+  v += 0.3*uP[9]*sin(q.y*3.0 + t)*sin(q.x*2.0 - t*0.7);
   return v; }
-void main(){
-  vec2 fc = gl_FragCoord.xy;
+// the character picture at a pixel (0..1 brightness, 0 / 1 for the white line flag in .y)
+vec2 ascii(vec2 fc, float seg, float gS, float pS){
   float cs = uP[0];
   vec2 cid = floor(fc/vec2(cs*0.62, cs));
-  float seg = floor(uTime*6.0);
-  // row glitch
   float rowJ = hash(vec2(cid.y, seg));
-  if(rowJ < uP[2]*0.15) cid.x += floor((hash(vec2(cid.y, seg + 1.0)) - 0.5)*40.0);
+  if(rowJ < uP[2]*0.15 + gS*0.25) cid.x += floor((hash(vec2(cid.y, seg + 1.0)) - 0.5)*40.0*(1.0 + gS));
   vec2 cuv = cid*vec2(cs*0.62, cs)/uRes.y*2.0 - vec2(uRes.x/uRes.y, 1.0);
   float L = scene(cuv, uTime*uP[1]);
-  L = clamp((L - 0.25)*uP[4], 0.0, 1.0);
+  L = clamp((L - 0.25)*uP[4]*(1.0 + pS), 0.0, 1.0);
   float bb = hash(floor(cid/vec2(14.0, 4.0)) + seg*0.1);
-  if(bb < uP[3]*0.15) L *= 0.15;
+  if(bb < uP[3]*0.15 + gS*0.12) L *= 0.15;
   L *= 0.85 + 0.3*hash(cid + seg);
   int k = int(clamp(L*9.99, 0.0, 9.0));
   vec2 f = fract(fc/vec2(cs*0.62, cs));
   f = (f - vec2(0.1, 0.1))/vec2(0.8, 0.8);
-  float g = glyph(k, f);
-  vec3 col = vec3(g*(0.35 + 0.75*L));
+  float g = glyph(k, f)*(0.35 + 0.75*L);
+  // white lines: random, or appearing with the chosen sound
+  float ls = uP[13] < 0.5 ? 1.0 : bandSel(uP[13])*2.5;
+  float wseg = floor(uTime*3.0*(uP[13] < 0.5 ? 1.0 : 4.0));
+  float wb = step(1.0 - uP[12]*0.01*ls, hash(vec2(cid.y, wseg)));
+  float st = hash(vec2(cid.y, wseg + 3.0))*(1.0 - uP[14]);
+  float xr = fc.x/uRes.x;
+  wb *= step(st, xr)*step(xr, st + uP[14]);
+  return vec2(g, wb*step(0.5, f.y)); }
+void main(){
+  vec2 fc = gl_FragCoord.xy;
+  float gS = bandSel(uP[16])*uP[17], pS = bandSel(uP[10])*uP[11];
+  float seg = floor(uTime*uP[15]);
+  // distortion of where the characters are read
+  int dm = int(uP[18] + 0.5); float da = uP[19]*(1.0 + bandSel(uP[20])*uP[21]*1.5);
+  vec2 c = uRes*0.5;
+  if(dm == 1) fc.x += sin(fc.y*0.03 + uTime*3.0)*45.0*da;
+  else if(dm == 2){ vec2 d = fc - c; float an = da*2.0*exp(-length(d)/uRes.y*2.5); fc = c + mat2(cos(an), -sin(an), sin(an), cos(an))*d; }
+  else if(dm == 4){ vec2 d = (fc - c)/uRes.y; float r = length(d); fc = c + d*(1.0 + da*(r*r*2.0 - 0.35))*uRes.y; }
+  else if(dm == 5){ float col = floor(fc.x/(uP[0]*0.62)); fc.y += hash(vec2(col, 3.0))*da*uRes.y*0.25*(0.5 + 0.5*sin(uTime*1.3 + hash(vec2(col, 9.0))*6.28)); }
+  else if(dm == 6){ fc += (vec2(hash(vec2(floor(fc.y/(uP[0]*3.0)), seg)), hash(vec2(seg, 2.0))) - 0.5)*da*40.0; }
+  vec3 col;
+  float wl;
+  if(dm == 3){
+    vec2 off = vec2(da*14.0, 0.0);
+    vec2 r = ascii(fc + off, seg, gS, pS), g = ascii(fc, seg, gS, pS), b = ascii(fc - off, seg, gS, pS);
+    col = vec3(r.x, g.x, b.x); wl = g.y;
+  } else { vec2 g = ascii(fc, seg, gS, pS); col = vec3(g.x); wl = g.y; }
   col = mix(col, col*hsv(uP[5], 0.6, 1.3), uP[6]);
-  // white bars + small red patch
-  float wb = step(0.997, hash(vec2(cid.y, floor(uTime*3.0))));
-  col += vec3(0.7)*wb*step(0.5, f.y);
+  col += vec3(0.7)*wl;
   col *= 0.9 + 0.2*kickE(8.0);
   fragColor = vec4(col, 1.0); }`),
   },
@@ -529,12 +568,22 @@ void main(){
       P('zoom', 'Zoom', 0.5, 4, 1.5), P('levels', 'Detail', 1, 6, 5, { int: true }), P('speed', 'Drift', 0, 1, 0.15),
       P('extrude', 'Extrusion lines', 0, 1, 0.6), P('dots', 'White dots', 0, 1, 0.6), P('hue', 'Colour', 0, 1, 0.66),
       P('pulse', 'Zoom pulse on kick', 0, 1, 0.4),
+      OPT('dir', 'Motion', ['Diagonal drift', 'Up', 'Down', 'Left', 'Right', 'Circle around', 'Wander (every direction)', 'Still'], 0, 'Motion & sound'),
+      OPT('sizeSnd', 'Blocks change size with', SND, 0), P('sizeAmt', 'Block size reaction', 0, 2, 0.8),
+      OPT('detSnd', 'Lit details react to', SND, 5), P('detCount', 'How many details light up', 0, 1, 0.15),
+      P('detHue', 'Lit detail colour', 0, 1, 0.08), P('detAmt', 'Lit brightness', 0, 3, 1.5),
+      OPT('detMode', 'What lights up', ['Whole blocks', 'Inner outlines', 'Dots'], 0),
     ],
     frag: F(`
 void main(){
   vec2 p = centered();
+  int dm = int(uP[7] + 0.5);
   float z = uP[0]*(1.0 - kickE(5.0)*0.08*uP[6]);
-  vec2 q = p*z + vec2(uTime*uP[2], uTime*uP[2]*0.4);
+  float t = uTime*uP[2];
+  vec2 off = dm == 0 ? vec2(t, t*0.4) : dm == 1 ? vec2(0.0, -t) : dm == 2 ? vec2(0.0, t) : dm == 3 ? vec2(t, 0.0) : dm == 4 ? vec2(-t, 0.0)
+    : dm == 5 ? vec2(cos(t*0.6), sin(t*0.6))*2.5 : dm == 6 ? vec2(sin(t*0.31) + sin(t*0.13)*1.7, cos(t*0.23) + sin(t*0.17)*1.3)*3.0 : vec2(0.0);
+  vec2 q = p*z + off;
+  float zS = bandSel(uP[8])*uP[9], lS = bandSel(uP[10])*uP[13];
   vec2 lo = floor(q), hi = lo + 1.0; float cid = hash(lo);
   int LV = int(uP[1] + 0.5);
   float depth = 0.0;
@@ -542,7 +591,7 @@ void main(){
     if(l >= LV) break;
     float h = hash1(cid*13.1 + float(l));
     if(h < 0.12) break;
-    float sp = 0.3 + 0.4*hash1(cid*7.7 + float(l));
+    float sp = clamp(0.3 + 0.4*hash1(cid*7.7 + float(l)) + (hash1(cid*5.1 + float(l)) - 0.5)*zS*0.5, 0.08, 0.92);
     if(hash1(cid*3.3 + float(l)) < 0.5){ float m = mix(lo.x, hi.x, sp); if(q.x < m){ hi.x = m; cid += 1.1; } else { lo.x = m; cid += 2.3; } }
     else { float m = mix(lo.y, hi.y, sp); if(q.y < m){ hi.y = m; cid += 3.7; } else { lo.y = m; cid += 4.1; } }
     cid = hash1(cid);
@@ -571,6 +620,13 @@ void main(){
   float tile = step(0.97, hash1(cid*11.0))*uP[4];
   vec2 tq = fract(lq*30.0);
   col = mix(col, vec3(0.9)*(0.6 + 0.4*step(0.5, tq.x)), tile*fill*step(edge, 0.1));
+  // lit details: a random set of blocks (new on every kick, else every 2 s) take the chosen colour with the sound
+  float seed = int(uP[10] + 0.5) == 5 ? uKickN*0.37 : floor(uTime*0.5)*0.53;
+  float lit = step(1.0 - uP[11], hash1(cid*17.3 + seed));
+  int lm = int(uP[14] + 0.5);
+  float shapeL = lm == 0 ? fill : lm == 1 ? (1.0 - smoothstep(0.0, e*2.0, inner))*fill : step(length(dq), 0.22)*fill;
+  vec3 lc = hsv(uP[12], 0.9, 1.0);
+  col = mix(col, lc*(0.6 + 0.6*lS), clamp(lit*shapeL*lS, 0.0, 1.0));
   fragColor = vec4(col, 1.0); }`),
   },
 

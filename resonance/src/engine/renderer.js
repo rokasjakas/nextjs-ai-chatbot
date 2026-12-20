@@ -832,6 +832,7 @@ export class Renderer {
 
   // one step of a GPU particle generator; holder keeps its simulation (layer state or patch node state)
   particleStep(genId, holder, prm, speedMul, target, a, dt, time) {
+    if (!a.spectrum) a.spectrum = this.app.audio.spectrum;   // EQ-style generators read the spectrum
     if (genId === 'dface') {
       try { if (!this._sim(holder, 'dface', () => new DigitalFace(this.gl, FULLSCREEN_VS), target)) return null; } catch (e) { return e.message; }
       holder.dface.step(prm, a, dt, time, this.quad, target, hsvToRgb);

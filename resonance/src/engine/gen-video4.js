@@ -3,7 +3,7 @@
 import { VLIB } from './gen-video.js';
 import { Program, FULLSCREEN_VS } from './gl.js';
 const P = (key, label, min, max, value, extra = {}) => ({ key, label, min, max, value, ...extra });
-const OPT = (key, label, options, value = 0) => ({ key, label, min: 0, max: options.length - 1, value, int: true, options: options.map((o, i) => [i, o]) });
+const OPT = (key, label, options, value = 0, sec) => ({ key, label, min: 0, max: options.length - 1, value, int: true, options: options.map((o, i) => [i, o]), ...(typeof sec === 'string' ? { sec } : sec || {}) });
 const F = (s) => VLIB + s;
 
 export const VIDEO_GENERATORS_4 = [

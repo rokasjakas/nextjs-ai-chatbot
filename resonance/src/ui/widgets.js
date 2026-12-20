@@ -73,6 +73,14 @@ export function paramControl(p, app, opts = {}) {
   if (p.colorOf && !opts.inColor) return h('span', { style: 'display:none' }); // shown inside its colour control
   if (p.color && !opts.inColor) return colorControl(p, app, opts);
   if (p.spd && !opts.noSpd) return h('div', { class: 'param-pair' }, paramControl(p, app, { ...opts, noSpd: true }), paramControl(p.spd, app, opts));
+  if (p.push) {
+    const b = h('button', { class: 'push-btn', title: 'Hold = on (bump) · right-click = learn MIDI / key' }, p.label);
+    const off = () => { p.value = p.min; b.classList.remove('on'); };
+    b.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; b.setPointerCapture(e.pointerId); p.value = p.max; b.classList.add('on'); });
+    b.addEventListener('pointerup', off); b.addEventListener('pointercancel', off);
+    b.addEventListener('contextmenu', (e) => learnMenu(e, p, app));
+    return h('div', { class: 'param push-row' }, h('span', { class: 'pl' }, ''), h('span'), b);
+  }
   if (p.options) {
     const sel = select(p.options.map(([v, l]) => [String(v), l]), String(p.value), (v) => { p.set(+v); opts.onchange?.(); });
     // a list of 3D models: "+" imports your own model (it joins every model list)

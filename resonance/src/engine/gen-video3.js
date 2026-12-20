@@ -1,7 +1,7 @@
 // Generators made from reference videos (batch 3).
-import { VLIB } from './gen-video.js';
+import { VLIB, SND } from './gen-video.js';
 const P = (key, label, min, max, value, extra = {}) => ({ key, label, min, max, value, ...extra });
-const OPT = (key, label, options, value = 0) => ({ key, label, min: 0, max: options.length - 1, value, int: true, options: options.map((o, i) => [i, o]) });
+const OPT = (key, label, options, value = 0, sec) => ({ key, label, min: 0, max: options.length - 1, value, int: true, options: options.map((o, i) => [i, o]), ...(typeof sec === 'string' ? { sec } : sec || {}) });
 const F = (s) => VLIB + s;
 
 export const VIDEO_GENERATORS_3 = [
@@ -295,45 +295,71 @@ void main(){
     id: 'v_blackhole', name: 'Black Hole Sketch (hand drawn, boiling lines)',
     params: [
       P('size', 'Size', 0.1, 0.8, 0.3), P('disk', 'Accretion disk', 0, 2, 1), P('jets', 'Jets', 0, 2, 0.8), P('hatch', 'Hatching', 0, 1, 0.7),
-      P('boil', 'Line boil (fps)', 0, 24, 10), P('hue', 'Disk colour', 0, 1, 0.1), P('sat', 'Disk saturation', 0, 1, 0.6),
+      P('boil', 'Line boil (fps)', 0, 24, 10), P('hue', 'Disk colour', 0, 1, 0.1), P('sat', 'Colour amount', 0, 1, 0.6),
+      P('dRings', 'Disk rings', 1, 10, 6, { int: true, sec: 'Accretion disk' }), P('dTilt', 'Disk tilt (flat ↔ open)', 0.05, 1, 0.25), P('dAngle', 'Disk angle (°)', -90, 90, 0),
+      P('dSpin', 'Ring rotation speed', -3, 3, 0.5), P('dBob', 'Rings move up / down', 0, 1, 0), P('dSpread', 'Ring spacing', 0.05, 0.5, 0.18),
+      P('dHue2', 'Outer ring colour', 0, 1, 0.04), OPT('dSnd', 'Disk reacts to', SND, 1), P('dAmt', 'Disk reaction', 0, 2, 0.8),
+      P('jWidth', 'Jet width', 0.2, 4, 1, { sec: 'Jets' }), P('jHue', 'Jet colour', 0, 1, 0.58), OPT('jSnd', 'Jets react to', SND, 5), P('jAmt', 'Jet reaction', 0, 2, 0.8),
+      P('jDetail', 'Jet detail (streaks)', 0, 1, 0.6),
+      OPT('sph', 'Sphere', ['Circle (hatched)', 'Off', 'Radial sound spectrum', 'Spiky (with the sound)', 'Hexagon', 'Double ring'], 0, 'Sphere & hatching'),
+      OPT('sSnd', 'Sphere reacts to', SND, 1), P('hDen', 'Hatching density', 0.3, 3, 1),
     ],
     frag: F(`
 void main(){
-  vec2 p = centered();
+  vec2 p = centered(); float t = uTime;
   float bt = uP[4] > 0.0 ? floor(uTime*uP[4]) : 0.0;
   vec2 j = (vec2(noise(p*6.0 + bt*1.7), noise(p*6.0 + bt*2.3 + 5.0)) - 0.5)*0.012;
   vec2 q = p + j;
-  float R = uP[0]*(1.0 + uBass*0.1);
-  float r = length(q);
+  float sS = bandSel(uP[22]), dS = bandSel(uP[14])*uP[15], jS = bandSel(uP[18])*uP[19];
+  int sf = int(uP[21] + 0.5);
+  float R = uP[0]*(1.0 + uBass*0.1 + sS*0.15);
+  float r = length(q), an = atan(q.y, q.x);
   float px = PX();
   float ink = 0.0;
-  // sphere outline + hatching
-  ink += lineA(abs(r - R), px*1.6);
-  if(r < R){
-    vec2 hq = rot(0.7 + bt*0.05)*q;
-    float h = abs(fract(hq.x*60.0/ (R*6.0)) - 0.5);
-    float shade = smoothstep(-R, R, q.x - q.y);
-    ink += (1.0 - smoothstep(0.08, 0.2, h))*shade*uP[3]*(0.6 + 0.4*noise(q*40.0 + bt));
-    ink *= 1.0;
+  // ---- sphere (outline in a chosen form) + hatching
+  float Rs = R;
+  if(sf == 2){ float u = fract(an/TAU + 0.25); u = u < 0.5 ? u*2.0 : 2.0 - u*2.0; Rs = R*(1.0 + spec(u*0.85)*0.7*(0.4 + sS)); }
+  else if(sf == 3) Rs = R*(1.0 + pow(noise(vec2(an*4.0 + bt, bt*0.3)), 3.0)*0.7*(0.25 + sS*1.5));
+  else if(sf == 4){ float n = 6.0; float a2 = mod(an + PI/n, TAU/n) - PI/n; Rs = R*cos(PI/n)/cos(a2); }
+  if(sf != 1){
+    ink += lineA(abs(r - Rs), px*1.6);
+    if(sf == 5) ink += lineA(abs(r - R*0.78), px*1.2)*0.7;
+    if(sf == 2){ float u = fract(an/TAU*72.0); ink += step(R, r)*step(r, Rs)*(1.0 - smoothstep(0.12, 0.3, abs(u - 0.5)))*0.85; }
+    if(r < min(R, Rs)){
+      vec2 hq = rot(0.7 + bt*0.05)*q;
+      float h = abs(fract(hq.x*60.0*uP[23]/(R*6.0)) - 0.5);
+      float shade = smoothstep(-R, R, q.x - q.y);
+      ink += (1.0 - smoothstep(0.08, 0.2, h))*shade*uP[3]*(0.6 + 0.4*noise(q*40.0 + bt));
+    }
   }
-  // disk: tilted ellipse rings
-  vec2 dq = q*vec2(1.0, 4.0);
-  float dr = length(dq);
-  for(int i = 0; i < 6; i++){
+  // ---- accretion disk: tilted rings, each turning, bobbing, coloured from the inner to the outer colour
+  float da = radians(uP[9]);
+  vec2 dq0 = rot(-da)*q;
+  int NR = int(uP[7] + 0.5);
+  float tl = max(uP[8], 0.05);
+  vec3 dcol = vec3(0.0);
+  for(int i = 0; i < 10; i++){
+    if(i >= NR) break;
     float fi = float(i);
-    float rr = R*(1.25 + fi*0.18) + 0.01*sin(atan(dq.y, dq.x)*3.0 + bt + fi);
-    float ring = lineA(abs(dr - rr), px*(2.0 + fi*0.3)*4.0)*(1.0 - fi*0.12);
-    float front = step(0.0, -q.y) + step(R*0.95, r);
-    ink += ring*uP[1]*front*(0.6 + 0.4*noise(vec2(atan(dq.y, dq.x)*5.0, fi + bt)));
+    vec2 dq = dq0; dq.y -= sin(t*0.8 + fi*0.7)*0.06*uP[11];
+    dq.y /= tl;
+    float dr = length(dq), aa = atan(dq.y, dq.x);
+    float rr = R*(1.25 + fi*uP[12])*(1.0 + dS*0.15*(1.0 - fi*0.06)) + 0.01*sin(aa*3.0 + bt + fi);
+    float ring = lineA(abs(dr - rr), px*(2.0 + fi*0.3)/tl);
+    float front = min(step(0.0, -dq0.y) + step(R*0.95, r) + (sf == 1 ? 1.0 : 0.0), 1.0);
+    float dash = 0.6 + 0.4*noise(vec2(aa*5.0 + t*uP[10]*(1.0 + fi*0.25), fi + bt));
+    float k = ring*uP[1]*front*dash*(1.0 - fi*0.07)*(1.0 + dS*0.7);
+    dcol += k*hsv(mix(uP[5], uP[13], fi/max(float(NR - 1), 1.0)), uP[6], 1.0);
   }
-  vec3 dc = hsv(uP[5], uP[6], 1.0);
-  // jets
-  float jt = exp(-abs(q.x)/(0.01 + abs(q.y)*0.12))*smoothstep(R, R*1.5, abs(q.y))*smoothstep(1.2, 0.3, abs(q.y));
-  float sp = step(0.6, noise(vec2(q.x*80.0, q.y*20.0 - uTime*4.0)));
-  ink += jt*sp*uP[2];
-  vec3 col = vec3(ink);
-  col = mix(col, col*dc*1.3, clamp(uP[1]*step(R*1.1, r)*step(abs(q.y), R*0.6), 0.0, 1.0)*uP[6]);
-  col += vec3(0.9)*exp(-abs(r - R)*40.0)*0.25;
+  // ---- jets: along the disk's axis, width, colour, streaks and length react to the sound
+  vec2 jq = rot(-da)*q;
+  float w = (0.01 + abs(jq.y)*0.12)*uP[16];
+  float jl = 1.2*(0.75 + jS*0.5);
+  float jt = exp(-abs(jq.x)/w)*smoothstep(R, R*1.5, abs(jq.y))*smoothstep(jl, jl*0.25, abs(jq.y));
+  float sp = step(0.78 - uP[20]*0.3, noise(vec2(jq.x*80.0/uP[16], jq.y*20.0*(0.5 + uP[20]) - uTime*4.0*(1.0 + jS))));
+  vec3 jc = hsv(uP[17], uP[6]*0.6, 1.0)*jt*sp*uP[2]*(1.0 + jS*0.8);
+  vec3 col = vec3(ink) + dcol*1.15 + jc;
+  if(sf != 1) col += vec3(0.9)*exp(-abs(r - Rs)*40.0)*0.25;
   col = clamp(col, 0.0, 1.0);
   fragColor = vec4(col, 1.0); }`),
   },
@@ -587,34 +613,46 @@ void main(){
     params: [
       P('fibres', 'Radial fibres', 0, 2, 1), P('cells', 'Dark cells / cracks', 0, 1, 0.5), P('bloom', 'Bloom on kick', 0, 2, 1),
       P('speed', 'Flow speed', 0, 2, 0.4), P('hue', 'Colour', 0, 1, 0.08), P('heat', 'Heat', 0.3, 2, 1), P('zoom', 'Zoom', 0.5, 3, 1),
+      OPT('fibSnd', 'Fibres react to', SND, 1, 'Sound'), P('fibAmt', 'Fibres reaction', 0, 2, 0.6),
+      OPT('cellSnd', 'Cells react to', SND, 5), P('cellAmt', 'Cells reaction', 0, 2, 0.8),
+      OPT('heatSnd', 'Glow reacts to', SND, 4), P('heatAmt', 'Glow reaction', 0, 2, 0.5),
+      OPT('cellMove', 'Cells move', ['Wobble with the sound', 'Pulse (grow / shrink)', 'Shake', 'Swirl', 'Still'], 0, 'Cells'),
+      P('cellSpeed', 'Cell motion speed', 0, 3, 1), P('cellSize', 'Cell size', 0.3, 3, 1), P('crackGlow', 'Crack glow', 0, 3, 1),
     ],
     frag: F(`
 void main(){
   vec2 p = centered()/uP[6]; float t = uTime*uP[3];
+  float fS = bandSel(uP[7])*uP[8], cS = bandSel(uP[9])*uP[10], hS = bandSel(uP[11])*uP[12];
+  int cmv = int(uP[13] + 0.5); float cT = uTime*uP[14]*(cmv == 4 ? 0.0 : 1.0);
   vec2 c = vec2(0.3*sin(t*0.2), 0.2*cos(t*0.17));
   vec2 d = p - c; float r = length(d), a = atan(d.y, d.x);
   float fib = pow(noise(vec2(a*60.0, log(r + 0.01)*2.0 - t)), 2.0)*0.8 + pow(noise(vec2(a*200.0, log(r + 0.01)*6.0 - t*2.0)), 3.0)*0.6;
   float glow = exp(-r*2.0);
   float f = fbm(p*2.0 + vec2(t*0.2, -t*0.1));
   float heat = (glow*1.2 + fib*uP[0]*(0.4 + glow) + f*0.35)*uP[2] + 0.0;
+  fib *= 1.0 + fS*1.5;
   heat = glow*1.2*uP[5] + fib*uP[0]*(0.3 + glow) + f*0.35;
   heat += kickE(3.0)*uP[2]*exp(-r*1.0)*0.8;
   // dark blobby cells with glowing cracks between them (F2 - F1 voronoi edges)
-  vec2 g = p*1.3 + vec2(t*0.1, 0.0) + (vec2(fbm(p*2.0), fbm(p*2.0 + 7.0)) - 0.5)*0.8;
+  vec2 q = p;
+  if(cmv == 1) q *= 1.0 - cS*0.18;                                                                   // pulse
+  if(cmv == 2) q += (vec2(hash(vec2(floor(uTime*24.0), 1.0)), hash(vec2(floor(uTime*24.0), 7.0))) - 0.5)*cS*0.12;   // shake
+  if(cmv == 3){ float an = cS*0.6*exp(-length(q)*1.2); q = mat2(cos(an), -sin(an), sin(an), cos(an))*q; }  // swirl
+  vec2 g = q*1.3/uP[15] + vec2(cT*0.1, 0.0) + (vec2(fbm(q*2.0), fbm(q*2.0 + 7.0)) - 0.5)*0.8;
   vec2 id = floor(g); vec2 fr = fract(g);
   float d1 = 1e3, d2 = 1e3;
   for(int j = -1; j <= 1; j++) for(int i = -1; i <= 1; i++){
     vec2 o = vec2(float(i), float(j));
-    vec2 pt = o + 0.5 + 0.4*sin(vec2(hash(id + o), hash(id + o + 5.0))*TAU + t*0.5);
+    vec2 pt = o + 0.5 + 0.4*sin(vec2(hash(id + o), hash(id + o + 5.0))*TAU + cT*0.5 + (cmv == 0 ? cS*2.2*(hash(id + o + 3.0) - 0.3) : 0.0));
     float dd = length(fr - pt);
     if(dd < d1){ d2 = d1; d1 = dd; } else if(dd < d2) d2 = dd;
   }
   float crack = d2 - d1;
   float cm = uP[1];
   float inside = smoothstep(0.015, 0.09, crack);
-  heat = mix(heat, heat*(0.08 + 0.25*fbm(p*8.0)) + (1.0 - inside)*(1.7 + kickE(3.0)*uP[2]), cm);
-  heat += exp(-crack*30.0)*0.5*cm;
-  heat *= uP[5];
+  heat = mix(heat, heat*(0.08 + 0.25*fbm(p*8.0)) + (1.0 - inside)*(1.7 + kickE(3.0)*uP[2] + cS)*uP[16], cm);
+  heat += exp(-crack*30.0)*0.5*cm*uP[16]*(1.0 + cS);
+  heat *= uP[5]*(1.0 + hS);
   vec3 col = heat < 0.5 ? mix(vec3(0.05, 0.02, 0.01), hsv(uP[4], 0.9, 0.6), heat*2.0) : mix(hsv(uP[4], 0.9, 0.6), hsv(uP[4] + 0.05, 0.6, 1.0), clamp(heat - 0.5, 0.0, 1.0));
   col += vec3(1.0, 0.95, 0.85)*max(heat - 1.4, 0.0);
   fragColor = vec4(col, 1.0); }`),

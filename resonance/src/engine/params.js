@@ -47,6 +47,7 @@ export class Param {
     // integrate: a speed. The shader gets the travelled distance (∑ speed·dt) instead of the value, so moving the
     // slider changes how fast things go without the picture jumping (uTime*speed would jump).
     this.integrate = !!def.integrate;
+    this.push = !!def.push; // a hold button (bump): max while held, min when released
     this.sec = def.sec || null; // a section title shown above this parameter (long generator panels)
     this.secFold = !!def.secFold; this.look = !!def.look; // look params: a folded section, kept off node cards
     this.localColor = !!def.localColor; // a colour of one element only: no whole-output saturation / brightness partners

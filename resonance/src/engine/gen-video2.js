@@ -1,7 +1,7 @@
 // Generators made from reference videos (batch 2).
 import { VLIB } from './gen-video.js';
 const P = (key, label, min, max, value, extra = {}) => ({ key, label, min, max, value, ...extra });
-const OPT = (key, label, options, value = 0) => ({ key, label, min: 0, max: options.length - 1, value, int: true, options: options.map((o, i) => [i, o]) });
+const OPT = (key, label, options, value = 0, sec) => ({ key, label, min: 0, max: options.length - 1, value, int: true, options: options.map((o, i) => [i, o]), ...(typeof sec === 'string' ? { sec } : sec || {}) });
 const F = (s) => VLIB + s;
 
 // a procedural open hand (palm + 5 fingers) for the photo generators
