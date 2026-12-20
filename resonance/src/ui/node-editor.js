@@ -378,8 +378,8 @@ export class NodeEditor {
   }
 
   // ------------------------------------------------------------ wiring
-  startLink(fromId, kind, e) {
-    this.dragLink = { from: fromId, kind, x: e.clientX, y: e.clientY };
+  startLink(fromId, kind, e, restore = null) {
+    this.dragLink = { from: fromId, kind, x: e.clientX, y: e.clientY, restore };
     this.view.classList.add('linking', 'linking-' + kind);
     const move = (ev) => { this.dragLink.x = ev.clientX; this.dragLink.y = ev.clientY; };
     const up = (ev) => {
@@ -390,10 +390,11 @@ export class NodeEditor {
       const port = target && target.closest && target.closest('.ne-port.in');
       const dl = this.dragLink;
       this.dragLink = null;
-      if (!port) return;
+      // a picked-up wire dropped nowhere (or just clicked) goes back where it was
+      if (!port) { if (dl.restore) { dl.restore(); this.builtVersion = this.patch.version; } return; }
       const nodeId = port.closest('.ne-node').dataset.id;
       const err = this.patch.connect(dl.from, nodeId, port.dataset.port);
-      if (err) this.app.toast(err);
+      if (err) { this.app.toast(err); if (dl.restore) dl.restore(); }
       else {
         // wired into Output input k → the node gets patch fader k (+ its bump button) automatically
         const to = this.patch.nodes.get(nodeId), from = this.patch.nodes.get(dl.from);
@@ -506,9 +507,16 @@ export class NodeEditor {
     view.addEventListener('pointerdown', (e) => {
       if (e.target.closest('.ne-node') || e.target.closest('.ne-empty')) return;
       if (e.target.classList.contains('hit')) {
-        if (e.button === 2) return;   // right-click on a wire: the add menu, the new node goes into the wire
+        if (e.button === 2) return;   // right-click on a wire: its menu (delete / go to / insert a node)
+        // click a wire: its end comes off the input and sticks to the mouse; drop it on another input
+        // (dropped anywhere else it goes back). Deleting is in the right-click menu.
         const l = this.patch.links[+e.target.dataset.i];
-        if (l) { this.patch.disconnect(l.to, l.port); this.builtVersion = this.patch.version; this.app.renderInspector(); }
+        if (!l) return;
+        e.preventDefault();
+        const { from, to, port } = l;
+        this.patch.disconnect(to, port);
+        this.builtVersion = this.patch.version;
+        this.startLink(from, port.startsWith('p:') ? 'value' : 'image', e, () => this.patch.connect(from, to, port));
         return;
       }
       if (e.button === 2) return;
@@ -558,6 +566,8 @@ export class NodeEditor {
     const menuAt = (e) => {
       if (e.target.closest('.ne-node') || e.target.closest('.ne-group') || e.target.closest('.ne-fhead') || !this.patch) return;
       e.preventDefault();
+      const wl = e.type === 'contextmenu' && e.target.classList.contains('hit') && this.patch.links[+e.target.dataset.i];
+      if (wl) { this.wireMenu(wl, e); return; }
       const anchor = h('div', { style: `position:fixed;left:${e.clientX}px;top:${e.clientY}px;width:1px;height:1px` });
       document.body.append(anchor);
       this.addMenu(anchor, this.toCanvas(e.clientX, e.clientY), [e.clientX, e.clientY]);
@@ -565,6 +575,39 @@ export class NodeEditor {
     };
     view.addEventListener('contextmenu', menuAt);
     view.addEventListener('dblclick', menuAt);
+  }
+
+  // right-click on a wire: delete it, jump to either end, or put a node into it
+  wireMenu(l, e) {
+    const A = this.patch.nodes.get(l.from), B = this.patch.nodes.get(l.to);
+    const anchor = h('div', { style: `position:fixed;left:${e.clientX}px;top:${e.clientY}px;width:1px;height:1px` });
+    document.body.append(anchor);
+    const cx = e.clientX, cy = e.clientY;
+    openPopover(anchor, (pop) => {
+      pop.classList.add('ne-wmenu');
+      const item = (label, fn, cls = '') => h('button', { class: 'ne-witem ' + cls, onclick: () => { closePopover(); fn(); } }, label);
+      pop.append(
+        h('div', { class: 'dim' }, `${A?.label || '?'} → ${B?.label || '?'}`),
+        item('Delete wire', () => { this.patch.disconnect(l.to, l.port); this.builtVersion = this.patch.version; this.app.renderInspector(); }, 'danger'),
+        h('div', { class: 'dim', style: 'margin-top:4px' }, 'Go to'),
+        item('⟵ ' + (A?.label || '?') + ' (where it starts)', () => this.goTo(l.from)),
+        item('⟶ ' + (B?.label || '?') + ' (where it goes)', () => this.goTo(l.to)),
+        item('+ Insert a node into this wire…', () => { const an = h('div', { style: `position:fixed;left:${cx}px;top:${cy}px;width:1px;height:1px` }); document.body.append(an); this.addMenu(an, this.toCanvas(cx, cy), [cx, cy]); setTimeout(() => an.remove(), 0); }),
+      );
+    });
+    setTimeout(() => anchor.remove(), 0);
+  }
+
+  // centre the view on a node and select it
+  goTo(id) {
+    const n = this.patch?.nodes.get(id), r = this.els.get(id);
+    if (!n || !r) return;
+    const v = this.view.getBoundingClientRect();
+    this.pan.x = v.width / 2 - (n.x + r.el.offsetWidth / 2) * this.zoom;
+    this.pan.y = v.height / 2 - (n.y + Math.min(r.el.offsetHeight, 300) / 2) * this.zoom;
+    this.applyTransform();
+    this.setMulti([id]); this.select(id);
+    r.el.classList.remove('flash'); void r.el.offsetWidth; r.el.classList.add('flash');
   }
 
   addMenu(anchor, pos, client) {
@@ -746,7 +789,7 @@ export class NodeEditor {
           '• White wires carry images: generators → transforms → color → Output.',
           '• Blue wires carry values: LFO, Wander, Random, Audio, Envelope drive any parameter (its little bar turns blue).',
           '• Automation speed: wire a value into an LFO\'s Speed, or change Speed here.',
-          '• Right-click / double-click empty space to add nodes (hold the mouse on a generator to preview it). Right-click a wire (or drop a node on it) to put a node into it. Click a wire to remove it. Del deletes, Ctrl+D duplicates.',
+          '• Right-click / double-click empty space to add nodes (hold the mouse on a generator to preview it). Right-click a wire (or drop a node on it) to put a node into it. Click a wire to pick up its end and drop it on another input; right-click a wire to delete it or go to either end. Del deletes, Ctrl+D duplicates.',
           '• Groups: Shift+drag a box (or Ctrl+click) to select several nodes, right-click → Group (Ctrl+G). Click a group to open / fold it.',
         ].join('\n')),
       ));

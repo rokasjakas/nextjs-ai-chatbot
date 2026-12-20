@@ -811,3 +811,8 @@ input[type=range] { min-width: 0; }
 /* every node is its own layer: ports of a node below never show through the node on top; the selected (dragged) node is on top */
 .ne-node { z-index: 1; }
 .ne-node.sel { z-index: 3; }
+.ne-wmenu { width: 260px; gap: 3px; }
+.ne-witem { text-align: left; }
+.ne-witem.danger { color: #ff8a8a; }
+@keyframes neflash { 0% { box-shadow: 0 0 0 4px #fff; } 100% { box-shadow: 0 0 0 0 transparent; } }
+.ne-node.flash { animation: neflash .8s ease-out; }

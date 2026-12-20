@@ -251,6 +251,8 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Blue Circuit Blocks: judėjimas į visas puses arba stovi, blokų dydis keičiasi su garsu, šviečiančios detalės (spalva, kiek jų, kas šviečia) reaguoja į garsą
 - „Graphic“: parametro garso moduliacijos lange (~) ir visuose „reacts to“ sąrašuose galima pasirinkti „Graphic: pick on the spectrum…“ – atsiranda gyvas spektras, kuriame pele pažymi, į kurią garso dalį reaguoti (vietoj sudėtingų Hz slankiklių)
 - Node'ų redaktorius: kai vienas node'as uždengia kitą, apatinio jungčių taškai nebesimato per viršutinį; pažymėtas (tempiamas) node'as visada viršuje
+- Node'ų laidai: paspaudus ant laido jo galas prikimba prie pelės – nutempk ant kito įėjimo (paleidus tuščioje vietoje laidas grįžta atgal)
+- Dešinys pelės klavišas ant laido: „Delete wire“, „Go to“ – nušoka į node'ą, iš kurio laidas eina, arba į kurį ateina, ir „Insert a node into this wire…“
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**
