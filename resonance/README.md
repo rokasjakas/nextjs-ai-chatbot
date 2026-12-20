@@ -250,6 +250,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Black Liquid: formos keitimas išjungiamas / rankinis / kas N kick'ų, formų pasirinkimas (lašas, dodekaedras, sfera, kubas, toras, žvaigždė), kūno ir atspindžių spalva
 - Blue Circuit Blocks: judėjimas į visas puses arba stovi, blokų dydis keičiasi su garsu, šviečiančios detalės (spalva, kiek jų, kas šviečia) reaguoja į garsą
 - „Graphic“: parametro garso moduliacijos lange (~) ir visuose „reacts to“ sąrašuose galima pasirinkti „Graphic: pick on the spectrum…“ – atsiranda gyvas spektras, kuriame pele pažymi, į kurią garso dalį reaguoti (vietoj sudėtingų Hz slankiklių)
+- Node'ų redaktorius: kai vienas node'as uždengia kitą, apatinio jungčių taškai nebesimato per viršutinį; pažymėtas (tempiamas) node'as visada viršuje
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

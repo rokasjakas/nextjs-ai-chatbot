@@ -808,3 +808,6 @@ input[type=range] { min-width: 0; }
 .sb-cv { max-width: calc(100% - 18px); }
 .gfx-box:empty { display: none; }
 .gfx-box { margin: 2px 0 6px; }
+/* every node is its own layer: ports of a node below never show through the node on top; the selected (dragged) node is on top */
+.ne-node { z-index: 1; }
+.ne-node.sel { z-index: 3; }
