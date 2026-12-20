@@ -10,6 +10,7 @@ import { Midi } from '../engine/midi.js';
 import { isoKnob, h, select, field, paramControl, vFader, liveEl, updateLive, openPopover, closePopover, getPalettes, setPalettes, askFields, askText, askConfirm, askDelete } from './widgets.js';
 import { setupCollapse } from './collapse.js';
 import { setupDropdowns } from './dropdown.js';
+import { soundBandUI } from './soundband-ui.js';
 import { setupClaudeNotes, notesOnQuit } from './claude-notes.js';
 import { renderKnobs } from './knobs.js';
 import { ControlMap } from './control-map.js';
@@ -1770,6 +1771,7 @@ class App {
         srcBody.push(field('Source', s), find);
       }
     }
+    if (l.clip.type !== 'patch') srcBody.push(soundBandUI(l, this, () => l));
     srcBody.push(field('Auto-advance clips', select(AUTO_ADVANCE.map(([v, t]) => [String(v), t]), String(l.autoAdvance || 0), (v) => { l.autoAdvance = +v; })));
     const gdef = c.type === 'generator' ? GENERATORS.find((g) => g.id === c.genId) : null;
     if (gdef && gdef.mouseCamera) {

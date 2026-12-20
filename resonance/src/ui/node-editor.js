@@ -1,4 +1,5 @@
 // Node editor (TouchDesigner / Notch style) for the selected layer's node patch.
+import { soundBandUI } from './soundband-ui.js';
 import { NODE_DEFS, NODE_CATEGORIES, PATCH_PRESETS, CAT_COLORS, PatchNode } from '../engine/nodes.js';
 const catColor = (d) => CAT_COLORS[d.type === 'output' ? 'Output' : d.cat] || (d.kind === 'value' ? CAT_COLORS.Animate : '#9a9a9a');
 import { askConfirm, h, field, paramControl, openPopover, closePopover, askText } from './widgets.js';
@@ -765,6 +766,7 @@ export class NodeEditor {
       body.push(field('Fader / bump', h('select', { onchange: (e) => this.assignFader([n.id], e.target.value === '' ? null : +e.target.value) },
         h('option', { value: '' }, '— none —'), ...patch.faders.map((F, i) => h('option', { value: String(i), selected: n.fader === i }, `${i + 1} · ${F.name}`)))));
     }
+    if (def.kind === 'image' && def.type !== 'output') body.push(soundBandUI(n, this.app, () => this.app.renderer.layerStateFor(this.layer)?.nodes?.get(n.id)));
     for (const [k, label] of def.colors) {
       body.push(field(label, h('input', { type: 'color', value: n.colors[k], oninput: (e) => { n.colors[k] = e.target.value; } })));
     }

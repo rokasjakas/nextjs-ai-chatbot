@@ -47,21 +47,31 @@ function snapshot(block) {
   return out.join(', ');
 }
 
+// the note editor is its own window: re-drawing the inspector (or any other popover) never closes it, and
+// what is typed is kept as a draft, so a note can't get lost while writing
+let edEl = null;
+const DRAFT = KEY + '.draft';
 function editor(anchor, note, onSave) {
-  openPopover(anchor, (pop) => {
-    pop.classList.add('cn-pop');
-    const ta = h('textarea', { class: 'cn-ta', rows: 5, placeholder: 'What should change? What do you not like?' });
-    ta.value = note.text || '';
-    const save = () => { const t = ta.value.trim(); closePopover(); onSave(t); };
-    ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(); } if (e.key === 'Escape') closePopover(); e.stopPropagation(); });
-    pop.append(
-      h('div', { class: 'cn-where' }, note.where || 'General note'),
-      ta,
-      h('div', { class: 'cn-row' }, h('span', { class: 'dim' }, 'Ctrl+Enter = save'), h('span', { style: 'flex:1' }),
-        h('button', { onclick: () => closePopover() }, 'Cancel'), h('button', { class: 'active', onclick: save }, 'Save note')),
-    );
-    setTimeout(() => ta.focus(), 0);
-  });
+  if (edEl) edEl.remove();
+  const ta = h('textarea', { class: 'cn-ta', rows: 5, placeholder: 'What should change? What do you not like?' });
+  ta.value = note.text || '';
+  const close = () => { edEl?.remove(); edEl = null; localStorage.removeItem(DRAFT); };
+  const save = () => { const t = ta.value.trim(); close(); onSave(t); };
+  ta.addEventListener('input', () => localStorage.setItem(DRAFT, JSON.stringify({ ...note, text: ta.value })));
+  ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(); } if (e.key === 'Escape') close(); e.stopPropagation(); });
+  edEl = h('div', { class: 'popover cn-pop cn-float' },
+    h('div', { class: 'cn-where' }, note.where || 'General note'),
+    ta,
+    h('div', { class: 'cn-row' }, h('span', { class: 'dim' }, 'Ctrl+Enter = save'), h('span', { style: 'flex:1' }),
+      h('button', { onclick: close }, 'Cancel'), h('button', { class: 'active', onclick: save }, 'Save note')));
+  for (const ev of ['pointerdown', 'mousedown', 'click', 'keyup']) edEl.addEventListener(ev, (e) => e.stopPropagation());
+  document.body.append(edEl);
+  const r = anchor?.isConnected ? anchor.getBoundingClientRect() : { left: innerWidth / 2 - 180, bottom: 80, top: 80 };
+  const w = edEl.offsetWidth, hh = edEl.offsetHeight;
+  let y = r.bottom + 4; if (y + hh > innerHeight - 8) y = Math.max(8, r.top - hh - 4);
+  edEl.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left - w + 20)) + 'px';
+  edEl.style.top = y + 'px';
+  setTimeout(() => ta.focus(), 0);
 }
 
 function addNote(anchor, title, block) {
@@ -170,6 +180,8 @@ export function setupClaudeNotes(theApp) {
     topBtn.onclick = () => openPanel(topBtn);
     badge();
   }
+  try { const d = JSON.parse(localStorage.getItem(DRAFT)); if (d?.text?.trim()) { const n = load(); n.push({ ...d, text: d.text.trim() }); store(n); } } catch (_) {}
+  localStorage.removeItem(DRAFT);
   inject(document.body);
   new MutationObserver((ms) => { for (const m of ms) { for (const n of m.addedNodes) inject(n); if (m.target.matches?.(ALL)) inject(m.target); } }).observe(document.body, { childList: true, subtree: true });
 }

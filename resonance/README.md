@@ -239,6 +239,9 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Išskleidžiami sąrašai dabar piešiami pačios programos (ne Windows), todėl atidarius sąrašą peržiūra ir išvestis nebestringa (~0,4 s strigimai)
 - Atidarius išskleidžiamą sąrašą vaizdas nebekrenta iki 30 fps (pašalintas senas ribojimas)
 - Pastabos Claude'ui: ✦ mygtukas prie kiekvieno bloko (efekto, node'o, generatoriaus skilties, nustatymų) ir viršutinėje juostoje; uždarant programą pastabos nukopijuojamos, išsaugomos į Dokumentai\Resonance\Notes ir atidaromas Claude pokalbis
+- Kiekvienas node'as gali klausytis tik savo garso dalies: „Listens to → Only a part of the sound“, tada spektre pele pažymi ruožą (arba Sub / Kick / Bass / Snare / Vocal / Mids / Hats / Air), jautrumas ir smūgio slenkstis (linija ant matuoklio); visa node'o reakcija į muziką ir jo kick'ai seka tik tą ruožą
+- 3D Object Engine: skenavimo linija eina tiksliai per modelį (Loop be šuolių), nauji režimai „Build → erase“ ir „Erase → rebuild“ (ciklas), „Bounce“ ir „Bounce, eased“, „Model turning“: Spin / Still (be sukimosi) / Swing
+- Pastabų Claude'ui langelis nebeužsidaro, kai persipiešia skydelis; neišsaugotas juodraštis neprarandamas
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

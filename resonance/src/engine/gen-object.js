@@ -60,7 +60,7 @@ in vec3 vN, vW, vB, vL; in vec4 vCol; in float vPiece, vCut; out vec4 o;
 uniform vec3 uCam, uTint, uRimC; uniform float uLook, uPieceCol, uWire, uTime, uFlash, uDissolve, uScan, uAlphaLook;
 // scan lines: axis (or radial), up to 8 lines with their positions and directions of travel, a mode, width, softness, tail
 uniform vec3 uScanAx, uScanC, uObjC; uniform float uScanRadial, uScanMode, uScanW, uScanSoft, uScanTrail, uScanFreq, uScanPh, uScanWorld; uniform int uScanN;
-uniform float uScanPos[8], uScanSgn[8];
+uniform float uScanPos[8], uScanSgn[8]; uniform float uScanCut;
 vec3 hsv(vec3 c){ vec3 p = abs(fract(c.xxx + vec3(1.0, 2.0/3.0, 1.0/3.0))*6.0 - 3.0); return c.z*mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y); }
 vec3 env(vec3 r){ float b = sin(r.y*5.0 + atan(r.z, r.x)*2.0); vec3 c = mix(vec3(0.05, 0.06, 0.08), vec3(0.85, 0.9, 1.0), smoothstep(-0.2, 0.9, r.y));
   c += vec3(1.0)*smoothstep(0.96, 1.0, abs(b))*0.6; return c; }
@@ -81,7 +81,7 @@ void main(){
     else {
       float nearest = 1e9;
       for(int i = 0; i < 8; i++){ if(i >= uScanN) break; float d = (co - uScanPos[i])*uScanSgn[i]; scan = max(scan, scanLine(d)); nearest = min(nearest, abs(d)); }
-      float d0 = (co - uScanPos[0])*uScanSgn[0];
+      float d0 = (co - uScanPos[0])*uScanCut;
       if(mode == 1 && d0 > 0.0) discard;                     // reveal: only what the line has passed exists
       if(mode == 2 && d0 < 0.0) discard;                     // erase: what the line has passed is gone
       if(mode == 3 && nearest > uScanW*1.5) discard;         // slice: only the bands
@@ -360,6 +360,10 @@ class ObjectEngine {
       if (aVid) att(6, aVid, 2, gl.FLOAT, false);
       gl.bindVertexArray(null);
       this.m = { vao, bufs, count: nv }; this.hasCol = !!C;
+      // model bounds: the scan lines travel exactly from one edge of the model to the other
+      { const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; let rr = 0;
+        for (let i = 0; i < V.length; i += 3) { for (let j = 0; j < 3; j++) { const q = V[i + j]; if (q < lo[j]) lo[j] = q; if (q > hi[j]) hi[j] = q; } rr = Math.max(rr, Math.hypot(V[i], V[i + 1], V[i + 2])); }
+        this.bnd = { lo, hi, r: rr }; }
       // an animated model: the buffers are rewritten from the pose every frame
       this.anm = m.A ? { m, F, piece, np, nt, cnt: Float32Array.from({ length: np }, (_, k) => pc[k * 4 + 3] || 1), key: '' } : null;
       this.ready = true;
@@ -528,10 +532,13 @@ class ObjectEngine {
     this.sweep = dm === 0 ? (prm.sweep ?? 0.5) : dm === 1 ? 0.5 + 0.5 * Math.sin(this.t * (prm.rate ?? 0.5)) : (this.t * (prm.rate ?? 0.5) * 0.3) % 1.3;
 
     // ---- object motion
-    this.spin += dt * sp * (prm.spin ?? 0.3) * (1 + (a.bass || 0) * 0.5 * react);
+    const spM = Math.round(prm.spinMode ?? 0);
+    if (spM === 0) this.spin += dt * sp * (prm.spin ?? 0.3) * (1 + (a.bass || 0) * 0.5 * react);
+    else if (spM === 1) this.spin = 0;                                                                  // still: only Turn (°)
+    else { this.swT = (this.swT || 0) + dt * sp * Math.abs(prm.spin ?? 0.3); this.spin = Math.sin(this.swT * 2) * Math.PI * 0.25 * (prm.swing ?? 1); }   // swing
     const kick = Math.exp(-kickT / 0.15) * react;
     const sc = (prm.size ?? 1) * (1 + kick * 0.06 * (prm.bounce ?? 1));
-    const wob = prm.wobble ?? 0.3;
+    const wob = spM === 1 ? 0 : prm.wobble ?? 0.3;
     const M = mul(trans(prm.x ?? 0, (prm.y ?? 0) + Math.sin(this.t * 0.7) * 0.05 * wob * 2, 0, sc),
       mul(rotZ(Math.sin(this.t * 0.4) * 0.15 * wob), mul(rotX(((prm.tilt ?? 0) * Math.PI) / 180 + Math.sin(this.t * 0.53) * 0.2 * wob), rotY(this.spin + ((prm.angle ?? 0) * Math.PI) / 180))));
     // matrix history for the following trails
@@ -554,22 +561,40 @@ class ObjectEngine {
     const tint = hsv(prm.hue ?? 0.58, prm.sat ?? 0.15, 1), rim = hsv(prm.rimHue ?? 0.55, 0.7, 1);
     const look = Math.round(prm.look ?? 0);
     // ---- scan lines: positions of up to 8 lines (model units, -1.35 .. 1.35 along the axis)
-    const SR = 1.35, scN = Math.max(1, Math.min(8, Math.round(prm.scanCount ?? 1))), scMove = Math.round(prm.scanMove ?? 0), scSp = prm.scanSpeed ?? 1;
+    const scN = Math.max(1, Math.min(8, Math.round(prm.scanCount ?? 1))), scMove = Math.round(prm.scanMove ?? 0), scSp = prm.scanSpeed ?? 1;
+    const scDir = Math.round(prm.scanDir ?? 0);
+    const scAx = [[0, 1, 0], [0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, -1], [0.7071, 0.7071, 0], [0, 1, 0], [0, 1, 0]][scDir];
+    const scRad = scDir === 6 ? 1 : scDir === 7 ? -1 : 0;
+    // where the model starts and ends along the scan axis (+ the line's width / tail, so it fully leaves the model)
+    let s0 = -1.35, s1 = 1.35;
+    if (this.bnd) {
+      const B = this.bnd, ws = prm.scanSpace ? sc : 1;
+      if (scRad > 0) { s0 = -1.35; s1 = B.r * 2 - 1.35; }
+      else if (scRad < 0) { s0 = 1.35 - B.r * 2; s1 = 1.35; }
+      else { let mn = 1e9, mx = -1e9; for (let c = 0; c < 8; c++) { const d = (c & 1 ? B.hi[0] : B.lo[0]) * scAx[0] + (c & 2 ? B.hi[1] : B.lo[1]) * scAx[1] + (c & 4 ? B.hi[2] : B.lo[2]) * scAx[2]; mn = Math.min(mn, d); mx = Math.max(mx, d); } s0 = mn * ws; s1 = mx * ws; }
+      const mg = (prm.scanWidth ?? 0.03) * 1.2 + 0.01; s0 -= mg; s1 += mg;
+    }
     if (kN !== this.scKickN) { if (this.scKickN >= 0 && scMove === 2) this.scKickT = 0; this.scKickN = kN; }
     this.scKickT += dt * sp; this.scPh += dt * sp * scSp * 0.25;
+    // scan modes 5 / 6 are a cycle: the line builds the model, then the next pass erases it (or the other way round)
+    let scMode = Math.round(prm.scanMode ?? 0), cut = 1;
+    const cyc = scMode === 5 || scMode === 6;
+    const ease = (q) => q * q * (3 - 2 * q);
     const scPos = new Float32Array(8), scSgn = new Float32Array(8).fill(1);
     for (let i = 0; i < scN; i++) {
       let ph;
       if (scMove === 0) ph = (this.scPh + i / scN) % 1;
-      else if (scMove === 1) { const q = (this.scPh * 0.5 + i / scN) % 1; ph = q < 0.5 ? q * 2 : 2 - q * 2; scSgn[i] = q < 0.5 ? 1 : -1; }
+      else if (scMove === 1 || scMove === 5) { const q = (this.scPh * 0.5 + i / scN) % 1; ph = q < 0.5 ? q * 2 : 2 - q * 2; if (scMove === 5) ph = ease(ph); scSgn[i] = q < 0.5 ? 1 : -1; }
       else if (scMove === 2) { ph = this.scKickT * scSp * 0.9 - i * 0.12; ph = ph < 0 ? -1 : ph > 1 ? 3 : ph; }
       else if (scMove === 3) ph = Math.min(1, (a.bass || 0) * 1.3 * react) - i * (0.5 / scN);
       else ph = (prm.scanPos ?? 0.5) - i * (1 / scN);
-      scPos[i] = -SR + ph * 2 * SR;
+      scPos[i] = s0 + ph * (s1 - s0);
     }
-    const scDir = Math.round(prm.scanDir ?? 0);
-    const scAx = [[0, 1, 0], [0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, -1], [0.7071, 0.7071, 0], [0, 1, 0], [0, 1, 0]][scDir];
-    const scRad = scDir === 6 ? 1 : scDir === 7 ? -1 : 0;
+    if (cyc) {
+      // loop: odd passes build, even passes erase; bounce: up builds, down un-builds (and the reverse)
+      const build = scMove === 0 ? Math.floor(this.scPh) % 2 === 0 : true;
+      scMode = (build === (scMode === 5)) ? 1 : 2;
+    }
     const relief = (prm.relief ?? 0) * (1 + (a.bass || 0) * 1.5 * react) * 0.25;
     const meshA = 1 - ptMix;
     if (this.ready && meshA > 0.01) {
@@ -581,10 +606,10 @@ class ObjectEngine {
         .f1('uSpin', prm.shardSpin ?? 1).f1('uShrink', prm.shrink ?? 0.3).f1('uGrav', grav).f1('uSweep', this.sweep).f1('uSweepW', 0.5).f1('uDissolve', dis)
         .f3('uCam', ...camW).f3('uTint', ...tint.map((x) => x * meshA)).f3('uRimC', ...rim.map((x) => x * (prm.rim ?? 1) * meshA)).f1('uLook', look)
         .f1('uPieceCol', prm.pieceCol ?? 0).f1('uWire', prm.wire ?? 0).f1('uFlash', kick * (prm.flash ?? 0.3)).f1('uScan', (prm.scan ?? 0) * (1 + (a.level || 0) * (prm.scanReact ?? 0) * react))
-        .f3('uScanAx', ...scAx).f1('uScanRadial', scRad).f1('uScanMode', prm.scanMode ?? 0).f1('uScanW', prm.scanWidth ?? 0.03).f1('uScanSoft', prm.scanSoft ?? 0.5)
+        .f3('uScanAx', ...scAx).f1('uScanRadial', scRad).f1('uScanMode', scMode).f1('uScanCut', cut).f1('uScanW', prm.scanWidth ?? 0.03).f1('uScanSoft', prm.scanSoft ?? 0.5)
         .f1('uScanTrail', prm.scanTrail ?? 0.2).f1('uScanFreq', prm.scanFreq ?? 12).f1('uScanPh', this.scPh * 2).f1('uScanWorld', prm.scanSpace ?? 0).f3('uObjC', M[12], M[13], M[14])
         .f3('uScanC', ...hsv(prm.scanHue ?? 0.55, prm.scanSat ?? 0.7, 1).map((x) => x * meshA)).fv('uScanPos', scPos).fv('uScanSgn', scSgn);
-      gl.uniform1i(pr.u('uScanN'), (prm.scanMode ?? 0) >= 4 ? 1 : scN);
+      gl.uniform1i(pr.u('uScanN'), scMode === 4 ? 1 : scN);
       gl.bindVertexArray(this.m.vao); gl.drawArrays(gl.TRIANGLES, 0, this.m.count); gl.bindVertexArray(null);
       gl.depthMask(true);
     }
@@ -664,9 +689,9 @@ export const OBJECT_ENGINE_GENERATOR = {
     P('hue', 'Colour', 0, 1, 0.58), P('sat', 'Saturation', 0, 1, 0.15), P('rimHue', 'Rim colour', 0, 1, 0.55), P('rim', 'Rim light', 0, 3, 1),
     P('wire', 'Wire edges', 0, 3, 0), P('pieceCol', 'Colour per shard', 0, 1, 0),
     P('scan', 'Scan lines (strength)', 0, 3, 0),
-    OPT('scanMode', 'Scan mode', ['Glowing lines', 'Reveal (builds the model)', 'Erase (removes the model)', 'Slice (only the bands)', 'Contour lines'], 0),
+    OPT('scanMode', 'Scan mode', ['Glowing lines', 'Reveal (builds the model)', 'Erase (removes the model)', 'Slice (only the bands)', 'Contour lines', 'Build → erase (cycle)', 'Erase → rebuild (cycle)'], 0),
     OPT('scanDir', 'Scan direction', ['Up', 'Down', 'Left → right', 'Right → left', 'Front → back', 'Diagonal', 'From the centre out', 'Into the centre'], 0),
-    OPT('scanMove', 'Scan motion', ['Loop', 'Up and back', 'One sweep on every kick', 'With the bass', 'By hand (position)'], 0),
+    OPT('scanMove', 'Scan motion', ['Loop (one way, seamless)', 'Bounce (there and back)', 'One sweep on every kick', 'With the bass', 'By hand (position)', 'Bounce, eased (slows at the ends)'], 0),
     P('scanCount', 'Scan line count', 1, 8, 1, { int: true }), P('scanSpeed', 'Scan speed', 0, 4, 1), P('scanPos', 'Scan position (by hand)', 0, 1, 0.5),
     P('scanWidth', 'Scan line width', 0.003, 0.4, 0.03), P('scanSoft', 'Scan softness', 0, 1, 0.5), P('scanTrail', 'Scan tail', 0, 1.5, 0.2),
     P('scanFreq', 'Contour density', 2, 40, 12), OPT('scanSpace', 'Scan space', ['Moves with the model', 'Fixed (the model turns through it)'], 0),
@@ -690,6 +715,7 @@ export const OBJECT_ENGINE_GENERATOR = {
     P('dissolve', 'Dissolve into particles', 0, 1, 0), OPT('dissolveMode', 'Dissolve sweep', ['By hand (position)', 'Up and down', 'Loop'], 1), P('sweep', 'Sweep position', 0, 1, 0.5),
     P('trails', 'Follow trails (copies)', 0, 12, 0, { int: true }), P('trailGap', 'Trail spacing (frames)', 1, 8, 3, { int: true }),
     P('rate', 'Breathing / sweep speed', 0, 3, 0.5),
+    OPT('spinMode', 'Model turning', ['Spin', 'Still (no spin, no wobble)', 'Swing back and forth'], 0), P('swing', 'Swing width', 0, 2, 1),
     P('spin', 'Spin', -2, 2, 0.3), P('angle', 'Turn (°)', -180, 180, 0), P('tilt', 'Tilt (°)', -90, 90, 0), P('wobble', 'Wobble', 0, 2, 0.3), P('bounce', 'Bounce on kick', 0, 3, 1),
     P('size', 'Size', 0.2, 3, 1), P('x', 'X', -2, 2, 0), P('y', 'Y', -2, 2, 0), P('zoom', 'Zoom', 0.3, 3, 1), P('fov', 'Lens (°)', 15, 90, 40), P('camTilt', 'Camera tilt (°)', -40, 60, 8),
     P('glow', 'Glow', 0, 3, 0.5), P('flash', 'Flash on kick', 0, 2, 0.3), P('bg', 'Background', 0, 1, 0), P('bgHue', 'Background colour', 0, 1, 0.6),

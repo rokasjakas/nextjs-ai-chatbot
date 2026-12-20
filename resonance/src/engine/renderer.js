@@ -5,6 +5,7 @@ import { PRELUDE, GENERATOR_MAP, TEST_PATTERN, genHSB, genHSBList } from './gene
 import { FX_PRELUDE } from './effects.js';
 import { lookActive, lookProgram, lookUniforms } from './look.js';
 import { SPECTRUM_BINS } from './audio.js';
+import { bandAudio } from './soundband.js';
 import { parseShaderParams } from './layers.js';
 import { buildSliceMesh, polyUniform, MAX_POLY } from './mapping.js';
 import { Swarm } from './particles.js';
@@ -650,6 +651,7 @@ export class Renderer {
     const speed = layer.sourceParams._speed ? layer.sourceParams._speed.evaluate(m) : 1;
     layer.time += dt * speed * gspeed;
     const c = layer.clip;
+    if (layer.sound?.on && c.type !== 'patch') [a, m] = bandAudio(this.app.audio, layer, layer.sound, a, m, dt);
     const isMedia = c.type !== 'generator' && c.type !== 'shader' && c.type !== 'patch';
     // value nodes (LFOs, audio followers...) keep running even while the node is hidden
     if (c.type === 'patch' && layer.patch) layer.patch.evaluateValues({ dt, bpm: a.bpm, audio: a, clockBeat: m.clockBeat, kick: m.kick, dropHit: m.dropHit, partHit: m.partHit }, m);
@@ -978,7 +980,8 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
   }
 
   // ------------------------------------------------------ node patches
-  renderPatch(layer, st, a, m) {
+  renderPatch(layer, st, a0, m0) {
+    let a = a0, m = m0;
     const gl = this.gl;
     const P = layer.patch;
     if (!st.nodes) st.nodes = new Map();
@@ -1009,6 +1012,9 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
       ns.fbo.resize(this.sw, this.sh); ns.hist?.resize(this.sw, this.sh);
       const fl = n.fader !== null && P.faders[n.fader] ? P.faders[n.fader].live : 1;
       if (fl <= 0.001) { ns.fbo.clear(0, 0, 0, 0); continue; } // fader down: the node costs nothing
+      // the node listens to its own part of the sound
+      let a = a0, m = m0;
+      if (n.sound?.on) [a, m] = bandAudio(this.app.audio, ns, n.sound, a0, m0, this._dt || 1 / 60);
       if (def.particles) {
         const prm = {};
         for (const d of def.params) prm[d.key] = P.paramValue(n, d.key, m);

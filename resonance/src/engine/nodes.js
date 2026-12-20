@@ -410,6 +410,7 @@ export class PatchNode {
     this.state = {};
     this.out = 0;
     this.fader = Number.isInteger(saved.fader) ? saved.fader : null; // which of the patch's 8 faders scales this node
+    this.sound = saved.sound ? { ...saved.sound } : null;              // own part of the sound (soundband.js)
   }
   get label() { return this.def.label; }
   // input names (multi-input nodes can grow)
@@ -422,6 +423,7 @@ export class PatchNode {
     const j = { id: this.id, type: this.type, x: Math.round(this.x), y: Math.round(this.y), params: paramsToJSON(this.params), colors: { ...this.colors } };
     if (this.def.multi) j.inputs = this.inputCount;
     if (this.fader !== null) j.fader = this.fader;
+    if (this.sound) j.sound = { ...this.sound };
     return j;
   }
   dispose() { disposeParams(this.params); }

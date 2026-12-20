@@ -219,6 +219,7 @@ export class Layer {
       keyBlack: this.keyBlack,
       bumpRelease: this.bumpRelease,
       bumpAudio: this.bumpAudio || undefined,
+      sound: this.sound || undefined,
       res: this.res || undefined,
       bumpKey: this.bumpKey || undefined,
       bumpMidi: this.bumpMidi || undefined,
