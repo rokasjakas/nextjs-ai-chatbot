@@ -1,15 +1,15 @@
 // Generators made from reference videos (batch 1). Same contract as generators.js: PRELUDE + frag, params -> uP[].
 const P = (key, label, min, max, value, extra = {}) => ({ key, label, min, max, value, ...extra });
 // 'reacts to' list for bandSel()
-export const SND = ['Off', 'Bass', 'Mid', 'High', 'Level (all)', 'Kick hits'];
+export const SND = ['Off', 'Bass', 'Mid', 'High', 'Level (all)', 'Kick hits', 'Graphic: pick on the spectrum…'];
 const OPT = (key, label, options, value = 0, sec) => ({ key, label, min: 0, max: options.length - 1, value, int: true, options: options.map((o, i) => [i, o]), ...(typeof sec === 'string' ? { sec } : sec || {}) });
 
 // shared helpers
 export const VLIB = `
 float PX(){ return 2.0/uRes.y; }
 float kickE(float k){ return exp(-uKick*k); }
-// a "reacts to" choice (SND options): 0 off, 1 bass, 2 mid, 3 high, 4 level, 5 kick hits
-float bandSel(float s){ int i = int(s + 0.5); return i == 1 ? uBass : i == 2 ? uMid : i == 3 ? uHigh : i == 4 ? uLevel : i == 5 ? exp(-uKick*6.0) : 0.0; }
+// a "reacts to" choice (SND options): 0 off, 1 bass, 2 mid, 3 high, 4 level, 5 kick hits, 6+ a Graphic range (uGB, filled by the renderer)
+float bandSel(float s){ int i = int(s + 0.5); return i >= 6 ? uGB[min(i - 6, 3)] : i == 1 ? uBass : i == 2 ? uMid : i == 3 ? uHigh : i == 4 ? uLevel : i == 5 ? exp(-uKick*6.0) : 0.0; }
 float sdBox(vec2 p, vec2 b){ vec2 d = abs(p) - b; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0); }
 float sdSeg(vec2 p, vec2 a, vec2 b){ vec2 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba)/dot(ba, ba), 0.0, 1.0); return length(pa - ba*h); }
 float lineA(float d, float w){ float e = PX(); return 1.0 - smoothstep(w, w + e*1.5, d); }

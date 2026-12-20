@@ -1,3 +1,4 @@
+import { spectrumPicker } from './soundband-ui.js';
 import { MOD_SOURCES, LFO_RATES, EASES, envValue, defaultEnvelope } from '../engine/params.js';
 
 export function h(tag, attrs = {}, ...children) {
@@ -86,7 +87,20 @@ export function paramControl(p, app, opts = {}) {
     // a list of 3D models: "+" imports your own model (it joins every model list)
     const isModels = p.options[0]?.[1] === 'Man (anatomy)' && app?.importModelDialog;
     const imp = isModels ? h('button', { class: 'modbtn', title: 'Import your own 3D model (GLB / glTF / OBJ / STL / PLY)', onclick: () => app.importModelDialog((i) => { p.set(i); opts.onchange?.(); }) }, '+') : null;
-    const el = h('div', { class: 'param' }, h('span', { class: 'pl' }, p.label), h('span', { class: 'pv' }, imp), sel);
+    let el = h('div', { class: 'param' }, h('span', { class: 'pl' }, p.label), h('span', { class: 'pv' }, imp), sel);
+    // a reacts-to list with a "Graphic" choice: the spectrum picker opens under it
+    const gOpt = p.options.find(([, l]) => /^Graphic/.test(l));
+    if (gOpt) {
+      const box = h('div', { class: 'gfx-box' });
+      const showG = () => {
+        const on = Math.round(p.value) === gOpt[0];
+        if (on && !box.firstChild) { p.band ||= { lo: 45, hi: 110 }; box.append(spectrumPicker(p.band, app, { level: () => (app?.audio ? app.audio.bandLevel(p.band.lo, p.band.hi) : 0) })); }
+        if (!on) box.innerHTML = '';
+      };
+      sel.addEventListener('change', () => setTimeout(showG, 0));
+      showG();
+      el = h('div', { class: 'param-gfx' }, el, box);
+    }
     let lastO = p.value;
     if (isModels) {
       // own picker: hovering a model shows a live (turning, animated) preview of it before choosing
@@ -423,24 +437,11 @@ export function openModPopover(anchor, p) {
     const pct = (x) => Math.round(x * 100) + '%';
     const amtV = h('span', { class: 'dim' }, pct(p.mod.amount));
     const smV = h('span', { class: 'dim' }, (p.mod.smooth ?? 0.15).toFixed(2) + ' s');
-    // custom band: a log slider pair 20 Hz .. 16 kHz + number boxes
-    const lf = (x) => Math.round(20 * Math.pow(800, x)), fl = (f) => Math.log(f / 20) / Math.log(800);
+    // Graphic: pick the part of the sound on the live spectrum
     p.mod.lo ??= 40; p.mod.hi ??= 90;
-    const loN = h('input', { type: 'number', min: 10, max: 20000, value: p.mod.lo, style: 'width:58px' });
-    const hiN = h('input', { type: 'number', min: 10, max: 20000, value: p.mod.hi, style: 'width:58px' });
-    const loS = h('input', { type: 'range', min: 0, max: 1, step: 0.001, value: fl(p.mod.lo), style: 'flex:1' });
-    const hiS = h('input', { type: 'range', min: 0, max: 1, step: 0.001, value: fl(p.mod.hi), style: 'flex:1' });
-    const sync = () => { loN.value = p.mod.lo; hiN.value = p.mod.hi; loS.value = fl(p.mod.lo); hiS.value = fl(p.mod.hi); };
-    loS.oninput = () => { p.mod.lo = Math.min(lf(+loS.value), p.mod.hi - 5); sync(); };
-    hiS.oninput = () => { p.mod.hi = Math.max(lf(+hiS.value), p.mod.lo + 5); sync(); };
-    loN.onchange = () => { p.mod.lo = Math.max(10, Math.min(+loN.value || 10, p.mod.hi - 5)); sync(); };
-    hiN.onchange = () => { p.mod.hi = Math.min(20000, Math.max(+hiN.value || 20000, p.mod.lo + 5)); sync(); };
-    for (const n of [loN, hiN]) n.addEventListener('keydown', (e) => e.stopPropagation());
-    const presets = [['Kick', 40, 90], ['Sub', 20, 60], ['Bass', 60, 250], ['Snare', 150, 300], ['Vocal', 300, 3000], ['Hats', 6000, 12000]];
     const bandRow = h('div', { class: 'band-row', style: p.mod.src === 'band' ? '' : 'display:none' },
-      field('From', h('div', { class: 'group' }, loS, loN, 'Hz')),
-      field('To', h('div', { class: 'group' }, hiS, hiN, 'Hz')),
-      h('div', { class: 'group', style: 'flex-wrap:wrap;gap:3px' }, ...presets.map(([n, lo, hi]) => h('button', { class: 'small', onclick: () => { p.mod.lo = lo; p.mod.hi = hi; sync(); } }, n))));
+      spectrumPicker(p.mod, app, { level: () => (app?.audio ? app.audio.bandLevel(p.mod.lo, p.mod.hi) : 0) }));
+    pop.classList.add('modpop');
     pop.append(
       h('div', { style: 'font-weight:700' }, 'Modulate: ' + p.label),
       field('Source', select(MOD_SOURCES, p.mod.src, (v) => { p.mod.src = v; bandRow.style.display = v === 'band' ? '' : 'none'; })),

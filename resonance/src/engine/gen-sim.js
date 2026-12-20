@@ -1109,7 +1109,8 @@ class BallSea {
     const col = hsv(prm.hue, prm.sat, prm.bright), bl = hsv(prm.blueHue, 0.95, 1);
     // glowing balls: fixed, more with the chosen sound, or an EQ over the sea
     const bm = Math.round(prm.blueMode ?? 0);
-    const snd = [0, a.bass || 0, a.mid || 0, a.high || 0, a.level || 0, Math.exp(-(a.kickT ?? 9) / 0.15)][Math.round(prm.blueSnd ?? 1)] || 0;
+    const si = Math.round(prm.blueSnd ?? 1);
+    const snd = si >= 6 ? prm.blueSnd_gfx || 0 : [0, a.bass || 0, a.mid || 0, a.high || 0, a.level || 0, Math.exp(-(a.kickT ?? 9) / 0.15)][si] || 0;
     let blueP = prm.blue * 0.012;
     if (bm === 1) blueP *= 0.15 + snd * 2.5 * (prm.eqGain ?? 1);
     const eq = this.eq || (this.eq = new Float32Array(16)), S = a.spectrum;
@@ -1160,7 +1161,7 @@ export const BALLSEA_GENERATOR = {
     ]),
     ...SEC('Glowing balls (EQ)', [
       OPT('blueMode', 'Glowing balls', ['Fixed amount', 'More with the sound', 'EQ across the sea (bass left → highs right)', 'EQ from the front (bass near → highs far)'], 0),
-      OPT('blueSnd', 'Sound (for “More with the sound”)', ['Off', 'Bass', 'Mid', 'High', 'Level (all)', 'Kick hits'], 1),
+      OPT('blueSnd', 'Sound (for “More with the sound”)', ['Off', 'Bass', 'Mid', 'High', 'Level (all)', 'Kick hits', 'Graphic: pick on the spectrum…'], 1),
       P('eqGain', 'Sound → how many glow', 0, 3, 1), P('eqLift', 'EQ lifts the balls', 0, 2, 0.4),
     ]),
     ...SEC('Camera', [

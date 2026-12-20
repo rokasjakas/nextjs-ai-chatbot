@@ -1,6 +1,7 @@
 // Parameters with audio/LFO modulation and MIDI mapping.
 export const MOD_SOURCES = [
   ['none', '—'],
+  ['band', 'Graphic: pick on the spectrum…'],
   ['bass', 'Bass'],
   ['mid', 'Mid'],
   ['high', 'High'],
@@ -15,7 +16,6 @@ export const MOD_SOURCES = [
   ['p_bassline', 'Bass line'],
   ['p_melody', 'Melody'],
   ['p_vocal', 'Vocals'],
-  ['band', 'Custom band (Hz)…'],
   ['sine', 'LFO Sine'],
   ['saw', 'LFO Saw'],
   ['tri', 'LFO Tri'],
@@ -65,6 +65,7 @@ export class Param {
     if (typeof s === 'number') { this.value = s; return; }
     if (s.value !== undefined) this.value = s.value;
     if (s.mod) this.mod = { ...this.mod, ...s.mod };
+    if (s.band) this.band = { ...s.band };   // a "Graphic" choice of a reacts-to list: its spectrum range
     if (s.midi) this.midi = s.midi;
     if (s.kbd) this.kbd = s.kbd;
     if (s.anim) this.anim = { ...animDefaults(), ...s.anim };
@@ -76,6 +77,7 @@ export class Param {
   toJSON() {
     const o = { value: this.value };
     if (this.mod.src !== 'none') o.mod = this.mod;
+    if (this.band) o.band = { ...this.band };
     if (this.midi) o.midi = this.midi;
     if (this.kbd) o.kbd = this.kbd;
     if (this.anim && (this.anim.play || !isDefaultAnim(this.anim))) o.anim = { ...this.anim };

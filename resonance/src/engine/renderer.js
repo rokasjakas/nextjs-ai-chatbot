@@ -252,6 +252,28 @@ export class Renderer {
     this.programs.set(key, p);
     return p.ready() ? p : null;
   }
+  // "Graphic" choices of reacts-to lists: the shader gets 6 + slot in that uP, uGB[slot] = the range's level
+  gfxSubst(defs, getParam, uP) {
+    const gb = this._gb || (this._gb = new Float32Array(4)); gb.fill(0); let k = 0;
+    for (let i = 0; i < defs.length && i < 24; i++) {
+      const d = defs[i]; if (!d.options) continue;
+      const g = d._gfx ?? (d._gfx = d.options.find(([, l]) => /^Graphic/.test(l))?.[0] ?? -1);
+      if (g < 0) continue;
+      const prm = getParam(d.key);
+      if (!prm?.band || Math.round(uP[i]) !== g || k >= 4) continue;
+      gb[k] = this.app.audio.bandLevel(prm.band.lo, prm.band.hi); uP[i] = 6 + k; k++;
+    }
+    return gb;
+  }
+  // the same for simulations (JS): prm[key + '_gfx'] = the level
+  gfxPrm(defs, getParam, prm) {
+    for (const d of defs) {
+      if (!d.options) continue;
+      const g = d._gfx ?? (d._gfx = d.options.find(([, l]) => /^Graphic/.test(l))?.[0] ?? -1);
+      const q = g >= 0 ? getParam(d.key) : null;
+      if (q?.band && Math.round(prm[d.key]) === g) prm[d.key + '_gfx'] = this.app.audio.bandLevel(q.band.lo, q.band.hi);
+    }
+  }
   genProgram(genId) { return this.getProgram('gen:' + genId, () => PRELUDE + GENERATOR_MAP[genId].frag); }
   fxProgram(def) { return this.getProgram('fx:' + def.id, () => FX_PRELUDE + def.frag); }
   shaderProgram(code) {
@@ -685,7 +707,8 @@ export class Renderer {
         if (!p) return null; // compiling
         uP.fill(0);
         defs.forEach((d, i) => { const prm = layer.sourceParams[d.key]; if (prm) uP[i] = prm.evaluate(m); });
-        p.use().f2('uRes', this.sw, this.sh).f1('uTime', layer.time).fv('uP', uP).tex('uSpec', 0, this.specTex).tex('uWave', 1, this.waveTex);
+        const gb = this.gfxSubst(defs, (k) => layer.sourceParams[k], uP);
+        p.use().f2('uRes', this.sw, this.sh).f1('uTime', layer.time).fv('uP', uP).fv('uGB', gb).tex('uSpec', 0, this.specTex).tex('uWave', 1, this.waveTex);
         this.setAudioUniforms(p, a);
         this.quad.draw();
         if (c.type === 'generator') this.applyGenColors(src, layer.sourceParams, m);
@@ -807,6 +830,7 @@ export class Renderer {
     const sp = layer.sourceParams;
     const prm = {};
     for (const d of GENERATOR_MAP[layer.clip.genId].params) prm[d.key] = sp[d.key] ? sp[d.key].evaluate(m) : d.value;
+    this.gfxPrm(GENERATOR_MAP[layer.clip.genId].params, (k) => sp[k], prm);
     const err = this.particleStep(layer.clip.genId, st, prm, sp._speed ? sp._speed.evaluate(m) : 1, target, a, dt, layer.time);
     if (err) layer.error = err;
     else this.applyColors(target, sp, m);
@@ -1019,6 +1043,7 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
       if (def.particles) {
         const prm = {};
         for (const d of def.params) prm[d.key] = P.paramValue(n, d.key, m);
+        this.gfxPrm(def.params, (k) => n.params[k], prm);
         const err = this.particleStep(def.genId, ns, prm, 1, ns.fbo, a, this._dt || 1 / 60, layer.time);
         if (err) (layer.nodeErrors ||= {})[n.id] = err;
         else { this.applyColors(ns.fbo, n.params, m); this.applyLook(ns.fbo, (k) => n.params[k] && P.paramValue(n, k, m), layer.time, a); }
@@ -1031,6 +1056,7 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
       if (!p) continue;
       uP.fill(0);
       def.params.forEach((d, i) => { if (i < 24) uP[i] = P.paramValue(n, d.key, m); });
+      const gbN = this.gfxSubst(def.params, (k) => n.params[k], uP);
       let camTex = null;
       if (def.camera) {
         camTex = this.cameraFrame(ns, Math.round(uP[0]) - 1, layer, n.id);
@@ -1041,7 +1067,7 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
       ns.fbo.bind();
       gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
       const col = def.fx ? genHSB(n.params, m, this._hsb || (this._hsb = [1, 1])) : [1, 1];
-      p.use().f2('uRes', this.sw, this.sh).f1('uTime', layer.time).fv('uP', uP).f2('uCol', col[0], col[1]).v3('uC', uC).tex('uSpec', 8, this.specTex).tex('uWave', 9, this.waveTex);
+      p.use().f2('uRes', this.sw, this.sh).f1('uTime', layer.time).fv('uP', uP).fv('uGB', gbN).f2('uCol', col[0], col[1]).v3('uC', uC).tex('uSpec', 8, this.specTex).tex('uWave', 9, this.waveTex);
       this.setAudioUniforms(p, a);
       p.i1('uCount', inputs.length);
       // bind every input slot (unused ones to black) so no stale texture is ever sampled
