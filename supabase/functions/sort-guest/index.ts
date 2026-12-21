@@ -71,7 +71,8 @@ async function member(req: Request): Promise<{ id: string; name: string } | null
   return { id: u.id, name: p.full_name || [p.first_name, p.last_name].filter(Boolean).join(" ") || "" };
 }
 
-type Proj = { id: string; name: string; date_from: string | null; date_to: string | null; is_template: boolean; data: { loadProjectId?: string } | null; load_state: { sorted?: Record<string, number> } | null };
+type PItem = { id?: string; item?: string | number | null; parent?: string; bundle?: unknown; acc?: Record<string, unknown> };
+type Proj = { id: string; name: string; date_from: string | null; date_to: string | null; is_template: boolean; data: { loadProjectId?: string; subs?: { id: string }[]; groups?: { sub?: string; name?: string; items?: PItem[] }[] } | null; load_state: { sorted?: Record<string, number> } | null };
 async function project(pid: string, cols = "id,name,date_from,date_to,is_template"): Promise<Proj> {
   const [p] = await db<Proj[]>(`rp_projects?select=${cols}&id=eq.${enc(pid)}`);
   if (!p || p.is_template) throw new UserError("Projektas nerastas (gal ištrintas).");
@@ -96,6 +97,17 @@ function guestName(n: unknown): string {
   return s;
 }
 
+// the project's categories (subprojects → groups → items, as Projektai shows them): item id → { c: group, o: place }
+function cats(p: Proj): Map<string, { c: string; o: number }> {
+  const d = p.data || {}, m = new Map<string, { c: string; o: number }>(); let o = 0;
+  const subs = (d.subs || []).map((x) => x.id), at = (id?: string) => { const i = subs.indexOf(id || ""); return i < 0 ? 1e9 : i; };
+  [...(d.groups || [])].sort((a, b) => at(a.sub) - at(b.sub)).forEach((g) => {
+    const its = g.items || [], ids = new Set(its.map((x) => x.id)), out: PItem[] = [], acc: PItem[] = [];
+    its.forEach((r) => { if (r.parent && ids.has(r.parent)) return; const to = r.acc && Object.keys(r.acc).length ? acc : out; to.push(r); its.forEach((c) => { if (c.parent === r.id) to.push(c); }); });
+    out.concat(acc).forEach((r) => { if (r.bundle || r.item == null || r.item === "") return; const k = String(r.item); if (!m.has(k)) m.set(k, { c: String(g.name || "").trim() || "Be kategorijos", o: o++ }); });
+  });
+  return m;
+}
 // the project's equipment, as the app's Rūšiavimas shows it: one line per item (ldKey), small-box rows left out
 type Row = { ref_id: string | null; rule_id: string | null; label: string | null; group_key: string | null; qty: number | null; kind: string | null };
 async function items(p: Proj) {
@@ -103,7 +115,7 @@ async function items(p: Proj) {
   if (!lid) return [];
   const rows = await db<Row[]>(`project_items?select=ref_id,rule_id,label,group_key,qty,kind&project_id=eq.${enc(lid)}&order=created_at.asc`);
   const srt = p.load_state?.sorted || {};
-  const out: { k: string; label: string; g: string; qty: number; n: number; box: boolean }[] = [];
+  const out: { k: string; label: string; g: string; qty: number; n: number; box: boolean; c?: string; o?: number }[] = [];
   const by: Record<string, typeof out[0]> = {};
   rows.forEach((r) => {
     const q = Number(r.qty) || 0;
@@ -114,6 +126,9 @@ async function items(p: Proj) {
     out.push(by[k]);
   });
   out.forEach((x) => { x.n = Math.max(0, Number(srt[x.k]) || 0); });
+  // in the project's order, under its categories; items not in it – at the end („Kita“)
+  const cm = cats(p);
+  if (cm.size) { out.forEach((x) => { const c = cm.get(x.k); x.c = c ? c.c : "Kita"; x.o = c ? c.o : 1e9; }); out.sort((a, b) => (a.o ?? 0) - (b.o ?? 0)); }
   return out;
 }
 const projView = (p: Proj) => ({ name: p.name || "Projektas", from: p.date_from, to: p.date_to });
