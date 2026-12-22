@@ -167,3 +167,6 @@
   as direct messages (`slack.dm` {slackUser: channel}, `mtTargets`). The app chat: push-notify `meetingChat` – Bendras → #bendras,
   Privatus → its own private chat channel `meet-MM-DD-<tema>` (organizer + invited, `notified.chatCh`; archived on cancel), message
   by the organizer with `<@id>` tags (`notified.chat`); retry posts it when missing.
+- Updates are NOT forced (v939, the user's wish): a new web version shows only the top-bar chip „Programa atnaujinta“
+  (Perkrauti / Vėliau, `appUpdatePop`); no `appUpdMust` window, no reload by itself (2 h / on coming back). Don't set `FORCE_FOR`
+  in `site/sw.js` to a new release unless the user asks for it.
