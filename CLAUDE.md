@@ -170,3 +170,10 @@
 - Updates are NOT forced (v939, the user's wish): a new web version shows only the top-bar chip „Programa atnaujinta“
   (Perkrauti / Vėliau, `appUpdatePop`); no `appUpdMust` window, no reload by itself (2 h / on coming back). Don't set `FORCE_FOR`
   in `site/sw.js` to a new release unless the user asks for it.
+- Back / forward (v948): the app keeps its own page history (`NAV`, `navRecord` in setTab, `navBack` / `navFwd`); back closes
+  what is on top first (`navTop`: menu, file viewer, dialog, Escape-closed pops), then a chat conversation / thread (phone), then
+  the page before. Edge swipes + the phone's back (one `pushState` step under the app, `popstate`). Mode per device in localStorage
+  `esNavGest` (off / ios / android; default by device on touch screens), Mano erdvė → Išvaizda (`navPrefHtml`). An element that
+  must keep its own edge touch gets class `es-nogest`.
+- Chat → Google Drive (v947/948): Naidželas no longer asks under each file; every file / photo of an event channel has a „+“
+  (`chatDrvPlus`, `.sk-drvp`) and right click (`chatDrvMenu`). Slack's own „Kur dėti?“ question stays (Slack may be dropped soon).
