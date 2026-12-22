@@ -175,5 +175,5 @@
   the page before. Edge swipes + the phone's back (one `pushState` step under the app, `popstate`). Mode per device in localStorage
   `esNavGest` (off / ios / android; default by device on touch screens), Mano erdvė → Išvaizda (`navPrefHtml`). An element that
   must keep its own edge touch gets class `es-nogest`.
-- Chat → Google Drive (v947/948): Naidželas no longer asks under each file; every file / photo of an event channel has a „+“
+- Chat → Google Drive (v947/948): Naidželas no longer asks under each file; every message with files in an event channel has a „＋ Į Drive“ line under them
   (`chatDrvPlus`, `.sk-drvp`) and right click (`chatDrvMenu`). Slack's own „Kur dėti?“ question stays (Slack may be dropped soon).
