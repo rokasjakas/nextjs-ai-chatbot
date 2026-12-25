@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="lt">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-I8QKTXObcBIaskpIf8zmEe/4kzZOKjPyYbtmYSGj0vE=' 'sha256-EWo4xi0kFZK8mN8dHOunU1kWyx/eLOl3SLHPZoP2B1I=' 'sha256-N6VCNsO+TcioyP70SsMKGRViI6+WMHI+haX9cqlcC/M=' 'sha256-146IJ2YFnli0sfqTrrVnh7sGvzREEd2xVPK0YmqhWJo=' 'sha256-EXWfBoTUsRSR4SVoYsW41o/L8GRefsf+sA6ZDxv2lBw=' 'sha256-8OgphMCG6GjE33Ojgf4wsE29A9XBoPMayBa0dFiTEP8=' 'sha256-rxFEfFc0A9FWAjsf153/OPwo6XvMlWmnItM1i6NQF5E=' 'sha256-LthL4LE/hYceL8O3CrTaqdf+AkhMJEC2PSY9nVYTPZE=' 'sha256-uhreRvNYTAIbjBaKW8VCwnIdhF2RzdJpjJZSDWh4TSM=' 'sha256-gJgdMdFll5uejkG81JqlQfggHNvSi/OEkX2ehPgXt6A=' 'sha256-MJ4JIZZoDGcB8SgmJ9RUfKdtEydRwUSFqkThPw/PzxA=' 'sha256-KqowGPoxhfZxMarRQGjLRfZIs+85rlvPnW6CgsR+dyE=' 'sha256-Bt03GP1Q9PcON5PWS4I9N5mDwAfCCzPWqqmAE7xzEsI=' 'sha256-q0hXPHF+VIa13vJ8EW++NfZsJYhhTagYmSKJmB4hQUs=' 'sha256-LgYddwXCfn6z8fbcHMlDbjO5xifLiDAn+1vKZccnEPk=' 'sha256-O9AMx+O9NhXtVgjy+44Ly8b3l2IAcv5qea7z8QGkwpc=' 'sha256-5M43aDHLPHqHr3vMgnMfLQa62CWQIvnexTslMUJk2yc=' 'sha256-DXnHRQwpgCSnm7NV9DTpY0rZWarAlPwHjtvnFW3yp2s=' 'sha256-3MI0vE2sKRfbaQGK7qBzY3pIqg5GM4XZzYXQbScd7SE=' https://cdn.jsdelivr.net https://c.dailywebrtc.net; worker-src 'self' blob: https://cdn.jsdelivr.net https://c.dailywebrtc.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com https://yakmikxkcudwloxruhvx.supabase.co; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' blob: https: wss://yakmikxkcudwloxruhvx.supabase.co wss://*.daily.co wss://*.dailywebrtc.net wss://*.dailywebrtc.com; frame-src 'self' blob: data: https:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Rūšiavimas · Event Solutions</title>
+<link rel="icon" href="icons/icon-192.png">
+<style>
+:root{--bg:#141414;--panel:#1f1f1f;--panel2:#262626;--border:#343434;--text:#ececec;--dim:#9a9a9a;--accent:#6BB4F5;--ok:#3fb950;--bad:#EF5A5A;color-scheme:dark;}
+@media (prefers-color-scheme: light){ :root{--bg:#f3f4f6;--panel:#fff;--panel2:#f6f7f9;--border:#dcdfe4;--text:#1d2229;--dim:#6b7280;--accent:#1e6fd9;--ok:#1f9d3a;color-scheme:light;} }
+*{box-sizing:border-box;}
+html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;}
+.wrap{max-width:760px;margin:0 auto;padding:calc(14px + env(safe-area-inset-top,0px)) 14px calc(28px + env(safe-area-inset-bottom,0px));}
+.brand{display:flex;align-items:center;gap:10px;color:var(--dim);font-size:13px;margin-bottom:12px;flex-wrap:wrap;}
+.brand img{width:28px;height:28px;border-radius:7px;} .brand .sp{flex:1;}
+.linkbtn{background:none;border:0;color:var(--accent);font:inherit;cursor:pointer;padding:0;text-decoration:underline;}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:14px;margin-bottom:10px;}
+h1{font-size:20px;margin:0 0 4px;}
+.dim{color:var(--dim);} .small{font-size:12.5px;}
+input[type=text],input[type=number],input[type=search]{width:100%;font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--border);border-radius:10px;padding:10px 12px;min-width:0;}
+input:focus{outline:2px solid var(--accent);outline-offset:0;}
+.btn{font:inherit;font-weight:700;border:1px solid var(--border);background:var(--panel2);color:var(--text);border-radius:10px;padding:9px 14px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;justify-content:center;}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#0b1220;}
+.btn:disabled{opacity:.55;cursor:default;}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 0;}
+.chip{font:inherit;font-size:13px;font-weight:700;border:1px solid var(--border);background:var(--panel);color:var(--text);border-radius:999px;padding:6px 12px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;}
+.chip.on{border-color:var(--accent);background:color-mix(in srgb, var(--accent) 18%, var(--panel));}
+.chip i{width:9px;height:9px;border-radius:50%;background:var(--c);display:inline-block;}
+.chip b{opacity:.7;font-weight:700;}
+.prog{height:8px;border-radius:6px;background:var(--panel2);overflow:hidden;margin-top:10px;} .prog i{display:block;height:100%;background:var(--ok);transition:width .25s;}
+.grp{margin-top:12px;}
+.cat{font-size:12px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--dim,#999);margin:12px 2px 6px;padding-bottom:4px;border-bottom:1px solid rgba(128,128,128,.3);}
+.gh{width:100%;display:flex;align-items:center;gap:8px;background:none;border:0;color:var(--text);font:inherit;font-weight:800;font-size:15px;padding:8px 2px;cursor:pointer;text-align:left;}
+.gh .cv{transition:transform .15s;display:inline-block;} .gh.open .cv{transform:rotate(90deg);}
+.cnt{font-size:12px;font-weight:800;padding:1px 8px;border-radius:10px;background:color-mix(in srgb, var(--text) 10%, transparent);}
+.it{display:flex;align-items:center;gap:10px;border:1px solid var(--border);border-left:5px solid var(--c);border-radius:12px;padding:9px 10px;margin-bottom:6px;background:var(--panel);}
+.it.part{background:color-mix(in srgb, #F2A93B 9%, var(--panel));}
+.it.done{background:color-mix(in srgb, var(--ok) 10%, var(--panel));border-color:color-mix(in srgb, var(--ok) 50%, var(--border));border-left-color:var(--c);}
+.it .nm{flex:1;min-width:0;} .it .nm b{display:block;font-size:15px;word-break:break-word;}
+.it .nm span{font-size:12.5px;color:var(--dim);}
+.it .q{font-weight:800;white-space:nowrap;font-size:14px;}
+.sq{width:44px;height:44px;flex:0 0 auto;border-radius:11px;border:1px solid var(--border);background:var(--panel2);color:var(--text);font:inherit;font-size:20px;font-weight:800;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;}
+.sq.go{background:var(--ok);border-color:var(--ok);color:#fff;}
+.ed{display:flex;gap:6px;align-items:center;flex:1 1 100%;margin-top:8px;}
+.ed input{width:90px;flex:0 0 auto;text-align:center;font-weight:800;}
+.it.edit{flex-wrap:wrap;}
+.toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:#111;color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;z-index:60;max-width:92vw;box-shadow:0 8px 24px rgba(0,0,0,.35);}
+.err{color:var(--bad);font-weight:700;}
+.empty{text-align:center;color:var(--dim);padding:22px;}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"><div class="card empty">Kraunama…</div></div>
+<script>
+const FN = "https://yakmikxkcudwloxruhvx.supabase.co/functions/v1/sort-guest";
+const TOKEN = (location.hash.slice(1) || new URLSearchParams(location.search).get('t') || '').trim();
+const GL = { apsvietimas:'Apšvietimas', garsas:'Garsas', video:'Video', santvaros:'Santvaros', kabeliai:'Kabeliai', defenderiai:'Defenderiai', pakylos:'Pakylos', kita:'Kita', el:'Elektrifikacija', bendra:'Bendra', subnuoma:'Subnuoma', riggingas:'Santvaros', elektrifikacija:'Kabeliai', papildomai:'Kita', converted_containers:'Kita' };
+const GC = { apsvietimas:'#EE3770', garsas:'#37AC97', video:'#3299CA', santvaros:'#F2A93B', kabeliai:'#7C8592', defenderiai:'#E8B730', pakylos:'#C9484B', kita:'#55606B', el:'#F35E7D', bendra:'#50AD97', subnuoma:'#A98BE8', riggingas:'#F2A93B', elektrifikacija:'#7C8592', papildomai:'#55606B', converted_containers:'#55606B' };
+const GO = ['apsvietimas','garsas','video','santvaros','kabeliai','defenderiai','pakylos','kita'];
+const S = { name:'', project:null, items:[], g:'', q:'', doneOpen:false, edit:null, busy:0, loaded:false };
+try{ S.name = localStorage.getItem('srtName') || localStorage.getItem('rgName') || ''; }catch(e){}
+const $ = s=>document.querySelector(s);
+const esc = s=>String(s==null ? '' : s).replace(/[&<>"']/g, c=>({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[c]);
+const gk = g=>({ riggingas:'santvaros', elektrifikacija:'kabeliai', papildomai:'kita', converted_containers:'kita' })[g] || g || 'kita';
+function toast(t){ const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(()=>d.remove(), 3200); }
+async function call(action, extra){
+  const r = await fetch(FN, { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify(Object.assign({ action, token:TOKEN, name:S.name }, extra||{})) });
+  let d = {}; try{ d = await r.json(); }catch(e){}
+  if(!r.ok || d.error) throw new Error(d.error || ('Serverio klaida '+r.status));
+  return d;
+}
+function when(iso){ if(!iso) return ''; const d = new Date(iso); if(isNaN(d)) return '';
+  return new Intl.DateTimeFormat('lt-LT', { timeZone:'Europe/Vilnius', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' }).format(d).replace(',', ''); }
+
+/* ---- the name ---- */
+function gate(msg){
+  $('#app').innerHTML = `<div class="brand"><img src="icons/icon-192.png" alt=""><span>Event Solutions · Rūšiavimas</span></div>
+    <div class="card" style="max-width:460px;margin:30px auto;">
+      <h1>Rūšiavimas</h1>
+      <p class="dim">Projekto nuoroda: čia gali tik pažymėti, kokia įranga jau atrūšiuota. Nuoroda galioja iki projekto pabaigos.</p>
+      ${msg ? `<p class="err">${esc(msg)}</p>` : ''}
+      ${TOKEN ? `<form id="nf"><label class="small dim">Tavo vardas ir pavardė</label>
+        <input type="text" id="nm" autocomplete="name" value="${esc(S.name)}" placeholder="Vardas Pavardė" style="margin:4px 0 10px;">
+        <button class="btn primary" style="width:100%;">Tęsti</button></form>` : '<p class="err">Nuorodoje trūksta kodo – paprašyk nuorodos iš naujo.</p>'}
+    </div>`;
+  const f = $('#nf'); if(!f) return;
+  f.onsubmit = async e=>{ e.preventDefault(); const v = $('#nm').value.trim(); S.name = v;
+    try{ await call('hello'); try{ localStorage.setItem('srtName', v); }catch(_){} await load(); }
+    catch(err){ gate(err.message); } };
+  if(!S.name) setTimeout(()=>{ const i = $('#nm'); if(i) i.focus(); }, 50);
+}
+async function load(quiet){
+  try{ const d = await call('list'); S.project = d.project; S.items = d.items || []; S.loaded = true; if(!(quiet && S.edit)) render(); }
+  catch(e){ if(!quiet) gate(e.message); else if(/nebegalioja|neteisinga|nerastas|neveikia/.test(e.message)) gate(e.message); }
+}
+
+/* ---- the list ---- */
+function render(){
+  const P = S.project || {}, all = S.items;
+  const grps = GO.filter(g=>all.some(r=>gk(r.g)===g)).concat([...new Set(all.map(r=>gk(r.g)))].filter(g=>!GO.includes(g)));
+  if(S.g && !grps.includes(S.g)) S.g = '';
+  const cnt = g=>{ const l = all.filter(r=>!g || gk(r.g)===g); return [l.reduce((a, r)=>a + Math.min(r.qty, r.n), 0), l.reduce((a, r)=>a + r.qty, 0)]; };
+  const q = S.q.trim().toLowerCase();
+  const rows = all.filter(r=>(!S.g || gk(r.g)===S.g) && (!q || r.label.toLowerCase().includes(q)));
+  const todo = rows.filter(r=>r.n < r.qty), done = rows.filter(r=>r.n >= r.qty);
+  const [rd, ut] = cnt(S.g);
+  // under the project's categories (the server sends them in the project's order)
+  const list = l=>{ let last = null; return l.map(r=>{ const h = r.c && r.c!==last ? `<div class="cat">${esc(r.c)}</div>` : ''; last = r.c; return h + card(r); }).join(''); };
+  const card = r=>{ const g = gk(r.g), ok = r.n >= r.qty, ed = S.edit===r.k;
+    return `<div class="it ${ok ? 'done' : r.n ? 'part' : ''} ${ed ? 'edit' : ''}" style="--c:${GC[g]||'#888'}" data-k="${esc(r.k)}">
+      <div class="nm"><b>${esc(r.label)}</b><span>${esc(GL[g]||g)}${r.box ? ' · dėžė' : ''}</span></div>
+      <span class="q">${Math.min(r.n, 9999)} / ${r.qty}</span>
+      <button type="button" class="sq" data-ed title="Įrašyti kiekį">±</button>
+      <button type="button" class="sq ${ok ? '' : 'go'}" data-tg title="${ok ? 'Grąžinti į neatrūšiuotus' : 'Pažymėti – atrūšiuota'}">${ok ? '↺' : '✓'}</button>
+      ${ed ? `<div class="ed"><button type="button" class="sq" data-mn>−</button><input type="number" inputmode="numeric" min="0" id="edN" value="${r.n}"><button type="button" class="sq" data-pl>+</button><button type="button" class="btn primary" data-sv>Išsaugoti</button><button type="button" class="btn" data-cx>Atšaukti</button></div>` : ''}
+    </div>`; };
+  $('#app').innerHTML = `<div class="brand"><img src="icons/icon-192.png" alt=""><span>Event Solutions · Rūšiavimas</span><span class="sp"></span><span>${esc(S.name)} · <button class="linkbtn" id="chg">keisti</button></span></div>
+    <div class="card">
+      <h1>${esc(P.name||'Projektas')}</h1>
+      <div class="small dim">${P.from ? esc(when(P.from))+' – ' : ''}${esc(when(P.to))} · nuoroda galioja iki <b>${esc(when(P.to))}</b></div>
+      <div class="row" style="margin-top:10px;justify-content:space-between;"><b>Atrūšiuota ${rd} / ${ut}</b><button class="btn" id="rf" style="padding:6px 12px;">Atnaujinti</button></div>
+      <div class="prog"><i style="width:${ut ? Math.round(rd/ut*100) : 0}%"></i></div>
+      ${grps.length > 1 ? `<div class="chips">${[''].concat(grps).map(g=>{ const [d, t] = cnt(g); return `<button class="chip ${S.g===g ? 'on' : ''}" data-g="${esc(g)}">${g ? `<i style="--c:${GC[g]||'#888'}"></i>${esc(GL[g]||g)}` : 'Visi skyriai'} <b>${d}/${t}</b></button>`; }).join('')}</div>` : ''}
+      <input type="search" id="q" placeholder="Ieškoti daikto…" value="${esc(S.q)}" style="margin-top:10px;">
+    </div>
+    ${all.length ? '' : '<div class="card empty">Projekte dar nėra įrangos rūšiavimui.</div>'}
+    ${all.length ? `<div class="grp"><button class="gh open" id="ghTodo"><span class="cv">▸</span> Reikia atrūšiuoti <span class="cnt">${todo.length}</span></button>
+      ${list(todo) || `<div class="card empty">${rows.length ? 'Viskas atrūšiuota.' : 'Nieko nerasta.'}</div>`}</div>
+    <div class="grp"><button class="gh ${S.doneOpen ? 'open' : ''}" id="ghDone"><span class="cv">▸</span> Atrūšiuota <span class="cnt">${done.length}</span></button>
+      ${S.doneOpen ? list(done) || '<div class="card empty">Dar nieko neatrūšiuota.</div>' : ''}</div>` : ''}`;
+  $('#chg').onclick = ()=>gate('');
+  $('#rf').onclick = ()=>load();
+  $('#q').oninput = e=>{ S.q = e.target.value; const pos = e.target.selectionStart; render(); const i = $('#q'); i.focus(); try{ i.setSelectionRange(pos, pos); }catch(_){} };
+  document.querySelectorAll('[data-g]').forEach(b=>b.onclick = ()=>{ S.g = b.dataset.g; render(); });
+  const gd = $('#ghDone'); if(gd) gd.onclick = ()=>{ S.doneOpen = !S.doneOpen; render(); };
+  document.querySelectorAll('.it').forEach(c=>{
+    const r = S.items.find(x=>x.k===c.dataset.k); if(!r) return;
+    c.querySelector('[data-tg]').onclick = ()=>save(r, r.n >= r.qty ? 0 : r.qty);
+    c.querySelector('[data-ed]').onclick = ()=>{ S.edit = S.edit===r.k ? null : r.k; render(); const i = $('#edN'); if(i){ i.focus(); i.select(); } };
+    const i = c.querySelector('#edN'); if(!i) return;
+    const step = d=>{ i.value = Math.max(0, (parseInt(i.value, 10)||0) + d); };
+    c.querySelector('[data-mn]').onclick = ()=>step(-1);
+    c.querySelector('[data-pl]').onclick = ()=>step(1);
+    c.querySelector('[data-cx]').onclick = ()=>{ S.edit = null; render(); };
+    const sv = ()=>{ S.edit = null; save(r, Math.max(0, parseInt(i.value, 10)||0)); };
+    c.querySelector('[data-sv]').onclick = sv;
+    i.onkeydown = e=>{ if(e.key==='Enter') sv(); if(e.key==='Escape'){ S.edit = null; render(); } };
+  });
+}
+async function save(r, n){
+  const old = r.n; r.n = n; render(); S.busy++;
+  try{ await call('save', { k:r.k, n }); }
+  catch(e){ r.n = old; render(); toast(e.message); if(/nebegalioja|neteisinga|nerastas|neveikia/.test(e.message)) gate(e.message); }
+  finally{ S.busy--; }
+}
+// what others mark (the app, other technicians working at the same time) comes in every 6 s while the page is open
+setInterval(()=>{ if(S.loaded && !S.busy && document.visibilityState==='visible' && !(document.activeElement && document.activeElement.id==='q')) load(true); }, 6000);
+document.addEventListener('visibilitychange', ()=>{ if(S.loaded && document.visibilityState==='visible') load(true); });
+if(!TOKEN) gate('');
+else if(S.name) call('hello').then(()=>load()).catch(e=>gate(e.message));
+else gate('');
+</script>
+</body>
+</html>
