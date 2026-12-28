@@ -23,7 +23,7 @@ export class ControlMap {
     this.els = new WeakMap(); // element -> target
     this.cache = new WeakMap(); // holder -> {kind: target}
     this.held = new Map(); // key code -> targets pressed
-    this.ccOn = new WeakSet(); // buttons held via CC
+    this.heldMidi = new Map(); // MIDI note / CC button -> targets pressed
 
     document.addEventListener('pointerdown', (e) => this.capture(e), true);
     for (const ev of ['click', 'dblclick', 'pointerup', 'contextmenu']) document.addEventListener(ev, (e) => { if (this.mode && e.target.closest?.('.mappable')) { e.preventDefault(); e.stopPropagation(); } }, true);
@@ -61,10 +61,14 @@ export class ControlMap {
     }));
   }
   node(D, ch) {
-    return this.t(ch, 'sel', () => ({ get label() { return 'Select node ' + ch.name; }, mk: 'selMidi', kk: 'selKey', down: () => this.app.selectNode(D, ch) }));
+    return this.t(ch, 'sel', () => ({ global: true, get label() { return 'Select node ' + ch.name; }, mk: 'selMidi', kk: 'selKey', down: () => this.app.selectNode(D, ch) }));
   }
   deck(D) {
-    return this.t(D, 'sel', () => ({ get label() { return 'Select layer ' + D.name; }, mk: 'selMidi', kk: 'selKey', down: () => this.app.selectDeck(D) }));
+    return this.t(D, 'sel', () => ({ global: true, get label() { return 'Select layer ' + D.name; }, mk: 'selMidi', kk: 'selKey', down: () => this.app.selectDeck(D) }));
+  }
+  // take a layer live (sequence mode)
+  go(D) {
+    return this.t(D, 'go', () => ({ global: true, get label() { return 'GO: ' + D.name; }, mk: 'goMidi', kk: 'goKey', down: () => this.app.seqGo(D.tid) }));
   }
   action(id, label, fn) {
     const c = this.app.project.controls;
@@ -76,7 +80,7 @@ export class ControlMap {
     for (const p of registry.values()) yield this.param(p);
     const app = this.app;
     for (const D of app.project.layers) {
-      yield this.deck(D);
+      yield this.deck(D); yield this.go(D);
       for (const ch of D.channels) {
         yield this.bump(ch); yield this.node(D, ch);
         if (ch.patch) for (const F of ch.patch.faders) yield this.bump(F); // patch fader bumps
@@ -138,11 +142,35 @@ export class ControlMap {
   }
   clear(t) { t.h[t.mk] = null; t.h[t.kk] = null; this.refresh(); }
 
+  // ---- every layer has its own mappings: the layer (tid) a control belongs to, null = works from anywhere
+  // (master, global effects, knobs, scenes, select / GO buttons)
+  scope(t) {
+    if (t.global) return null;
+    const x = t.h, P = this.app.project;
+    const inP = (o) => { for (const k in o) { const p = o[k]; if (p === x || p.spd === x || p.vSat === x || p.vBright === x) return true; } return false; };
+    const inL = (D) => inP(D.params) || D.effects.some((e) => inP(e.params)) || D.channels.some((c) => c === x || inP(c.params) || inP(c.sourceParams) || c.effects.some((e) => inP(e.params))
+      || (c.patch && (c.patch.faders.some((F) => F === x || F.param === x) || [...c.patch.nodes.values()].some((n) => inP(n.params)))));
+    for (const L of P.pvLive ? [P.layers, P.pvLive.layers] : [P.layers]) for (const D of L) if (inL(D)) return D.tid;
+    return null;
+  }
+  // of the controls mapped to one key / MIDI control: the global ones and those of the open layer. When the open
+  // layer does not use it, the live layer gets it (layers stacked without SEQUENCE: all of them)
+  pick(list) {
+    if (!list.length) return list;
+    const P = this.app.project, sc = list.map((t) => this.scope(t)), has = (tid) => sc.includes(tid);
+    const open = this.app.deck?.tid, live = (P.layers.find((d) => d.tid === P.seqLive) || P.layers[0])?.tid;
+    const use = has(open) ? open : P.seqOn ? live : undefined;
+    return list.filter((_, i) => sc[i] === null || use === undefined || sc[i] === use);
+  }
+
   assign(field, value) {
-    const t = this.learn;
+    const t = this.learn, mine = this.scope(t);
     for (const o of this.all()) {
       if (o === t) continue;
-      if (field === 'midi' ? same(o.h[o.mk], value) : o.h[o.kk] === value) { if (field === 'midi') o.h[o.mk] = null; else o.h[o.kk] = null; }
+      if (field === 'midi' ? same(o.h[o.mk], value) : o.h[o.kk] === value) {
+        if (mine !== null) { const s = this.scope(o); if (s !== null && s !== mine) continue; }   // another layer may use the same control
+        if (field === 'midi') o.h[o.mk] = null; else o.h[o.kk] = null;
+      }
     }
     if (field === 'midi') t.h[t.mk] = value; else t.h[t.kk] = value;
     this.app.toast(`${t.label} → ${field === 'midi' ? midiName(value) : 'key ' + keyName(value)}`);
@@ -157,17 +185,17 @@ export class ControlMap {
       this.assign('midi', { type: kind, ch, num });
       return;
     }
-    for (const t of this.all()) {
-      const m = t.h[t.mk];
-      if (!m || m.ch !== ch || m.num !== num) continue;
-      if (m.type === 'cc' && kind === 'cc') {
-        if (t.cc) t.cc(v);
-        else if (v >= 0.5 && !this.ccOn.has(t)) { this.ccOn.add(t); t.down(); }
-        else if (v < 0.5 && this.ccOn.has(t)) { this.ccOn.delete(t); t.up?.(); }
-      } else if (m.type === 'note') {
-        if (kind === 'note') t.down(); else if (kind === 'noteoff') t.up?.();
-      }
-    }
+    // a pad / button that is let go releases what it pressed, even if another layer was opened meanwhile
+    const id = ch + ':' + num;
+    const release = (key) => { const l = this.heldMidi.get(key); if (l) { this.heldMidi.delete(key); for (const t of l) t.up?.(); } };
+    if (kind === 'noteoff') { release('n' + id); return; }
+    const list = [];
+    for (const t of this.all()) { const m = t.h[t.mk]; if (m && m.type === kind && m.ch === ch && m.num === num) list.push(t); }
+    const use = this.pick(list);
+    if (kind === 'note') { release('n' + id); if (use.length) { this.heldMidi.set('n' + id, use); for (const t of use) t.down(); } return; }
+    for (const t of use) if (t.cc) t.cc(v);
+    if (v < 0.5) release('c' + id);
+    else if (!this.heldMidi.has('c' + id)) { const b = use.filter((t) => !t.cc); if (b.length) { this.heldMidi.set('c' + id, b); for (const t of b) t.down(); } }
   }
 
   // returns true when the key was used (so the default shortcut is skipped)
@@ -182,8 +210,9 @@ export class ControlMap {
     if (isDown && this.mode && e.code === 'Escape') { this.setMode(this.mode); return true; }
     if (isDown) {
       if (e.repeat) return this.held.has(e.code);
-      const list = [];
-      for (const t of this.all()) if (t.h[t.kk] === e.code) list.push(t);
+      const all = [];
+      for (const t of this.all()) if (t.h[t.kk] === e.code) all.push(t);
+      const list = this.pick(all);
       if (!list.length) return false;
       this.held.set(e.code, list);
       for (const t of list) t.down();

@@ -181,7 +181,7 @@ textarea.code { width: 100%; height: 56vh; background: #121212; color: #e8e3d3; 
 body:not(.mode-nodes) .nodes-only { display: none !important; }
 #stage { position: relative; }
 #node-editor { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
-body.mode-nodes #pane-output { position: absolute; right: 22px; bottom: 22px; width: 380px; height: 220px; flex: none; z-index: 5; background: #000c; border: 1px solid #3a3a3a; border-radius: 6px; padding: 4px; }
+body.mode-nodes #pane-output { position: absolute; right: 22px; bottom: 22px; width: var(--cw, 380px); height: var(--ch, 220px); flex: none; z-index: 5; background: #000c; border: 1px solid #3a3a3a; border-radius: 6px; padding: 4px; }
 .ne-toolbar { display: flex; align-items: center; gap: 10px; padding: 6px 8px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .ne-view { flex: 1; position: relative; overflow: hidden; cursor: grab;
   background-color: #0c0c0c; background-image: radial-gradient(#ffffff14 1px, transparent 1px); background-size: 22px 22px; }
@@ -691,10 +691,24 @@ body.pvw-edit .pv-note { display: none; }
 .pvp.cur { box-shadow: 0 0 0 1px #3fdc74; }
 #pane-preview .fit, body.pvw-show.mode-comp #pane-output .fit { margin-top: 22px; }
 /* the node editor's small floating picture shows the preview while you edit in preview */
-body.mode-nodes.pvw-edit #pane-preview { display: flex !important; position: absolute; right: 22px; bottom: 22px; width: 380px; height: 240px; flex: none; z-index: 6; background: #000c; border: 1px solid #1f9d4a; border-radius: 6px; padding: 4px; }
+body.mode-nodes.pvw-edit #pane-preview { display: flex !important; position: absolute; right: 22px; bottom: 22px; width: var(--cw, 380px); height: calc(var(--ch, 218px) + 22px); flex: none; z-index: 6; background: #000c; border: 1px solid #1f9d4a; border-radius: 6px; padding: 4px; }
 body.mode-nodes.pvw-edit #pane-preview .pv-head .lbl, body.mode-nodes.pvw-edit #pv-presets { display: none; }
-body.mode-nodes.pvw-edit #pane-preview .pv-head { left: 4px; top: 2px; }
-body.mode-nodes.pvw-edit #pane-output { right: 412px; }
+body.mode-nodes.pvw-edit #pane-preview .pv-head { top: 2px; }
+body.mode-nodes.pvw-edit #pane-output, body.mode-nodes.nl-on #pane-output { right: calc(var(--cw, 380px) + 32px); width: 250px; height: 145px; }
+/* node editor: a layer that is not live plays in its own corner picture; the live output stays beside it */
+#pane-layer, .ne-live, .ne-size { display: none; }
+body.mode-nodes.nl-on #pane-layer { display: flex; position: absolute; right: 22px; bottom: 22px; width: var(--cw, 380px); height: calc(var(--ch, 218px) + 22px); flex: none; z-index: 6; background: #000c; border: 1px solid #1f9d4a; border-radius: 6px; padding: 4px; }
+body.mode-nodes.nl-on #pane-preview { display: none !important; }
+#pane-layer .fit { margin-top: 22px; }
+#pane-layer .pv-head { left: 18px; right: 4px; top: 2px; }
+#pane-layer .pv-tag { background: #1f9d4a; color: #fff; }
+#pane-layer .pv-note { display: inline; }
+#nl-go { font-size: 10px; padding: 1px 10px; font-weight: 700; border-color: #ff4a50; color: #ff8a8e; }
+body.mode-nodes.nl-on .ne-live { display: block; position: absolute; left: 6px; top: 6px; z-index: 3; font-size: 9px; font-weight: 700; letter-spacing: .08em; padding: 1px 5px; border-radius: 3px; background: #d0242b; color: #fff; pointer-events: none; }
+body.mode-nodes .ne-size { display: block; position: absolute; left: -1px; top: -1px; width: 18px; height: 18px; z-index: 8; cursor: nwse-resize; touch-action: none; border-top: 3px solid #8a8a8a; border-left: 3px solid #8a8a8a; border-top-left-radius: 6px; }
+body.mode-nodes .ne-size:hover, body.mode-nodes .ne-size.drag { border-color: #fff; }
+body.mode-nodes.pvw-edit #pane-output .ne-size, body.mode-nodes.nl-on #pane-output .ne-size { display: none; }
+body.mode-nodes.pvw-edit #pane-preview .pv-head { left: 18px; }
 #pv-q, #pv-fps { height: 24px; font-size: 11px; }
 body:not(.pvw-edit) #pv-q, body:not(.pvw-edit) #pv-fps { opacity: .55; }
 /* room between the parameters and the scrollbar */
@@ -716,11 +730,14 @@ body.seq-on .layer.stopped:hover, body.seq-on .layer.stopped.sel { opacity: .9; 
 .layer.is-live { box-shadow: inset 3px 0 0 #d0242b; }
 .deck-pv { display: block; width: 100%; aspect-ratio: 16 / 9; margin-top: 5px; background: #000; border: 1px solid #333; border-radius: 3px; }
 button.icon.pvb.on { background: #1f9d4a; border-color: #3fdc74; color: #fff; }
-.seq-gap { display: flex; align-items: center; gap: 5px; padding: 3px 10px; background: #0f0f0f; border-bottom: 1px solid var(--line); font-size: 10px; color: var(--dim); }
-.seq-gap button { flex: 1; font-size: 10px; padding: 2px 6px; letter-spacing: .05em; position: relative; overflow: hidden; }
-.seq-gap button i { position: absolute; left: 0; bottom: 0; height: 2px; width: 0; background: #ff4a50; pointer-events: none; }
-.seq-gap.next button { border-color: #ff4a50; color: #ff8a8e; }
-.seq-gap input { width: 46px; font-size: 10px; padding: 1px 3px; }
+.seq-go { display: flex; align-items: center; gap: 5px; margin-top: 5px; font-size: 10px; color: var(--dim); }
+.seq-go .go { flex: none; width: 58px; height: 22px; padding: 0; font-size: 10px; font-weight: 700; letter-spacing: .05em; position: relative; overflow: hidden; }
+.seq-go .go i { position: absolute; left: 0; bottom: 0; height: 3px; width: 0; background: #fff; pointer-events: none; }
+.seq-go .go.next { border-color: #ff4a50; color: #ff8a8e; }
+.seq-go .go.live { background: #d0242b; border-color: #ff4a50; color: #fff; }
+.seq-go input[type=range] { flex: 1 1 40px; width: 40px; }
+.seq-go .tv { flex: none; width: 32px; text-align: right; }
+.seq-go select { flex: 0 1 86px; min-width: 50px; height: 22px; font-size: 10px; padding: 0 3px; }
 .layer .row { gap: 3px; }
 .layer .row > button.icon { flex: none; min-width: 21px; width: 21px; height: 21px; padding: 0; font-size: 11px; }
 .layer .name { min-width: 36px; }

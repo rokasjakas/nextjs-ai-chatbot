@@ -9,6 +9,9 @@ export const BLEND_MODES = [
   'Normal', 'Add', 'Screen', 'Multiply', 'Overlay', 'Difference', 'Lighten', 'Darken', 'Subtract', 'Exclusion', 'Color Dodge', 'Luma Mask',
 ];
 
+// how a layer comes in when it goes live (sequence mode): a plain fade, or blended over the old picture on the way
+export const TRANS_MODES = [[0, 'Crossfade'], ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((i) => [i, BLEND_MODES[i]])];
+
 export const SOURCE_TYPES = [
   ['generator', 'Generator'],
   ['patch', 'Node patch'],
@@ -252,6 +255,8 @@ export class Deck {
     this.res = saved.res && saved.res.w ? { w: saved.res.w, h: saved.res.h } : null; // null = composition size
     this.selKey = saved.selKey || null;
     this.selMidi = saved.selMidi || null;
+    this.knobs = Array.isArray(saved.knobs) ? JSON.parse(JSON.stringify(saved.knobs)) : null; // effect knobs (Layer Effects 1 / 2) of this layer: [group][page][knob]
+    this.goKey = saved.goKey || null; this.goMidi = saved.goMidi || null; // GO button of this layer
     if (saved.channels) {
       this.params = makeParams(LAYER_PARAMS, saved.params || {});
       this.effects = (saved.effects || []).filter((e) => EFFECT_MAP[e.fxId]).map((e) => new Effect(e.fxId, e));
@@ -264,6 +269,7 @@ export class Deck {
     }
     if (!this.channels.length) this.channels.push(new Layer({ name: 'Node 1' }));
     this.selected = Math.min(saved.selected ?? 0, this.channels.length - 1);
+    this.transMode = saved.transMode ?? 0; // and how (TRANS_MODES)
     this.transIn = saved.transIn ?? 2; // sequence mode: seconds this layer takes to fade in when it goes live
   }
 
@@ -293,11 +299,14 @@ export class Deck {
       res: this.res || undefined,
       selKey: this.selKey || undefined,
       selMidi: this.selMidi || undefined,
+      knobs: this.knobs || undefined,
+      goKey: this.goKey || undefined, goMidi: this.goMidi || undefined,
       params: paramsToJSON(this.params),
       effects: this.effects.map((e) => e.toJSON()),
       channels: this.channels.map((c) => c.toJSON()),
       selected: this.selected,
       transIn: this.transIn,
+      transMode: this.transMode || undefined,
     };
   }
 

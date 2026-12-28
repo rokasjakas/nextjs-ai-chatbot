@@ -164,9 +164,10 @@ export class Project {
   }
 
   // every effect the knobs can reach: layer effects + node effects (kind 'layer') or global effects ('global')
-  *knobEffects(kind) {
+  // (layer effects: only those of the layer that is open, every layer has its own knobs)
+  *knobEffects(kind, D = this.focusDeck) {
     if (kind === 'global') { for (const fx of this.masterEffects) yield { fx, where: 'Global' }; return; }
-    for (const D of this.layers) {
+    if (D) {
       for (const fx of D.effects) yield { fx, where: D.name };
       for (const ch of D.channels) for (const fx of ch.effects) yield { fx, where: D.name + ' › ' + ch.name };
     }
@@ -179,7 +180,24 @@ export class Project {
     }
     return null;
   }
-  knobSlot(i) { const K = this.knobs; return K.slots[K.group][K.pages[K.group]][i]; }
+  get focusDeck() { return this.layers.find((d) => d.uid === this.focusUid) || this.layers[0] || null; }
+  // Layer Effects groups are kept in the layer itself (Deck.knobs), Global Effects groups in the show. Shows from
+  // before that have all of them in the show: a layer without its own set uses the ones that point at its effects.
+  knobSlot(i, g = this.knobs.group, pg = this.knobs.pages[g], D = this.focusDeck) {
+    const old = this.knobs.slots[g][pg][i];
+    if (KNOB_GROUPS[g].kind === 'global') return old;
+    if (!D) return null;
+    if (D.knobs) return D.knobs[g]?.[pg]?.[i] || null;
+    if (old) for (const e of this.knobEffects('layer', D)) if (e.fx.id === old.fx) return old;
+    return null;
+  }
+  setKnobSlot(i, v) {
+    const K = this.knobs, g = K.group, pg = K.pages[g], D = this.focusDeck;
+    if (KNOB_GROUPS[g].kind === 'global') { K.slots[g][pg][i] = v; return; }
+    if (!D) return;
+    if (!D.knobs) D.knobs = [0, 1].map((gi) => Array.from({ length: KNOB_PAGES }, (_, p) => Array.from({ length: KNOB_COUNT }, (_, k) => this.knobSlot(k, gi, p, D))));
+    D.knobs[g][pg][i] = v;
+  }
 
   // every node of every layer (for clip auto-advance, MIDI, keys...)
   *allChannels() { for (const d of this.layers) yield* d.channels; }

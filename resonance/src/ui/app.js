@@ -1,7 +1,7 @@
 import { AudioEngine } from '../engine/audio.js';
 import { Renderer } from '../engine/renderer.js';
 import { Project, SCENE_SLOTS, PV_PRESETS } from '../engine/project.js';
-import { Deck, Layer, MAX_NODES, Effect, BLEND_MODES, SOURCE_TYPES, DEFAULT_SHADER, clipLabel, AUTO_ADVANCE } from '../engine/layers.js';
+import { Deck, Layer, MAX_NODES, Effect, BLEND_MODES, TRANS_MODES, SOURCE_TYPES, DEFAULT_SHADER, clipLabel, AUTO_ADVANCE } from '../engine/layers.js';
 import { GENERATORS } from '../engine/generators.js';
 import { EFFECTS, EFFECT_MAP } from '../engine/effects.js';
 import { makeParams, animateAll, shownParam } from '../engine/params.js';
@@ -111,6 +111,7 @@ class App {
     this.setupPreview();
     this.renderAll();
     this.layoutStage();
+    this.setupCorner();
     new ResizeObserver(() => this.layoutStage()).observe($('stage'));
     if (this.renderer.gpuSoftware || this.renderer.gpuIntegrated) {
       setTimeout(() => this.toast((this.renderer.gpuSoftware ? 'Running on SOFTWARE rendering' : 'Running on integrated graphics') + ' (' + this.renderer.gpu.slice(0, 60) + '). Open Settings for how to switch to the dedicated GPU.', 9000), 4500);
@@ -210,6 +211,9 @@ class App {
     clearTimeout(this._toastT);
     this._toastT = setTimeout(() => t.classList.add('hidden'), ms);
   }
+  // the open layer; the project knows it too (effect knobs)
+  get selectedUid() { return this._selUid; }
+  set selectedUid(v) { this._selUid = v; this.project.focusUid = v; }
   get deck() { return this.project.layers.find((l) => l.uid === this.selectedUid) || this.project.layers[0] || null; }
   // the selected node of the selected layer (the node editor and the inspector work on it)
   // where a note for Claude was written: page, layer, node and its generator / clip
@@ -288,8 +292,9 @@ class App {
       const w = Math.max(1, Math.round(cv.clientWidth)), hh = Math.max(1, Math.round(cv.clientHeight));
       if (cv.width !== w || cv.height !== hh) { cv.width = w; cv.height = hh; }
       const ctx = cv._ctx || (cv._ctx = cv.getContext('2d'));
-      views.push({ D, w, h: hh, draw: (src, sy, sw, sh) => ctx.drawImage(src, 0, sy, sw, sh, 0, 0, w, hh) });
+      views.push({ D, cv, w, h: hh, draw: (src, sy, sw, sh) => ctx.drawImage(src, 0, sy, sw, sh, 0, 0, w, hh) });
     }
+    this.nodeLayerView(views);
     this.renderer.deckViews = views;
 
     animateAll(dt, m.beats);
@@ -927,18 +932,65 @@ class App {
     }
     $('chk-test').onchange = (e) => { this.project.mapping.testPattern = e.target.checked; };
   }
+  // sequence mode: the layer open in the node editor is not the live one. It plays here only (its nodes and the
+  // corner picture), the output keeps showing the live layer.
+  stoppedDeck() {
+    const P = this.project, D = this.deck;
+    if (!P.seqOn || this.tab !== 'nodes' || !D) return null;
+    const live = (P.layers.find((d) => d.tid === P.seqLive) || P.layers[0])?.tid;
+    return D.tid === live || D.tid === P.seqFrom ? null : D;
+  }
+  nodeLayerView(views) {
+    const D = this.stoppedDeck(), old = this._nlD;
+    if (D !== old) {
+      this._nlD = D;
+      if (old) this._seqFree(old.tid);
+      document.body.classList.toggle('nl-on', !!D);
+      this.layoutStage();
+    }
+    if (!D) return;
+    const nm = $('nl-name'); if (nm.textContent !== D.name) nm.textContent = D.name;
+    const cv = $('nl-canvas'), dpr = window.devicePixelRatio || 1;
+    const w = Math.max(1, Math.round(cv.clientWidth * dpr)), hh = Math.max(1, Math.round(cv.clientHeight * dpr));
+    if (cv.width !== w || cv.height !== hh) { cv.width = w; cv.height = hh; }
+    const ctx = this._nlCtx ||= cv.getContext('2d');
+    views.push({ D, cv, big: true, w, h: hh, draw: (src, sy, sw, sh) => ctx.drawImage(src, 0, sy, sw, sh, 0, 0, w, hh) });
+  }
+  // the picture in the corner of the node editor: drag its top-left corner to make it bigger or smaller
+  setupCorner() {
+    this.cornerW = +(localStorage.getItem('resonance.cornerW') || 380);
+    for (const id of ['pane-output', 'pane-preview', 'pane-layer']) {
+      const g = h('div', { class: 'ne-size', title: 'Drag: bigger / smaller picture · double-click = normal size' });
+      g.onpointerdown = (e) => {
+        e.preventDefault(); e.stopPropagation(); g.setPointerCapture(e.pointerId); g.classList.add('drag');
+        const right = $(id).getBoundingClientRect().right, bottom = $(id).getBoundingClientRect().bottom, { w, h: hh } = this.project.resolution;
+        g.onpointermove = (ev) => { this.cornerW = Math.round(Math.max(right - ev.clientX, (bottom - ev.clientY - 8) * w / hh)); this.layoutStage(); };
+        g.onpointerup = g.onpointercancel = () => { g.onpointermove = null; g.classList.remove('drag'); this.cornerW = this._cornerNow; localStorage.setItem('resonance.cornerW', String(this.cornerW)); };
+      };
+      g.ondblclick = () => { this.cornerW = 380; localStorage.setItem('resonance.cornerW', '380'); this.layoutStage(); };
+      $(id).append(g);
+    }
+    $('nl-go').onclick = () => { const D = this.stoppedDeck(); if (D) this.seqGo(D.tid); };
+  }
   layoutStage() {
     const { w, h: hh } = this.project.resolution;
     const ar = w / hh, oar = this.project.outRes.w / this.project.outRes.h;
+    if (this.tab === 'nodes') {
+      const st = $('stage'), two = this._nlD || document.body.classList.contains('pvw-edit');
+      const max = Math.min(st.clientWidth - (two ? 320 : 60), (st.clientHeight - 90) * ar), cw = Math.round(Math.max(200, Math.min(this.cornerW || 380, max)));
+      this._cornerNow = cw;
+      st.style.setProperty('--cw', cw + 'px');
+      st.style.setProperty('--ch', Math.round((cw - 8) / ar + 8) + 'px');
+    }
     // preview screen beside the output: the divider sets how the width is shared
     const pvOn = document.body.classList.contains('pvw-show') && this.tab === 'comp';
     const r = Math.max(0.15, Math.min(0.85, this.pvSplit ?? 0.5));
     $('pane-preview').style.flex = this.tab === 'comp' ? `${r} 1 0` : '';
     $('pane-output').style.flex = pvOn ? `${1 - r} 1 0` : '';
-    for (const [pane, fit] of [['pane-input', 'fit-input'], ['pane-preview', 'fit-preview'], ['pane-output', 'fit-output']]) {
+    for (const [pane, fit] of [['pane-input', 'fit-input'], ['pane-preview', 'fit-preview'], ['pane-output', 'fit-output'], ['pane-layer', 'fit-layer']]) {
       const p = $(pane);
       if (!p.offsetParent) continue;
-      const head = pane === 'pane-preview' || (pvOn && pane === 'pane-output') ? 22 : 0;
+      const head = pane === 'pane-preview' || pane === 'pane-layer' || (pvOn && pane === 'pane-output') ? 22 : 0;
       const pw = p.clientWidth - (getComputedStyle(p).position === 'absolute' ? 8 : 0);
       const ph = p.clientHeight - (this.tab === 'map' ? 16 : 0) - head - (getComputedStyle(p).position === 'absolute' ? 8 : 0);
       const a = fit === 'fit-output' ? oar : ar;
@@ -1207,11 +1259,15 @@ class App {
       dup.onclick = (e) => {
         e.stopPropagation();
         const j = JSON.parse(JSON.stringify(D.toJSON()));
-        // mappings stay on the original
-        delete j.selKey; delete j.selMidi;
-        j.channels.forEach((c) => { delete c.bumpKey; delete c.bumpMidi; delete c.selKey; delete c.selMidi; });
-        const noIds = (o) => { delete o.tid; o.effects?.forEach((e) => delete e.id); o.channels?.forEach(noIds); };
-        noIds(j); // the copy's effects are new effects (knobs stay on the original)
+        // buttons that work from anywhere (select, GO) stay on the original; the layer's own mappings are copied
+        delete j.selKey; delete j.selMidi; delete j.goKey; delete j.goMidi;
+        j.channels.forEach((c) => { delete c.selKey; delete c.selMidi; });
+        // the copy's effects are new effects, its knobs point at them
+        const ids = new Map();
+        const noIds = (o) => { delete o.tid; o.effects?.forEach((e) => { const id = 'e' + Math.random().toString(36).slice(2, 12); ids.set(e.id, id); e.id = id; }); o.channels?.forEach(noIds); };
+        j.knobs = [0, 1].map((g) => P.knobs.slots[g].map((pg, p) => pg.map((_, k) => { const s = P.knobSlot(k, g, p, D); return s && { ...s }; })));
+        noIds(j);
+        for (const g of j.knobs) for (const pg of g) pg.forEach((s, k) => { if (s) pg[k] = ids.has(s.fx) ? { fx: ids.get(s.fx), k: s.k } : null; });
         const c = new Deck(j);
         c.name = D.name + ' copy';
         layers.splice(idx, 0, c);
@@ -1229,18 +1285,28 @@ class App {
         this.renderAll();
       };
       const res = D.res ? `${D.res.w}×${D.res.h}` : 'comp size';
-      // sequence: a transition button between this layer and the one above it
-      if (P.seqOn && idx > 0) {
-        const bar = h('i');
-        const go = h('button', { title: `Fade to "${D.name}" (from the live layer) over the time on the right` }, D.tid === liveTid ? '● LIVE' : `⇣ GO  ${D.name}`, bar);
-        if (D.tid === liveTid && this.seqT) this._seqGapBar = bar;
-        go.onclick = () => this.seqGo(D.tid);
-        const t = h('input', { type: 'number', min: 0, max: 60, step: 0.1, value: D.transIn, title: 'Transition time into this layer (s, 0 = cut)' });
-        t.onchange = () => { D.transIn = Math.max(0, Math.min(60, +t.value || 0)); this._seqTwin(D, (d) => { d.transIn = D.transIn; }); };
-        box.append(h('div', { class: 'seq-gap' + (idx === liveIdx + 1 ? ' next' : '') }, go, t, 's'));
-      }
       const isLive = P.seqOn && D.tid === liveTid, isOut = P.seqOn && D.tid === P.seqFrom;
       const badge = P.seqOn ? h('span', { class: 'badge ' + (isLive ? 'live' : isOut ? 'out' : 'off') }, isLive ? 'LIVE' : isOut ? 'OUT' : 'STOP') : null;
+      // sequence: every layer has its own GO button, transition time and transition blend
+      let goRow = null;
+      if (P.seqOn) {
+        const bar = h('i');
+        const go = h('button', { class: 'go' + (isLive ? ' live' : idx === liveIdx + 1 ? ' next' : ''), title: isLive ? `"${D.name}" is on the output` : `Take "${D.name}" to the output: fades from the live layer over the time on the right` }, isLive ? '● LIVE' : '▶ GO', bar);
+        if (isLive && this.seqT) this._seqGapBar = bar;
+        go.onclick = (e) => { e.stopPropagation(); this.seqGo(D.tid); };
+        this.cmap.bind(go, this.cmap.go(D));
+        const tv = h('span', { class: 'tv' });
+        const show = () => { tv.textContent = D.transIn < 0.05 ? 'cut' : D.transIn.toFixed(1) + ' s'; };
+        // the slider is finer at the short end: 0 .. 30 s
+        const t = h('input', { type: 'range', min: 0, max: 1, step: 0.001, value: Math.sqrt(D.transIn / 30), title: 'Transition time into this layer: 0 (cut) to 30 s · double-click = type it' });
+        const setT = (v) => { D.transIn = Math.max(0, Math.min(30, Math.round(v * 10) / 10)); this._seqTwin(D, (d) => { d.transIn = D.transIn; }); show(); };
+        t.oninput = () => setT(30 * t.value * t.value);
+        t.ondblclick = tv.ondblclick = async (e) => { e.stopPropagation(); const n = await askText('Transition time (seconds)', String(D.transIn)); if (n && isFinite(+n.replace(',', '.'))) { setT(+n.replace(',', '.')); t.value = Math.sqrt(D.transIn / 30); } };
+        const tm = select(TRANS_MODES.map(([k, b]) => [String(k), b]), String(D.transMode), (v) => { D.transMode = +v; this._seqTwin(D, (d) => { d.transMode = D.transMode; }); }, { title: 'How this layer comes in: a plain crossfade, or blended over the old one on the way (Screen, Difference…)' });
+        goRow = h('div', { class: 'seq-go' }, go, t, tv, tm);
+        goRow.onclick = (e) => e.stopPropagation();
+        show();
+      }
       const pvOn = this.deckPv.has(D.tid);
       const pvb = h('button', { class: 'icon pvb' + (pvOn ? ' on' : ''), title: 'Preview: a small low-quality picture of this layer (plays even while the layer is stopped)' }, '▣');
       pvb.onclick = (e) => { e.stopPropagation(); this.deckPvToggle(D); };
@@ -1259,6 +1325,7 @@ class App {
         cv,
         h('div', { class: 'meta dim' }, `${D.channels.length}/${MAX_NODES} nodes · ${res} · ${BLEND_MODES[D.blend]}`),
         h('div', { class: 'row', style: 'margin-top:4px' }, h('div', { class: 'op' }, paramControl(D.params.opacity, this))),
+        goRow,
         chips);
       row.onclick = () => this.selectDeck(D);
       box.append(row);
@@ -1274,7 +1341,7 @@ class App {
   // free a stopped layer (in the output and the preview copy) unless it is live, going out or previewed
   _seqFree(tid) {
     const P = this.project;
-    if (!P.seqOn || !tid || tid === P.seqLive || tid === P.seqFrom || this.deckPv.has(tid)) return;
+    if (!P.seqOn || !tid || tid === P.seqLive || tid === P.seqFrom || this.deckPv.has(tid) || this.stoppedDeck()?.tid === tid) return;
     for (const L of this._seqSets()) for (const d of L) if (d.tid === tid) this.renderer.releaseDeck(d);
   }
   seqToggle() {
@@ -1292,12 +1359,20 @@ class App {
   seqGo(tid) {
     const P = this.project;
     if (!P.seqOn) return;
+    if (this.seqT && tid === P.seqFrom) {   // back to the layer that is still fading out: turn the fade around
+      [P.seqFrom, P.seqLive] = [P.seqLive, P.seqFrom];
+      this.seqT.t = 1 - this.seqT.t; P.seqMix = 1 - P.seqMix;
+      const B = P.layers.find((d) => d.tid === tid); if (B) this.selectDeck(B);
+      this.renderLayers();
+      return;
+    }
     if (this.seqT) this.seqFinish();
     const cur = (P.layers.find((d) => d.tid === P.seqLive) || P.layers[0])?.tid;
     if (!tid || tid === cur) return;
     const D = P.layers.find((d) => d.tid === tid);
     P.seqFrom = cur; P.seqLive = tid; P.seqMix = 0;
     this.seqT = { t: 0, dur: D?.transIn ?? 2 };
+    if (D) this.selectDeck(D);   // the faders, knobs and MIDI now play the layer that goes on
     if (this.seqT.dur <= 0.001) this.seqFinish(); else this.renderLayers();
   }
   seqNext() {

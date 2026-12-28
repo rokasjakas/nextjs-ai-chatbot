@@ -38,7 +38,7 @@ void main(){ vec2 uv = vUv; float r = uMediaAspect/uCompAspect;
 
 const COMPOSITE_FS = `#version 300 es
 precision highp float; in vec2 vUv; out vec4 fragColor;
-uniform sampler2D uBase, uLayer; uniform float uOpacity, uAspect, uLAsp, uPremul, uKey; uniform int uMode; uniform vec4 uXf;
+uniform sampler2D uBase, uLayer; uniform float uOpacity, uAspect, uLAsp, uPremul, uKey, uTrans; uniform int uMode, uTMode; uniform vec4 uXf;
 float luma(vec3 c){ return dot(c, vec3(0.299,0.587,0.114)); }
 vec3 blend(vec3 b, vec3 s, int m){
   if(m==1) return b+s;
@@ -63,6 +63,11 @@ void main(){
   // black = transparent: the brightest channel is the coverage (a dark pixel lets what is below through,
   // a bright one covers it) - the same picture over black, see-through everywhere else
   if(uKey > 0.5){ float k = max(max(s.r, s.g), s.b); if(k < s.a){ s.rgb /= max(k, 1e-4); s.a = k; } }
+  // layer transition (uTrans = 1 + progress): old picture -> both blended with the chosen mode -> new picture alone
+  if(uTrans > 0.5){
+    float e = uTrans - 1.0, al = s.a*uOpacity; vec3 A = base.rgb, B = uMode == 11 ? vec3(0) : clamp(blend(vec3(0), s.rgb, uMode), 0.0, 1.0)*al;
+    vec3 M = clamp(mix(A, blend(A, s.rgb, uTMode), al), 0.0, 1.0);
+    fragColor = vec4(uTMode == 0 ? mix(A, B, e) : e < 0.5 ? mix(A, M, e*2.0) : mix(M, B, e*2.0 - 1.0), max(base.a, al)); return; }
   if(uMode==11){ fragColor = vec4(base.rgb*mix(1.0, luma(s.rgb)*s.a, uOpacity), base.a); return; }
   float al = s.a*uOpacity;
   fragColor = vec4(clamp(mix(base.rgb, blend(base.rgb, s.rgb, uMode), al),0.0,1.0), max(base.a, al)); }`;
@@ -550,14 +555,17 @@ export class Renderer {
     if (!views || !views.length) return;
     const gl = this.gl;
     this._dvAcc ||= new WeakMap();
+    const fresh = new Set();
     for (const v of views) {
       const D = v.D;
       let ds = this.layerState.get(D.uid);
-      if (!this._rendered.has(D)) {
+      if (!this._rendered.has(D) && !fresh.has(D)) {
+        fresh.add(D);
+        const big = views.some((o) => o.D === D && o.big);   // the node editor's picture: larger and smoother
         const acc = (this._dvAcc.get(D) || 0) + dt;
-        if (acc < 1 / 15 && ds?.out) { this._dvAcc.set(D, acc); continue; }
+        if (acc < 1 / (big ? 30 : 15) - 0.004 && ds?.out) { this._dvAcc.set(D, acc); continue; }
         this._dvAcc.set(D, 0);
-        const q = Math.min(1, 400 / this.w);
+        const q = Math.min(1, (big ? 960 : 400) / this.w);
         const W = Math.max(16, Math.round(this.w * q)), H = Math.max(16, Math.round(this.h * q));
         if (!this.accP) { this.accP = new FBO(gl, W, H, this.hq); this.accQ = new FBO(gl, W, H, this.hq); }
         this.accP.resize(W, H); this.accQ.resize(W, H);
@@ -570,9 +578,9 @@ export class Renderer {
       if (!ds?.out) continue;
       // the copy into the 2D canvas waits for the GPU: ~12 fps is plenty for a thumbnail
       this._dvCopy ||= new WeakMap();
-      const ca = (this._dvCopy.get(D) || 0) + dt;
-      if (ca < 1 / 12) { this._dvCopy.set(D, ca); continue; }
-      this._dvCopy.set(D, 0);
+      const ck = v.cv || D, ca = (this._dvCopy.get(ck) || 0) + dt;
+      if (ca < 1 / (v.big ? 30 : 12) - 0.004) { this._dvCopy.set(ck, ca); continue; }
+      this._dvCopy.set(ck, 0);
       const pw = Math.min(this.cw, v.w), ph = Math.min(this.ch, v.h);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, pw, ph);
@@ -583,23 +591,20 @@ export class Renderer {
   }
 
   // sequence mode: of a set, only the live layer (and during a transition the one going out) is rendered;
-  // returns [layers, weights] (null weights = stacked mode, every layer)
+  // returns [layers, transition] (transition = { to, e }: `to` comes in over the other one, e = 0..1)
   seqPick(layers, state) {
     if (!state.seqOn || !layers.length) return [layers, null];
     // (a set that lacks the live layer, e.g. the output while a new layer exists only in the preview, keeps the old one)
     const to = layers.find((d) => d.tid === state.seqLive) || layers.find((d) => d.tid === state.seqFrom) || layers[0];
     const from = state.seqFrom && state.seqFrom !== to.tid ? layers.find((d) => d.tid === state.seqFrom) : null;
-    const w = new Map();
-    if (!from) { w.set(to, 1); return [[to], w]; }
-    const e = Math.max(0, Math.min(1, state.seqMix || 0));
-    w.set(to, e); w.set(from, Math.min(1, 2 * (1 - e)));   // the old one stays full until halfway, the new one fades over it
-    return [[to, from], w];
+    if (!from) return [[to], null];
+    return [[to, from], { to, e: Math.max(0, Math.min(1, state.seqMix || 0)) }];
   }
 
   // one set of layers + its global effects into the accumulators A/B; returns the FBO holding the result
   composeSet(layersIn, mfx, master, A, B, a, m, dt, now, state) {
     const gl = this.gl;
-    const [layers, seqW] = state ? this.seqPick(layersIn, state) : [layersIn, null];
+    const [layers, trans] = state ? this.seqPick(layersIn, state) : [layersIn, null];
     A.clear(0, 0, 0, 1);
     let acc = A, accNext = B;
     const anySolo = layers.some((l) => l.solo);
@@ -610,7 +615,7 @@ export class Renderer {
     // layers[0] is the top layer: render bottom-up. Each layer mixes its nodes at its own pixel size.
     for (let di = layers.length - 1; di >= 0; di--) {
       const D = layers[di];
-      const dop = D.params.opacity.evaluate(m) * (seqW ? seqW.get(D) ?? 0 : 1);
+      const dop = D.params.opacity.evaluate(m);
       this._rendered?.add(D);
       const dActive = D.visible && (!anySolo || D.solo) && dop > 0.001;
       if (D.res) { this.sw = Math.max(16, Math.round(D.res.w * this.scale)); this.sh = Math.max(16, Math.round(D.res.h * this.scale)); }
@@ -633,21 +638,23 @@ export class Renderer {
         this.sw = lw; this.sh = lh;
         if (!src) continue;
         dnext.bind();
-        this.compP.use().tex('uBase', 0, dacc.tex).tex('uLayer', 1, src.tex).f1('uOpacity', op).f1('uAspect', this.sw / this.sh).f1('uLAsp', L.res ? L.res.w / L.res.h : 0).f1('uPremul', 0).f1('uKey', L.keyBlack === false ? 0 : 1)
+        this.compP.use().tex('uBase', 0, dacc.tex).tex('uLayer', 1, src.tex).f1('uOpacity', op).f1('uTrans', 0).f1('uAspect', this.sw / this.sh).f1('uLAsp', L.res ? L.res.w / L.res.h : 0).f1('uPremul', 0).f1('uKey', L.keyBlack === false ? 0 : 1)
           .i1('uMode', L.blend)
           .f4('uXf', L.params.x.evaluate(m), L.params.y.evaluate(m), L.params.scale.evaluate(m), L.params.rotation.evaluate(m));
         this.quad.draw();
         [dacc, dnext] = [dnext, dacc];
         any = true;
       }
-      if (!dActive || !any) continue;
+      const coming = trans && trans.to === D;   // (an empty or hidden layer that comes in still fades the old one out)
+      const empty = !dActive || !any;
+      if (empty && !coming) continue;
       // layer effects
-      [dacc, dnext] = this.applyEffects(D.effects, ds.hist, dacc, dnext, a, m, now, uP);
-      ds.out = dacc; // this layer alone (its preview in the layer list)
+      if (!empty) [dacc, dnext] = this.applyEffects(D.effects, ds.hist, dacc, dnext, a, m, now, uP);
+      if (!empty) ds.out = dacc; // this layer alone (its preview in the layer list)
       // layer onto the composition (full resolution; a layer with another aspect is fitted inside)
       this.sw = baseW; this.sh = baseH;
       accNext.bind();
-      this.compP.use().tex('uBase', 0, acc.tex).tex('uLayer', 1, dacc.tex).f1('uOpacity', dop).f1('uAspect', A.w / A.h)
+      this.compP.use().tex('uBase', 0, acc.tex).tex('uLayer', 1, dacc.tex).f1('uOpacity', empty ? 0 : dop).f1('uTrans', coming ? 1 + trans.e : 0).i1('uTMode', D.transMode || 0).f1('uAspect', A.w / A.h)
         .f1('uLAsp', D.res ? D.res.w / D.res.h : 0).f1('uPremul', 1).f1('uKey', 0)
         .i1('uMode', D.blend)
         .f4('uXf', D.params.x.evaluate(m), D.params.y.evaluate(m), D.params.scale.evaluate(m), D.params.rotation.evaluate(m));

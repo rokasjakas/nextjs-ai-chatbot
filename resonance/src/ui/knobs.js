@@ -1,6 +1,6 @@
 // Effect knobs: 16 knobs between the node faders and the bump buttons.
 // 4 groups (Layer Effects 1 / 2, Global Effects 1 / 2) × 4 pages. Click an empty knob (or right-click) to assign
-// any parameter of any effect: layer effects / node effects of every layer, or the global effects.
+// any parameter of an effect: the open layer's effects (every layer has its own set), or the global effects.
 import { h, liveEl, openPopover, closePopover, openModPopover } from './widgets.js';
 import { KNOB_GROUPS, KNOB_PAGES, KNOB_COUNT } from '../engine/project.js';
 
@@ -42,7 +42,7 @@ export function renderKnobs(app) {
   }));
   col.append(
     h('div', { class: 'mx-title kn-head' }, foldBtn, groups, pages),
-    h('div', { class: 'kn-title' + (G.kind === 'global' ? ' glob' : '') }, G.name, h('span', { class: 'dim' }, ' / Page ' + (K.pages[K.group] + 1))),
+    h('div', { class: 'kn-title' + (G.kind === 'global' ? ' glob' : '') }, G.name, h('span', { class: 'dim' }, (G.kind === 'global' ? '' : ' · ' + (P.focusDeck?.name || '')) + ' / Page ' + (K.pages[K.group] + 1))),
   );
   const grid = h('div', { class: 'kn-grid' });
   for (let i = 0; i < KNOB_COUNT; i++) grid.append(knob(app, i, rerender));
@@ -148,8 +148,7 @@ function knob(app, i, rerender) {
 }
 
 function setSlot(app, i, v) {
-  const K = app.project.knobs;
-  K.slots[K.group][K.pages[K.group]][i] = v;
+  app.project.setKnobSlot(i, v);
 }
 
 // list every effect of this group's kind with its parameters; click one to put it on the knob.
@@ -158,7 +157,7 @@ function assignMenu(app, anchor, i, rerender) {
   const P = app.project, K = P.knobs, G = KNOB_GROUPS[K.group];
   openPopover(anchor, (pop) => {
     pop.classList.add('wide', 'kn-pop');
-    pop.append(h('div', { style: 'font-weight:700' }, `Knob ${i + 1} · ${G.name} / Page ${K.pages[K.group] + 1}`));
+    pop.append(h('div', { style: 'font-weight:700' }, `Knob ${i + 1} · ${G.name}${G.kind === 'global' ? '' : ' · ' + (P.focusDeck?.name || '')} / Page ${K.pages[K.group] + 1}`));
     const list = [...P.knobEffects(G.kind)];
     if (!list.length) {
       pop.append(h('div', { class: 'hint' }, G.kind === 'global' ? 'No global effects yet: add one under GLOBAL EFFECTS (right panel).' : 'No layer effects yet: add one under LAYER EFFECTS or a node\'s effects (right panel).'));

@@ -261,6 +261,9 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Generatorius „Neon Capsules“: švytinčios stiklinės kapsulės, spalvos keičiasi pagal ritmą
 - Generatorius „Molten Glitch“: išlydytas skystis, juostos, bangos ir veidrodis su glitch, scenos keičiasi pagal ritmą
 - Ištrynus node'ą iš grandinės vidurio, linija lieka: tai, kas buvo prieš jį, sujungiama su tuo, kas buvo po jo
+- SEQUENCE: kiekvienas sluoksnis turi savo GO mygtuką, perėjimo laiko slankiklį (0–30 s) ir perėjimo režimą (Crossfade, Screen, Difference…); galima grįžti į bet kurį sluoksnį, net perėjimo viduryje
+- Nodes: paspaudus sluoksnį, kuris dar ne eteryje, jo nodes ir vaizdas kampe rodomi neliečiant output; kampo vaizdą galima didinti ir mažinti tempiant kampą
+- MIDI / klavišų priskyrimai ir Layer Effects rankenėlės priklauso kiekvienam sluoksniui atskirai, globalūs efektai lieka bendri
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**
