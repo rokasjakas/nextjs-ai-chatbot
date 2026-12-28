@@ -305,7 +305,7 @@ export class Renderer {
     if (st) {
       st.a.dispose(); st.b.dispose();
       for (const f of st.hist.values()) f.dispose();
-      if (st.nodes) for (const ns of st.nodes.values()) { ns.fbo.dispose(); ns.hist?.dispose(); ns.ring?.dispose(); ns.ovl?.dispose(); ns.foam?.dispose(); ns.swarm?.dispose(); ns.face?.dispose(); ns.dface?.dispose(); ns.fluid?.dispose(); ns.body?.dispose(); ns.hand?.dispose(); disposeCustom(ns); this.stopCamera(ns); }
+      if (st.nodes) for (const ns of st.nodes.values()) { ns.fbo.dispose(); ns.hist?.dispose(); ns.ring?.dispose(); ns.stage?.dispose(); ns.ovl?.dispose(); ns.foam?.dispose(); ns.swarm?.dispose(); ns.face?.dispose(); ns.dface?.dispose(); ns.fluid?.dispose(); ns.body?.dispose(); ns.hand?.dispose(); disposeCustom(ns); this.stopCamera(ns); }
       if (st.tex) this.gl.deleteTexture(st.tex);
       if (st.swarm) st.swarm.dispose();
       if (st.face) st.face.dispose();
@@ -718,7 +718,7 @@ export class Renderer {
         const md = this.media.get(layer.uid);
         if (md && this.uploadMedia(layer, st, md)) {
           this.mediaP.use().tex('uTex', 0, st.tex).f1('uFit', layer.sourceParams.fit ? layer.sourceParams.fit.value : 0)
-            .f1('uMediaAspect', md.aspect || 16 / 9).f1('uCompAspect', this.sw / this.sh).f1('uFlip', 0);
+            .f1('uMediaAspect', md.aspect || 16 / 9).f1('uCompAspect', this.sw / this.sh).f1('uFlip', md.flip ? 1 : 0);
           this.quad.draw();
         }
       }
@@ -767,6 +767,12 @@ export class Renderer {
         dst.bind(); p.use();
         ring.bind(p, 3);
       }
+      if (def.stage) {   // effects with their own passes before the final one
+        let sg = histMap.get('s' + fx.uid);
+        if (!sg) { sg = def.stage(gl); histMap.set('s' + fx.uid, sg); }
+        sg.run(this, src.tex, uP, a, this._dt || 1 / 60, col);
+        dst.bind(); p.use().tex('uTex', 0, src.tex).tex('uPrev', 1, this.blackTex); sg.bind(p);
+      }
       this.quad.draw();
       if (hist) this.drawCopyAlpha(dst.tex, hist);
       // opacity and audio react: blend the untouched picture back in (the effect is only as strong as the
@@ -783,7 +789,7 @@ export class Renderer {
       [src, dst] = [dst, src];
     }
     // drop history buffers of removed effects
-    for (const [uid, f] of histMap) if (!effects.some((e) => e.uid === uid || 'f' + e.uid === uid || 'o' + e.uid === uid)) { f.dispose(); histMap.delete(uid); }
+    for (const [uid, f] of histMap) if (!effects.some((e) => e.uid === uid || 'f' + e.uid === uid || 'o' + e.uid === uid || 's' + e.uid === uid)) { f.dispose(); histMap.delete(uid); }
     return [src, dst];
   }
 
@@ -1098,6 +1104,11 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
         ns.fbo.bind(); p.use();
         ns.ring.bind(p, 11);
       }
+      if (def.stage) {
+        if (!ns.stage) ns.stage = def.stage(gl);
+        ns.stage.run(this, in0, uP, a, this._dt || 1 / 60, col);
+        ns.fbo.bind(); p.use().tex('uTex', 0, in0).tex('uPrev', 10, this.blackTex); ns.stage.bind(p);
+      }
       this.quad.draw();
       if (def.genFrag) { this.applyGenColors(ns.fbo, n.params, m); this.applyLook(ns.fbo, (k) => n.params[k] && P.paramValue(n, k, m), layer.time, a); if (n.params.bgAlpha?.value >= 0.5) this.keyBlackFbo(ns.fbo); }
       if (def.feedback) this.drawCopyAlpha(ns.fbo.tex, ns.hist);
@@ -1147,7 +1158,7 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
       }
       this.quad.draw();
     }
-    for (const [id, ns] of st.nodes) if (!P.nodes.has(id)) { ns.fbo.dispose(); ns.hist?.dispose(); ns.ring?.dispose(); ns.ovl?.dispose(); ns.foam?.dispose(); ns.swarm?.dispose(); ns.face?.dispose(); ns.dface?.dispose(); ns.fluid?.dispose(); ns.body?.dispose(); ns.hand?.dispose(); disposeCustom(ns); this.stopCamera(ns); st.nodes.delete(id); }
+    for (const [id, ns] of st.nodes) if (!P.nodes.has(id)) { ns.fbo.dispose(); ns.hist?.dispose(); ns.ring?.dispose(); ns.stage?.dispose(); ns.ovl?.dispose(); ns.foam?.dispose(); ns.swarm?.dispose(); ns.face?.dispose(); ns.dface?.dispose(); ns.fluid?.dispose(); ns.body?.dispose(); ns.hand?.dispose(); disposeCustom(ns); this.stopCamera(ns); st.nodes.delete(id); }
     if (layer.patchPreviews) this.drawPatchPreviews(layer, st, layer.patchPreviews);
     else if (layer.compPreviews) this.drawPatchPreviews(layer, st, layer.compPreviews);
   }

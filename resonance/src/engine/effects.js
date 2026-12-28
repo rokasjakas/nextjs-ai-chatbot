@@ -1,4 +1,6 @@
 import { EXTRA_EFFECTS } from './fx-extra.js';
+import { NEON_ECHO } from './fx-neon.js';
+import { BG_REMOVE } from './fx-bgremove.js';
 // Layer effects. Each effect samples uTex (layer so far). Feedback effects also get uPrev (own history).
 export const FX_PRELUDE = `#version 300 es
 precision highp float;
@@ -154,5 +156,5 @@ export const EFFECTS = [
   },
 ];
 
-EFFECTS.push(...EXTRA_EFFECTS);
+EFFECTS.push(...EXTRA_EFFECTS, BG_REMOVE, NEON_ECHO);
 export const EFFECT_MAP = Object.fromEntries(EFFECTS.map((e) => [e.id, e]));

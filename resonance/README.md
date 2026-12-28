@@ -253,6 +253,9 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Node'ų redaktorius: kai vienas node'as uždengia kitą, apatinio jungčių taškai nebesimato per viršutinį; pažymėtas (tempiamas) node'as visada viršuje
 - Node'ų laidai: paspaudus ant laido jo galas prikimba prie pelės – nutempk ant kito įėjimo (paleidus tuščioje vietoje laidas grįžta atgal)
 - Dešinys pelės klavišas ant laido: „Delete wire“, „Go to“ – nušoka į node'ą, iš kurio laidas eina, arba į kurį ateina, ir „Insert a node into this wire…“
+- Efektas **Neon Echo (person + neon copies)**: žmogus iškerpamas iš vaizdo ir rodomas šaltai juodai baltas, o už jo lieka jo siluetai – oranžinis, rožinis, paskui mėlyni neono kontūrai, kurie sutrupa. Kopijos gali atsirasti pagal laiką, ritmą arba kick'ą
+- Efektas **Background Remove (AI)**: pašalina bet kokį foną be žalio ekrano. Palieka žmogų (AI, greitas arba tikslus režimas), viską, kas juda (kamera turi stovėti vietoje), arba abu. Fonas gali būti permatomas, juodas, spalvotas, išlietas, nespalvotas arba pritemdytas. Veikia be interneto, vaizdas niekur nesiunčiamas
+- Pataisyta: video, paveikslėliai, kamera ir NDI, įdėti kaip sluoksnio šaltinis, buvo rodomi aukštyn kojomis
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**
