@@ -480,7 +480,10 @@ export class Patch {
     if (!n || n.type === 'output') return;
     n.dispose();
     this.nodes.delete(id);
-    this.links = this.links.filter((l) => l.from !== id && l.to !== id);
+    // the picture that came into the node goes on to everything the node fed, so taking an effect out does not cut the chain
+    const ins = this.links.filter((l) => l.to === id && /^in\d+$/.test(l.port)).sort((x, y) => x.port.slice(2) - y.port.slice(2));
+    const src = n.def.kind === 'image' && ins.length ? ins[0].from : null;
+    this.links = this.links.filter((l) => l.to !== id && (l.from !== id || src)).map((l) => (l.from === id ? { ...l, from: src } : l));
     for (const g of this.groups) g.nodes = g.nodes.filter((x) => x !== id);
     this.groups = this.groups.filter((g) => g.nodes.length);
     this.changed();

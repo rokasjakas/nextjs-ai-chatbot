@@ -260,6 +260,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Efektas „Block Burst“: žmogaus kūnas virsta 3D kubeliais, o nuo rankų lekia dviejų spalvų kubelių debesys
 - Generatorius „Neon Capsules“: švytinčios stiklinės kapsulės, spalvos keičiasi pagal ritmą
 - Generatorius „Molten Glitch“: išlydytas skystis, juostos, bangos ir veidrodis su glitch, scenos keičiasi pagal ritmą
+- Ištrynus node'ą iš grandinės vidurio, linija lieka: tai, kas buvo prieš jį, sujungiama su tuo, kas buvo po jo
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**
