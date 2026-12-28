@@ -89,7 +89,7 @@ const MOVE = `uniform sampler2D uOld; void main(){ vec4 b = texture(uOld, vUv); 
 
 export class Cutter {
   constructor(gl) {
-    this.gl = gl; this.ctr = [0.5, 0.5]; this.busy = false; this.wait = 0;
+    this.gl = gl; this.ctr = [0.5, 0.5]; this.grid = new Float32Array(576); this.slow = new Float32Array(576); this.busy = false; this.wait = 0;
     this.tiny = new FBO(gl, 32, 18, 'rgba8'); this.rb2 = new Readback(gl, 32, 18);
     this.model(FAST);
   }
@@ -117,12 +117,16 @@ export class Cutter {
     const m = this.m || (this.m = new Uint8Array(AW * AH));
     for (let y = 0, i = 0; y < AH; y++) for (let x = 0; x < AW; x++, i++) { const v = m[i] = m[i] * 0.2 + mask[i] * 0.8; if (v > 127) { s++; sx += x; sy += y; } }
     if (s > 40) this.centre(sx / s / AW, 1 - sy / s / AH);
+    this.mapStart();
+    for (let y = 2; y < AH; y += 4) for (let x = 2; x < AW; x += 4) if (m[y * AW + x] > 127) this.grid[(17 - Math.floor(y * 18 / AH)) * 32 + Math.floor(x * 32 / AW)] = 1;
     const f = gl.getParameter(gl.UNPACK_FLIP_Y_WEBGL), a = gl.getParameter(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D, this.ai);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, AW, AH, gl.RED, gl.UNSIGNED_BYTE, m);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, f); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, a);
   }
+  // a 32 × 18 map of the subject (bottom row first) and a slowly following copy: the difference is what just moved
+  mapStart() { for (let i = 0; i < 576; i++) this.slow[i] += (this.grid[i] - this.slow[i]) * 0.25; this.grid.fill(0); }
   centre(x, y) { const c = this.ctr; c[0] += (x - c[0]) * 0.3; c[1] += (y - c[1]) * 0.3; }
   tell(R, msg) { if (!this.told) { this.told = true; R.app?.toast?.(msg); } }
   // learn: seconds a thing must stand still to count as background; relearn: take the picture now as the background.
@@ -164,7 +168,7 @@ export class Cutter {
     } else {
       this.pic = src;
       const px = this.rb2.poll();
-      if (px) { let s = 0, sx = 0, sy = 0; for (let i = 0; i < 576; i++) { const v = px[i * 4]; s += v; sx += v * (i % 32 + 0.5); sy += v * (Math.floor(i / 32) + 0.5); } if (s > 600) this.centre(sx / s / 32, sy / s / 18); }
+      if (px) { this.mapStart(); let s = 0, sx = 0, sy = 0; for (let i = 0; i < 576; i++) { const v = px[i * 4]; if (v > 110) this.grid[i] = 1; s += v; sx += v * (i % 32 + 0.5); sy += v * (Math.floor(i / 32) + 0.5); } if (s > 600) this.centre(sx / s / 32, sy / s / 18); }
     }
     if (fresh || this.first) {
       if (moving) {

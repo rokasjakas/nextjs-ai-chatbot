@@ -1,5 +1,7 @@
 import { EXTRA_EFFECTS } from './fx-extra.js';
 import { NEON_ECHO } from './fx-neon.js';
+import { BLOCK_BURST } from './fx-blocks.js';
+import { COMIC_HITS } from './fx-comic.js';
 import { BG_REMOVE } from './fx-bgremove.js';
 // Layer effects. Each effect samples uTex (layer so far). Feedback effects also get uPrev (own history).
 export const FX_PRELUDE = `#version 300 es
@@ -156,5 +158,5 @@ export const EFFECTS = [
   },
 ];
 
-EFFECTS.push(...EXTRA_EFFECTS, BG_REMOVE, NEON_ECHO);
+EFFECTS.push(...EXTRA_EFFECTS, BG_REMOVE, NEON_ECHO, COMIC_HITS, BLOCK_BURST);
 export const EFFECT_MAP = Object.fromEntries(EFFECTS.map((e) => [e.id, e]));
