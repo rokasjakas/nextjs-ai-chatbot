@@ -177,3 +177,8 @@
   must keep its own edge touch gets class `es-nogest`.
 - Chat → Google Drive (v947/948): Naidželas no longer asks under each file; every message with files in an event channel has a „＋ Į Drive“ line under them
   (`chatDrvPlus`, `.sk-drvp`) and right click (`chatDrvMenu`). Slack's own „Kur dėti?“ question stays (Slack may be dropped soon).
+- Chat → Meetai (v951, nav view `meet`): a meeting recorded in the browser (`mnStart` / `mnStop`, state `MREC`, finishing job `MN.fin`).
+  Sound is taken by a ScriptProcessor, cut every `MN_CHUNK` (120 s), made into 16 kHz mono WAV (`mnWav`, silence skipped) and sent to
+  ai-chat with `kind:"meet"` (audio allowed, long text allowed, `SYSTEM_MEET`); the text is saved after each piece; „Baigti“ → summary
+  (`mnFinish`). Table `public.meet_notes` (`supabase/sql/meet_notes.sql`), seen by chat members, changed by its author / admin.
+  No sound is stored. `#mnPill` shows a running recording on other pages.

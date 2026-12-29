@@ -9,6 +9,8 @@
 // POST { messages, image: { mime:"image/jpeg"|"image/png"|"application/pdf", data:"<base64>" } }
 //   the picture goes with the last question (e.g. Transportas: read a document's end date; pictures and PDF)
 //
+// POST { kind:"meet", messages, image:{ mime:"audio/wav"|…, data } }   Chat → Meetai (v951): a piece of a recorded meeting
+//   is written down word by word; { kind:"meet", messages } with the whole transcript makes the summary (long text allowed)
 // Only a signed-in, approved member may ask (the public anon key alone is not enough).
 //   GEMINI_API_KEY    aistudio.google.com → Get API key („AIza…“, GEMINI_MODEL default gemini-flash-latest)
 //                     or a Vertex AI express mode key from Google Cloud („AQ.…“, default gemini-2.5-flash)
@@ -16,10 +18,12 @@
 // Deploy:  supabase functions deploy ai-chat
 // On free plans the service may use the questions to improve its models – the card says so.
 
-export const VERSION = 6;
+export const VERSION = 7;
 const MAX_IMAGE = 5_500_000;   // base64 signs (~4 MB file)
 const MAX_TURNS = 40;          // messages kept from the conversation
 const MAX_CHARS = 12000;       // per message
+const MAX_AUDIO = 9_000_000;   // base64 signs of one meeting piece (~2 min of 16 kHz WAV ≈ 5 MB)
+const MAX_MEET_CHARS = 400000; // a whole meeting's transcript for its summary
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -32,6 +36,8 @@ const json = (body: unknown, status = 200) =>
 const SYSTEM = `Tu esi „Event Solutions“ komandos (renginių techninis aptarnavimas: garsas, šviesa, video, scenos, sandėlis, logistika) pagalbininkas programėlėje.
 Atsakyk lietuviškai, nebent narys rašo kita kalba. Atsakymai trumpi ir praktiški; jei reikia – žingsniai ar sąrašas.
 Nežinai įmonės vidinių duomenų (renginių, sandėlio, žmonių) – jei klausiama apie juos, pasakyk, kur jų ieškoti programėlėje, ir nespėliok skaičių.`;
+const SYSTEM_MEET = `Tu esi „Event Solutions“ komandos (renginių techninis aptarnavimas: garsas, šviesa, video, scenos, sandėlis, logistika) susitikimų sekretorius.
+Gauni susitikimo garso įrašo dalį arba visą jo tekstą. Dirbi tiksliai: nieko neišgalvoji, neprirašai to, ko nepasakė, vardus, skaičius, datas ir techninius terminus perrašai taip, kaip pasakyta.`;
 
 async function approvedMember(req: Request): Promise<boolean> {
   const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
@@ -60,13 +66,14 @@ Deno.serve(async (req) => {
   const E = (k: string) => (Deno.env.get(k) ?? "").trim();
   if (!E("GEMINI_API_KEY")) return json({ error: "AI dar nesukonfigūruotas: Supabase → Edge Functions → Secrets → GEMINI_API_KEY (raktas: aistudio.google.com)." }, 503);
 
-  let body: { messages?: { role?: string; content?: string }[]; image?: { mime?: string; data?: string } };
+  let body: { kind?: string; messages?: { role?: string; content?: string }[]; image?: { mime?: string; data?: string } };
   try { body = await req.json(); } catch { return json({ error: "Blogas užklausos formatas." }, 400); }
   // only plain user/assistant text, alternating, starting and ending with the user
+  const meet = body.kind === "meet";
   const turns: Turn[] = [];
   for (const m of (body.messages ?? []).slice(-MAX_TURNS)) {
     const role = m?.role === "assistant" ? "model" : m?.role === "user" ? "user" : null;
-    const text = String(m?.content ?? "").slice(0, MAX_CHARS).trim();
+    const text = String(m?.content ?? "").slice(0, meet ? MAX_MEET_CHARS : MAX_CHARS).trim();
     if (!role || !text) continue;
     if (turns.length && turns[turns.length - 1].role === role) turns[turns.length - 1].parts[0].text += "\n\n" + text;
     else turns.push({ role, parts: [{ text }] });
@@ -76,17 +83,18 @@ Deno.serve(async (req) => {
   let img: Img = null;
   if (body.image && typeof body.image.data === "string") {
     const mime = String(body.image.mime ?? "");
-    if (!/^(image\/(jpeg|png|webp)|application\/pdf)$/.test(mime)) return json({ error: "Netinkamas failo tipas (tik nuotrauka arba PDF)." }, 400);
-    if (body.image.data.length > MAX_IMAGE) return json({ error: "Failas per didelis AI skaitymui." }, 413);
+    const audio = meet && /^audio\/(wav|x-wav|mpeg|mp3|mp4|aac|ogg|webm|flac)$/.test(mime);
+    if (!audio && !/^(image\/(jpeg|png|webp)|application\/pdf)$/.test(mime)) return json({ error: "Netinkamas failo tipas (tik nuotrauka arba PDF)." }, 400);
+    if (body.image.data.length > (audio ? MAX_AUDIO : MAX_IMAGE)) return json({ error: "Failas per didelis AI skaitymui." }, 413);
     img = { mime, data: body.image.data.replace(/\s+/g, "") };
   }
 
   // always the free Gemini API address (generativelanguage.googleapis.com) first; the Vertex AI one (Google Cloud,
   // paid) only when that refuses the key – e.g. an older Google Cloud key „AQ.…“. The error shown is the free one's.
   const key = E("GEMINI_API_KEY");
-  const payload = JSON.stringify({ systemInstruction: { parts: [{ text: SYSTEM }] },
+  const payload = JSON.stringify({ systemInstruction: { parts: [{ text: meet ? SYSTEM_MEET : SYSTEM }] },
     contents: img ? turns.map((t, i) => i === turns.length - 1 ? { role: t.role, parts: [...t.parts, { inlineData: { mimeType: img!.mime, data: img!.data } }] } : t) : turns,
-    generationConfig: { maxOutputTokens: 4096 } });
+    generationConfig: { maxOutputTokens: meet ? 16384 : 4096 } });
   const studio = (m: string) => fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:streamGenerateContent?alt=sse`, {
     method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: payload });
   const vertex = (m: string) => fetch(`https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(m)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(key)}`, {
