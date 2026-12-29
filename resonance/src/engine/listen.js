@@ -167,7 +167,7 @@ class Tempo {
 }
 
 // ------------------------------------------------------------------ everything together
-export const HIT_THR = { kick: 0.5, snare: 0.5, hat: 0.5, ohat: 0.5, perc: 0.5, bassn: 0.5, meln: 0.5, voxn: 0.5 };
+export const HIT_THR = { kick: 0.7, snare: 0.6, hat: 0.5, ohat: 0.3, perc: 0.4, bassn: 0.7, meln: 0.4, voxn: 0.9 }; // (voice starts are too unsure to be offered)
 const GAP = { kick: 0.11, snare: 0.09, hat: 0.045, ohat: 0.08, perc: 0.06, bassn: 0.07, meln: 0.07, voxn: 0.12 };
 export class Listener {
   constructor(sr, weights) {

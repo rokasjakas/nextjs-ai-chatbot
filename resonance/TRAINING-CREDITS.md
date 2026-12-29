@@ -1,0 +1,133 @@
+# Garso analizės mokymo įrašai
+
+Resonance garso analizatorius (`src/engine/listen.js`) apmokytas ir tikrintas su generuota muzika ir šiais atvirai licencijuotais įrašais. Patys įrašai programoje neplatinami, joje yra tik apmokyto tinklo svoriai.
+
+## Būgnai
+Groove MIDI Dataset (Google Magenta; Gillick, Roberts, Engel, Eck, Bamman, 2019), CC BY 4.0: https://magenta.tensorflow.org/datasets/groove
+
+## Instrumentų garsai
+- GeneralUser GS (S. Christian Collins)
+- TR-808 garsai: @fluid-music/tr-808 (ISC)
+- Tik tikrinimui: MS Basic (MuseScore, MIT), TR-909 garsai (Rob Roy Recordings)
+
+## Vokalai (ccMixter, CC BY)
+- Persephone – snowflake: https://ccmixter.org/files/snowflake/22364
+- In Peace – snowflake: https://ccmixter.org/files/snowflake/33628
+- Harmony – snowflake: https://ccmixter.org/files/snowflake/24553
+- I Miss You – snowflake: https://ccmixter.org/files/snowflake/29407
+- Ophelia's Song (Vocals) – musetta: https://ccmixter.org/files/musetta/6343
+- The White Cube – SackJo22: https://ccmixter.org/files/SackJo22/23690
+- Straight to the Light – snowflake: https://ccmixter.org/files/snowflake/29523
+- Lord, Have Mercy (Gospodi, pomiluj) – iestankov: https://ccmixter.org/files/iestankov/20487
+- Homesick – kizzylotus: https://ccmixter.org/files/kizzylotus/47456
+- Hot Core (down below) – snowflake: https://ccmixter.org/files/snowflake/29878
+- Gonna Love You More – ramblinglibrarian: https://ccmixter.org/files/ramblinglibrarian/35429
+- Altar – Zutsuri: https://ccmixter.org/files/Zutsuri/55540
+- Put the Needle Down – admiralbob77: https://ccmixter.org/files/admiralbob77/27962
+- Colbert and Lessig on REMIX – lessig: https://ccmixter.org/files/lessig/18701
+- Freedom in my Voice – SackJo22: https://ccmixter.org/files/SackJo22/27835
+- Brake Dance – andrewfranco: https://ccmixter.org/files/andrewfranco/33929
+- Paint The Sky – MissJudged: https://ccmixter.org/files/MissJudged/49842
+- We Hold These Truths – essesq: https://ccmixter.org/files/essesq/27821
+- Nessun Dorma – iestankov: https://ccmixter.org/files/iestankov/21486
+- White Out -- Vocals – SackJo22: https://ccmixter.org/files/SackJo22/24179
+- The Same Light Shines – SackJo22: https://ccmixter.org/files/SackJo22/40534
+- Morning Star – orrisroot: https://ccmixter.org/files/orrisroot/43497
+- I Am Stretched On Your Grave Pella – queeniemusic: https://ccmixter.org/files/queeniemusic/19814
+- Ave Maria (Schubert) – iestankov: https://ccmixter.org/files/iestankov/22593
+- Nostalgie Air – innabar: https://ccmixter.org/files/innabar/13640
+- Hope for the Best – SackJo22: https://ccmixter.org/files/SackJo22/29540
+- Alice In the City – orrisroot: https://ccmixter.org/files/orrisroot/43309
+- [Rhiannon] Cover Me Acapella – ascension: https://ccmixter.org/files/ascension/28374
+- Growing – mykleanthony: https://ccmixter.org/files/mykleanthony/29576
+- Words of Gratitude Vocals – SackJo22: https://ccmixter.org/files/SackJo22/40015
+- Glass Ceiling - backing vocal – Briareus: https://ccmixter.org/files/Briareus/6492
+- Bedtime Blues – cuajitoben: https://ccmixter.org/files/cuajitoben/29148
+- Copyright ? – Loveshadow: https://ccmixter.org/files/Loveshadow/27844
+- Fading Things – admiralbob77: https://ccmixter.org/files/admiralbob77/29264
+- Put your Hands Up (Acapella) – andrewfranco: https://ccmixter.org/files/andrewfranco/23076
+- Why? – admiralbob77: https://ccmixter.org/files/admiralbob77/27918
+- Traveling Lights – lisadb: https://ccmixter.org/files/lisadb/56847
+- [Rhiannon] Where You Are Now Acapella – ascension: https://ccmixter.org/files/ascension/27734
+- Heaven – admiralbob77: https://ccmixter.org/files/admiralbob77/29611
+- Song with the Far Away Pianos – romancito: https://ccmixter.org/files/romancito/30887
+- Falling – Zutsuri: https://ccmixter.org/files/Zutsuri/55541
+- Auld Lang Syne – admiralbob77: https://ccmixter.org/files/admiralbob77/29671
+- [Rhiannon] Venom Acapella – ascension: https://ccmixter.org/files/ascension/30636
+- Good-night not good-bye – myvanillaworld: https://ccmixter.org/files/myvanillaworld/23625
+
+## Dainos (Free Music Archive, CC BY)
+- Colour – Lamprey (Attribution), FMA 135364
+- II – Nocturnal Mayhem (Attribution), FMA 141878
+- Through You – Lamprey (Attribution), FMA 135375
+- Sky Guide – Cloudkicker (Attribution), FMA 112318
+- Track 08 – Lightning Bolt (Attribution), FMA 3840
+- Levels Of Greatness – Scott Holmes (Attribution), FMA 114411
+- Ghost Baby – The Crypts! (Attribution), FMA 128710
+- Always The Last To Know – Scott Holmes (Attribution), FMA 114409
+- Halloween Again – The Zombie Dandies (Attribution), FMA 130682
+- Once the Sky – A Crooked Pulse (Attribution), FMA 113512
+- Don't You Think It's Time? – Andy G. Cohen (Attribution), FMA 129399
+- SLEEPING OUTDOORS – voyageurs (Attribution 3.0 International), FMA 42789
+- One Knife – Every Now and Every Then (Attribution), FMA 138060
+- Infinite Light – Pipe Choir (Attribution), FMA 129968
+- Wolves – The One They Fear (Attribution), FMA 145610
+- Mettle – Pipe Choir (Attribution), FMA 129972
+- New Brave Face – Oh Yeah, the Future (Attribution), FMA 127301
+- First Glance – Oh Yeah, the Future (Attribution), FMA 127296
+- Outro – Caleb Lemond (Attribution), FMA 135342
+- Celia – Ergo Phizmiz (Attribution 3.0 United States), FMA 22480
+- Mandrill – Ergo Phizmiz (Attribution 3.0 United States), FMA 22479
+- Slow and Steady – Caleb Lemond (Attribution), FMA 135336
+- Throw It Up Ft. BDG (Prod. Joel Johnston) – Hi-Rez (Attribution), FMA 98576
+- A1 Symphony – Fleslit (Attribution), FMA 154309
+- Freestyle 33 – BenJamin Banger (Attribution), FMA 123977
+- Lost In Time (Intro) (Prod. by Instinctz Beats) – Hi-Rez (Attribution), FMA 98585
+- Ric Flair 1.5 – BenJamin Banger (Attribution), FMA 123973
+- Gone – Jules (Attribution), FMA 141304
+- Seeing You Out – BrokeMC (Attribution 3.0 United States), FMA 7481
+- Rock the Party – K. Sparks (Attribution), FMA 149690
+- Owl Time (J. Glaze and Udachi Remix) – Kellee Maize & J. Glaze & Udachi (Attribution), FMA 110263
+- Today – Kellee Maize (Attribution), FMA 98550
+- court metrage – WatFatMan (Attribution 3.0 International), FMA 11917
+- Getting Nowhere – Yshwa (Attribution), FMA 141567
+- cloud cover – Coin Locker Kid (Attribution), FMA 121312
+- woke up feeling blessed – SK (Attribution), FMA 142092
+- Fortitude – J.O. (Attribution), FMA 107809
+- I Know You – Kellee Maize (Attribution), FMA 98549
+- Leaving Rooms – Kelly Latimore (Attribution), FMA 107577
+- Twinkle Twinkle – David Mumford (Attribution), FMA 122362
+- Ode to Diving Pelicans (Reprise) – Kelly Latimore (Attribution), FMA 107588
+- From The Sun – Josh Armistead (Attribution), FMA 148213
+- You're So Funny – Josh Armistead (Attribution), FMA 148187
+- The Wilderness / Ghosts – David Mumford (Attribution), FMA 122359
+- I Want to Destroy Something Beautiful (No Vocals) – Josh Woodward (Attribution 3.0 United States), FMA 88872
+- Methylchloroisothiazolinone – Josh Woodward (Attribution 3.0 United States), FMA 88854
+- Mentirosas – Pistolera (Attribution), FMA 4071
+- Policia – Pistolera (Attribution), FMA 4073
+- Quiet Raga – Nimisha Shankar (Attribution), FMA 133837
+- -Rampi Rampi – Turku, Nomads of the Silk Road (Attribution), FMA 134932
+- Evening Raga – Nimisha Shankar (Attribution), FMA 133835
+- -Uskudara Gideriken – Turku, Nomads of the Silk Road (Attribution), FMA 134928
+- Brockley Skank – Mikuś (Attribution), FMA 141592
+- Άλλες Ζωές – Dimitris Bakoulis (Attribution), FMA 113281
+- Dub Mirror – Mikuś (Attribution), FMA 141590
+- Mockingbird (Instrumental) – David Mumford (Attribution), FMA 133100
+- The Magic of Bamboo – Siddhartha (Attribution), FMA 152569
+- Did you know? (Curiouser and curiouser) – Fabian Measures (Attribution), FMA 108906
+- Hanami (花見) – Fabian Measures (Attribution), FMA 106502
+- Gulag (Minnesbilden) – Ars Sonor & Malga Kubiak (Attribution), FMA 146017
+- Atrusion Fusion – Synapsis (Attribution), FMA 128759
+- Touch You – Mike B. Fort (Attribution), FMA 149185
+- Golden – Little Glass Men (Attribution), FMA 118920
+- Poppies – Rolemusic (Attribution), FMA 45103
+- Fat Caps – Jason Shaw (Attribution 3.0 United States), FMA 52636
+- Madeena Luithea – Barbarix (Attribution), FMA 141618
+- Chunky Worm Stew – UncleBibby (Attribution), FMA 107426
+- Happy for a While – Gumbel (Attribution), FMA 134359
+- With You And Icecream Flying – milky-chu (Attribution), FMA 144733
+- Here Come The Horses – Synapsis (Attribution), FMA 128758
+- A Nice Phat Juicy One – Dead Peoples Records (Attribution), FMA 112196
+- Black Car Blues – Bruce Russell (Attribution 3.0 United States), FMA 15464
+- 7 – Michael Mellender (Attribution), FMA 118502
+- connecticut – If, Bwana (Attribution 3.0 United States), FMA 30636

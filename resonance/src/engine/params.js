@@ -4,8 +4,8 @@ export const SOUND_PARTS = [
   ['kick', 'Kick (drum hits)'], ['snare', 'Snare / Clap'], ['hat', 'Hi-hat'], ['ohat', 'Open hat / Cymbal'], ['perc', 'Percussion / Toms'],
   ['any', 'Any drum hit'], ['drums', 'All drums (level)'],
   ['bassline', 'Bass line'], ['bassn', 'Bass note hit'], ['bassnote', 'Bass note: low – high'],
-  ['melody', 'Melody / Synth'], ['meln', 'Synth note hit'], ['leadnote', 'Melody note: low – high'], ['notecol', 'Note C – B (for colours)'],
-  ['vocal', 'Vocals'], ['voxn', 'Voice starts'], ['fx', 'Noise / Effects'], ['build', 'Build-up (riser)'], ['width', 'Stereo width'],
+  ['melody', 'Melody / Synth'], ['meln', 'Synth note hit'], ['leadnote', 'Melody note: low – high (approximate)'], ['notecol', 'Note C – B, for colours (approximate)'],
+  ['vocal', 'Vocals'], ['fx', 'Noise / Effects'], ['build', 'Build-up (riser)'], ['width', 'Stereo width'],
 ];
 export const MOD_SOURCES = [
   ['none', '—'],

@@ -256,7 +256,7 @@ void main(){ vec4 o = vec4(0);
 
 // ------------------------------------------------------------ value nodes
 const TRIG = ['Tempo beat', 'Every 2 beats', 'Every bar (4)', 'Detected kick', 'Drop', 'Kick drum hit', 'Snare / Clap hit', 'Hi-hat hit'];
-const TRIG2 = [['ohat', 'Open hat / Cymbal hit'], ['perc', 'Percussion hit'], ['any', 'Any drum hit'], ['bassn', 'Bass note'], ['meln', 'Synth note'], ['voxn', 'Voice starts']];
+const TRIG2 = [['ohat', 'Open hat / Cymbal hit'], ['perc', 'Percussion hit'], ['any', 'Any drum hit'], ['bassn', 'Bass note'], ['meln', 'Synth note']];
 const TRIGS = () => { const d = OFF(OPT('trigger', 'Trigger', TRIG)), n = TRIG.length + 1; return { ...d, max: n + TRIG2.length - 1, options: [...d.options, ...TRIG2.map(([, l], i) => [n + i, l])] }; };
 function triggered(st, mode, ctx) {
   if (mode === TRIG.length) return false;   // Off

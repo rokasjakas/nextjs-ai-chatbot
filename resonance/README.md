@@ -264,6 +264,8 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - SEQUENCE: kiekvienas sluoksnis turi savo GO mygtuką, perėjimo laiko slankiklį (0–30 s) ir perėjimo režimą (Crossfade, Screen, Difference…); galima grįžti į bet kurį sluoksnį, net perėjimo viduryje
 - Nodes: paspaudus sluoksnį, kuris dar ne eteryje, jo nodes ir vaizdas kampe rodomi neliečiant output; kampo vaizdą galima didinti ir mažinti tempiant kampą
 - MIDI / klavišų priskyrimai ir Layer Effects rankenėlės priklauso kiekvienam sluoksniui atskirai, globalūs efektai lieka bendri
+- Nauja gyvos muzikos analizė: mažas neuroninis tinklas garso gijoje (nepriklauso nuo FPS) atskiria kick, snare / clap, hi-hat, open hat / cymbal, perkusiją, boso liniją ir natas, sintezatorius / melodiją, vokalą, triukšmą / efektus, kilimą prieš „drop“ ir stereo plotį; tiksliau nustato BPM ir takto vietą. Mokymo įrašų autoriai: TRAINING-CREDITS.md
+- Muzikos dalis galima priskirti visur: ♪ prie parametro, bump ir efektų Audio react, „Graphic“ ir „Listens to“ (sąrašas po spektru), Nodes „Audio“ ir „Trigger“. Dešinys pelės klavišas ant KICK, SNR, HAT… apačioje = jautrumas
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**
