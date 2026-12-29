@@ -40,6 +40,9 @@ contextBridge.exposeInMainWorld('resonanceNative', {
   saveJSON: (name, json) => ipcRenderer.invoke('file:save-json', { name, json }),
   openJSON: () => ipcRenderer.invoke('file:open-json'),
   version: () => ipcRenderer.invoke('app:version'),
+  // how the window is drawn (Windows only)
+  gfxGet: process.platform === 'win32' ? () => ipcRenderer.invoke('gfx:get') : null,
+  gfxSet: (mode) => ipcRenderer.invoke('gfx:set', mode),
   sysStats: () => ipcRenderer.invoke('sys:stats'),
   perfLog: (txt) => ipcRenderer.send('perf:log', txt),
   perfReveal: () => ipcRenderer.invoke('perf:reveal'),

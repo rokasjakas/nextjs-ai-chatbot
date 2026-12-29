@@ -451,6 +451,16 @@ app.commandLine.appendSwitch('force_high_performance_gpu');
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
 app.commandLine.appendSwitch('enable-gpu-rasterization');
 app.commandLine.appendSwitch('enable-zero-copy');
+// Windows: with DirectComposition the finished window is handed to the screen directly. As soon as another window (a Windows
+// pop-up, a recorder) is over it, Windows has to change how it is shown, and on some laptops every change freezes the picture
+// for ~450 ms, again and again. "safe" draws the window the ordinary way, so nothing changes. Settings can put "direct" back.
+const gfxFile = () => path.join(app.getPath('userData'), 'graphics.json');
+function gfxRead() { try { return JSON.parse(fs.readFileSync(gfxFile(), 'utf8')).mode === 'direct' ? 'direct' : 'safe'; } catch (_) { return 'safe'; } }
+function gfxWrite(mode) { try { fs.writeFileSync(gfxFile(), JSON.stringify({ mode: mode === 'direct' ? 'direct' : 'safe' })); return true; } catch (_) { return false; } }
+const gfxActive = process.platform === 'win32' ? gfxRead() : 'direct';
+if (gfxActive === 'safe') app.commandLine.appendSwitch('disable_direct_composition');
+ipcMain.handle('gfx:get', () => ({ mode: gfxRead(), active: gfxActive }));
+ipcMain.handle('gfx:set', (_e, mode) => gfxWrite(mode));
 // Mac: what the computer is playing (macOS 13 or newer; asks for the Screen & System Audio Recording permission)
 if (MAC) app.commandLine.appendSwitch('enable-features', 'MacLoopbackAudioForScreenShare,MacSckSystemAudioLoopbackOverride');
 // NOTE: no 'disable-frame-rate-limit': it unlocks rendering from the monitor's refresh, the GPU then renders
@@ -514,6 +524,10 @@ ipcMain.handle('perf:save-report', async (_e, txt) => {
   fs.writeFileSync(r.filePath, txt, 'utf8'); return r.filePath;
 });
 // the graphics process crashing / being reset is the usual cause of a full freeze: keep it in the log
+app.on('child-process-gone', (_e, d) => {
+  // graphics that die right after the start: the next start uses the other way of drawing
+  if (d.type === 'GPU' && d.reason !== 'clean-exit' && d.reason !== 'killed' && gfxActive === 'safe' && process.uptime() < 30) gfxWrite('direct');
+});
 app.on('child-process-gone', (_e, d) => perfAppend(`${stampNow()}  [main] ${d.type} process gone: ${d.reason} (exit ${d.exitCode})${d.name ? ' ' + d.name : ''}\n`));
 app.on('render-process-gone', (_e, _wc, d) => perfAppend(`${stampNow()}  [main] renderer gone: ${d.reason} (exit ${d.exitCode})\n`));
 
@@ -532,7 +546,7 @@ app.whenReady().then(() => {
   if (MAC) { macMenu(); systemPreferences.askForMediaAccess('microphone').catch(() => {}); }
   registerAppProtocol();
   perfCleanup();
-  perfAppend(`${stampNow()}  [main] start ${app.getVersion()} · ${process.platform} ${require('os').release()} · ${require('os').cpus()[0]?.model || ''} · RAM ${(require('os').totalmem() / 1073741824).toFixed(0)} GB · GPU features ${JSON.stringify(app.getGPUFeatureStatus())}\n`);
+  perfAppend(`${stampNow()}  [main] start ${app.getVersion()} · ${process.platform} ${require('os').release()} · ${require('os').cpus()[0]?.model || ''} · RAM ${(require('os').totalmem() / 1073741824).toFixed(0)} GB · window drawing ${gfxActive} · GPU features ${JSON.stringify(app.getGPUFeatureStatus())}\n`);
   app.getGPUInfo('basic').then((g) => perfAppend(`${stampNow()}  [main] GPU devices ${JSON.stringify((g.gpuDevice || []).map((d) => ({ vendor: d.vendorId, device: d.deviceId, active: d.active, driver: d.driverVersion })))}\n`)).catch(() => {});
   const ses = session.defaultSession;
   ses.setPermissionRequestHandler((_wc, permission, cb) => {

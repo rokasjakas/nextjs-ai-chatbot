@@ -1,3 +1,4 @@
+import { themeApply, themePicker } from './theme.js';
 import { AudioEngine } from '../engine/audio.js';
 import { Renderer } from '../engine/renderer.js';
 import { Project, SCENE_SLOTS, PV_PRESETS } from '../engine/project.js';
@@ -29,6 +30,8 @@ import { perf, perfInit, perfEvent, frameBegin, frameEnd, pBegin, pEnd, pTime, t
 
 const $ = (id) => document.getElementById(id);
 import { CHANGELOG } from '../changelog.js';
+
+themeApply();
 const MONITORS = [['comp', 'COMPOSITION', 'The whole mix of layers and effects, before the mapping.'], ['input', 'INPUT', 'The composition with the part every mapping slice takes of it; the rest is dark.'], ['output', 'OUTPUT', 'The finished output after the mapping: what the projector gets.']];
 const native = window.resonanceNative || null;
 const AUTOSAVE_KEY = 'resonance.autosave.v1';
@@ -2241,6 +2244,14 @@ class App {
     });
     const canOut = typeof AudioContext !== 'undefined' && 'setSinkId' in AudioContext.prototype;
     const listen = h('label', { class: 'group', style: 'cursor:pointer' }, h('input', { type: 'checkbox', checked: (this.audio.listen ?? localStorage.getItem('resonance.audioListen') === '1'), onchange: (e) => this.audio.setListen(e.target.checked) }), 'Listen to the input (microphone / line in) on the output');
+    // Windows: how the finished window reaches the screen (see electron/main.js); used from the next start
+    let gfx = null;
+    if (native?.gfxGet) {
+      const g = await native.gfxGet(), note = h('div', { class: 'hint warn' }, g.mode !== g.active ? 'Restart Resonance to use this.' : '');
+      gfx = h('div', { class: 'sec-body' }, h('b', {}, 'Window drawing (Windows)'),
+        field('Mode', select([['safe', 'Steady (recommended)'], ['direct', 'Direct (as before 0.8.4)']], g.mode, (v) => { native.gfxSet(v); note.textContent = v !== g.active ? 'Restart Resonance to use this.' : ''; })), note,
+        h('div', { class: 'hint' }, 'Steady: made to stop the half-second freezes when another window, a Windows pop-up or a screen recorder is over Resonance. If the picture flickers or gets slower with it, choose Direct.'));
+    }
     const r = this.renderer;
     const gpuHint = h('div', { class: 'hint' + (r.gpuSoftware || r.gpuIntegrated ? ' warn' : '') }, 'GPU: ' + r.gpu +
       (r.gpuSoftware ? ' — SOFTWARE rendering! Update your graphics driver.' : r.gpuIntegrated ? ' — integrated graphics. On a laptop with NVIDIA/AMD: Windows Settings → System → Display → Graphics → Resonance → High performance, then restart.' : ''));
@@ -2250,6 +2261,9 @@ class App {
           field('Output size' + (p.mapping.screens.length > 1 ? ' · ' + p.mapping.screen.name : ''), outSel), h('div', { class: 'hint' }, 'Pixel size of the advanced output after mapping: the right view of Mapping, the output window and the projector. E.g. a 3840 × 1080 output for two projectors from a 1920 × 1080 composition. More screens: Advanced Output.'),
           field('Frame rate limit', capSel), h('div', { class: 'hint' }, 'Frames above this are never rendered: less GPU/CPU load, cooler laptop, smoother UI.'),
           field('Render quality', qSel), h('div', { class: 'hint' }, 'Internal resolution of layers and nodes. 150% / 200% render bigger and scale down: smooth, anti-aliased lines and particles (needs a strong GPU). Lower = faster; the output stays at full resolution.'), gpuHint),
+        h('div', { class: 'sec-body' }, h('b', {}, 'Interface colours'), field('Interface', themePicker('ui')), field('Effects', themePicker('fx')),
+          h('div', { class: 'hint' }, 'Interface: buttons that are on and sliders. Effects: the effect cards. Kept on this computer.')),
+        gfx,
         h('div', { class: 'sec-body' }, h('b', {}, 'Audio in / out'), field('Audio in', inSel), field('Audio out', audOut), listen,
           h('div', { class: 'hint' }, 'Audio in: what the visuals react to (also in the audio bar). Audio out: where you hear audio files, timecode songs and the input when Listen is on.' + (canOut ? '' : ' Choosing the output needs a newer app build.'))),
         h('div', { class: 'sec-body' }, h('b', {}, 'Audio bands (Hz)'),

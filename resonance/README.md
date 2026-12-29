@@ -282,6 +282,9 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Naujas testinis vaizdas: logotipas, pavadinimas, dydis, santykis, laikas, tinklelis ir bėgančios „scan“ linijos; prisitaiko prie bet kokio dydžio ir rodomas visai kompozicijai, kiekvienam slice arba kiekvienam ekranui
 - Advanced Output: galima pažymėti kelis slices iš karto (Ctrl / Shift + paspaudimas, rėmelis iš tuščios vietos, Ctrl+A) ir juos kartu tempti, kopijuoti, trinti, keisti nustatymus ar pervadinti (F2). Kopijos vadinasi „Slice 2 (1)“, „Slice 2 (2)“
 - Knobai: paspaudus tuščią knobą (arba dešinys klavišas → Assign parameter) paryškėja visi parametrai, paspausk norimą ir jis priskiriamas. Tinka efektai, generatoriai, nodes, sluoksnio ir „master“ parametrai
+- Efektų kortelės spalvotos (pradžioje žydros), o slankiklių rankenėlė yra vertikalus brūkšnys
+- Settings → Interface colours: atskira spalva mygtukams su slankikliais ir atskira efektų kortelėms
+- Settings → Window drawing (tik Windows): „Steady“ skirtas panaikinti strigimus, kai virš programos yra kitas langas; „Direct“ grąžina senąjį būdą
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**
