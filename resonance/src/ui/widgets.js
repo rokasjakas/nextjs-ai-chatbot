@@ -136,9 +136,9 @@ function buildControl(p, app, opts) {
       const v = p.value, c = p.current;
       if (v !== lastV) {
         const n = Math.min(1, Math.max(0, p.normalized));
-        // the handle stays inside the track: its centre runs from 8 px to (width − 8 px)
-        fill.style.width = `calc(${(n * 100).toFixed(2)}% + ${(8 - n * 16).toFixed(2)}px)`;
-        dot.style.left = `calc(${(n * 100).toFixed(2)}% - ${(n * 16).toFixed(2)}px)`;
+        // the handle (a 4 px line) stays inside the track
+        fill.style.width = `calc(${(n * 100).toFixed(2)}% + ${(2 - n * 4).toFixed(2)}px)`;
+        dot.style.left = `calc(${(n * 100).toFixed(2)}% - ${(n * 4).toFixed(2)}px)`;
         val.textContent = opts.fmt ? opts.fmt(v) : fmt(p, v); lastV = v; }
       if (opts.bg) { const g = opts.bg(); if (g !== lastBg) { track.style.background = g; lastBg = g; } }
       const modded = p.mod.src !== 'none';
@@ -673,7 +673,7 @@ function colorControl(p, app, opts) {
         rows.push(h('div', { class: 'param' }, h('span', { class: 'pl' }, sat && bright ? 'Saturation ↔ · Brightness ↕' : sat ? 'Saturation ↔' : 'Brightness ↕'), h('span'), wrap));
       }
       const hb = h('div', { class: 'cc-hue' });
-      const hm = h('i', { class: 'cc-mark' });
+      const hm = h('i', { class: 'cc-mark line' });
       liveEl(hm, () => { const [a, b2, v] = getHSV(false); hm.style.left = (a * 100) + '%'; hm.style.top = '50%'; hm.style.background = css(hsv2rgb(a, 1, 1)); });
       drag2(hb, (x) => { p.set(Math.min(0.9999, x)); opts.onchange?.(); });
       rows.push(h('div', { class: 'param' }, h('span', { class: 'pl' }, 'Hue'), h('span'), h('div', { class: 'cc-pickwrap' }, hb, hm)));

@@ -1,6 +1,8 @@
 // What every update did: shown in Settings → UPDATES. The newest version comes first; add one entry per release.
 // a = added, c = changed / improved, f = fixed
 export const CHANGELOG = [
+  { v: '0.8.3', d: '2026-12-29',
+    c: ['Effects stand out from the rest: a light header and a lighter card (switched off = darker)', 'Sliders have a vertical line instead of a round handle, everywhere'] },
   { v: '0.8.2', d: '2026-12-29',
     a: ['Effect knobs: click an empty knob (or right-click → Assign parameter), then click any parameter on the screen, as in MIDI MAP. The list is still there',
       'A knob can also move generator, node, layer, patch node and master parameters, not only effects'],
