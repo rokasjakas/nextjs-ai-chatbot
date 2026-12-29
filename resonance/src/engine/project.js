@@ -1,6 +1,6 @@
 import { newTimecode, timecodeJSON } from './timecode.js';
 // Project state: layers, master, mapping, scenes. Serialization + scene recall with crossfade.
-import { Deck, Effect } from './layers.js';
+import { Deck, Effect, clipLabel } from './layers.js';
 import { EFFECT_MAP } from './effects.js';
 import { makeParams, paramsToJSON } from './params.js';
 import { Mapping } from './mapping.js';
@@ -166,20 +166,47 @@ export class Project {
 
   // every effect the knobs can reach: layer effects + node effects (kind 'layer') or global effects ('global')
   // (layer effects: only those of the layer that is open, every layer has its own knobs)
-  *knobEffects(kind, D = this.focusDeck) {
+  *knobFx(kind, D = this.focusDeck) {
     if (kind === 'global') { for (const fx of this.masterEffects) yield { fx, where: 'Global' }; for (const fx of this.mapping.effects) yield { fx, where: 'Slices' }; return; }
     if (D) {
       for (const fx of D.effects) yield { fx, where: D.name };
       for (const ch of D.channels) for (const fx of ch.effects) yield { fx, where: D.name + ' › ' + ch.name };
     }
   }
-  // the parameter a knob slot points at (null when its effect was removed)
+  // the other things a knob can move, in the shape of an effect: { fx: { id, params, def: { name } }, where }. The id says what it is:
+  // M: master, L:<layer> its transform, N:<node> its transform, S:<node> its generator / video, F:<node> the patch faders, P:<node>:<n> a patch node
+  *knobParts(kind, D = this.focusDeck) {
+    const part = (id, name, params, where) => ({ fx: { id, params, enabled: true, def: { name } }, where });
+    if (kind === 'global') { yield part('M:', 'Master', this.master, 'Global'); return; }
+    if (!D) return;
+    yield part('L:' + D.tid, 'Layer', D.params, D.name);
+    for (const ch of D.channels) {
+      const w = D.name + ' › ' + ch.name;
+      if (ch.sourceParams) yield part('S:' + ch.tid, clipLabel(ch.clip) || 'Source', ch.sourceParams, w);
+      yield part('N:' + ch.tid, 'Node', ch.params, w);
+      if (ch.patch) {
+        yield part('F:' + ch.tid, 'Faders', Object.fromEntries(ch.patch.faders.map((F, i) => [i, F.param])), w);
+        for (const n of ch.patch.nodes.values()) yield part(`P:${ch.tid}:${n.id}`, n.label, n.params, w);
+      }
+    }
+  }
+  *knobEffects(kind, D = this.focusDeck) { yield* this.knobParts(kind, D); yield* this.knobFx(kind, D); }
+  // the parameter a knob slot points at (null when its effect was removed): the open layer first, then global, then the other layers
   knobTarget(slot) {
     if (!slot) return null;
-    for (const kind of ['layer', 'global']) for (const e of this.knobEffects(kind)) {
-      if (e.fx.id === slot.fx) { const [k, sub] = slot.k.split('>'); let p = e.fx.params[k]; if (p && sub) p = p[sub]; return p ? { p, fx: e.fx, where: e.where } : null; }  // 'rotate>spd' = its speed slider
-    }
-    return null;
+    const part = slot.fx.includes(':'), look = (kind, D) => {
+      for (const e of part ? this.knobParts(kind, D) : this.knobFx(kind, D)) if (e.fx.id === slot.fx) { const [k, sub] = slot.k.split('>'); let p = e.fx.params[k]; if (p && sub) p = p[sub]; return p ? { p, fx: e.fx, where: e.where } : null; }  // 'rotate>spd' = its speed slider
+      return undefined;
+    };
+    const D = this.focusDeck; let t = look('layer', D); if (t === undefined) t = look('global');
+    if (t === undefined) for (const o of this.layers) if (o !== D && (t = look('layer', o)) !== undefined) break;
+    return t || null;
+  }
+  // the knob slot for a parameter (null: a knob cannot move it)
+  knobRef(p) {
+    const look = (kind, D) => { for (const { fx } of this.knobEffects(kind, D)) for (const k in fx.params) { const q = fx.params[k]; if (q === p) return { fx: fx.id, k }; for (const s of ['spd', 'vSat', 'vBright']) if (q[s] === p) return { fx: fx.id, k: k + '>' + s }; } return null; };
+    const D = this.focusDeck; let r = look('layer', D) || look('global'); for (const o of this.layers) if (!r && o !== D) r = look('layer', o);
+    return r;
   }
   get focusDeck() { return this.layers.find((d) => d.uid === this.focusUid) || this.layers[0] || null; }
   // Layer Effects groups are kept in the layer itself (Deck.knobs), Global Effects groups in the show. Shows from
@@ -189,7 +216,7 @@ export class Project {
     if (KNOB_GROUPS[g].kind === 'global') return old;
     if (!D) return null;
     if (D.knobs) return D.knobs[g]?.[pg]?.[i] || null;
-    if (old) for (const e of this.knobEffects('layer', D)) if (e.fx.id === old.fx) return old;
+    if (old) for (const e of this.knobFx('layer', D)) if (e.fx.id === old.fx) return old;
     return null;
   }
   setKnobSlot(i, v) {

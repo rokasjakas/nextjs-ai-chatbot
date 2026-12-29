@@ -281,6 +281,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Efektai „Slice Chase“ ir „Slice Bump“: slices užsidega pagal muziką, raštą arba nupieštą „Step grid“; slice mygtukus galima priskirti MIDI / klavišams. Efektas „Water Reflection“: ežeras, šlapia gatvė, lietus, banguotas stiklas. Visi dedami ant node, sluoksnio, globaliai arba tik ant slices
 - Naujas testinis vaizdas: logotipas, pavadinimas, dydis, santykis, laikas, tinklelis ir bėgančios „scan“ linijos; prisitaiko prie bet kokio dydžio ir rodomas visai kompozicijai, kiekvienam slice arba kiekvienam ekranui
 - Advanced Output: galima pažymėti kelis slices iš karto (Ctrl / Shift + paspaudimas, rėmelis iš tuščios vietos, Ctrl+A) ir juos kartu tempti, kopijuoti, trinti, keisti nustatymus ar pervadinti (F2). Kopijos vadinasi „Slice 2 (1)“, „Slice 2 (2)“
+- Knobai: paspaudus tuščią knobą (arba dešinys klavišas → Assign parameter) paryškėja visi parametrai, paspausk norimą ir jis priskiriamas. Tinka efektai, generatoriai, nodes, sluoksnio ir „master“ parametrai
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

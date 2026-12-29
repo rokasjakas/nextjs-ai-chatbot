@@ -1,6 +1,10 @@
 // What every update did: shown in Settings → UPDATES. The newest version comes first; add one entry per release.
 // a = added, c = changed / improved, f = fixed
 export const CHANGELOG = [
+  { v: '0.8.2', d: '2026-12-29',
+    a: ['Effect knobs: click an empty knob (or right-click → Assign parameter), then click any parameter on the screen, as in MIDI MAP. The list is still there',
+      'A knob can also move generator, node, layer, patch node and master parameters, not only effects'],
+    c: ['A duplicated layer keeps its knobs for global parameters too'] },
   { v: '0.8.1', d: '2026-12-29',
     a: ['Advanced Output: choose several slices at once (Ctrl / Shift + click, a frame drawn from an empty place, Ctrl + A) and move, copy, delete, switch or set them together',
       'Rename all the chosen slices at once (F2): "Wall" gives Wall (1), Wall (2) ..., "Wall #" gives Wall 1, Wall 2 ...'],

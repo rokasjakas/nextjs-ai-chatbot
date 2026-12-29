@@ -1,6 +1,6 @@
 // Effect knobs: 16 knobs between the node faders and the bump buttons.
-// 4 groups (Layer Effects 1 / 2, Global Effects 1 / 2) × 4 pages. Click an empty knob (or right-click) to assign
-// any parameter of an effect: the open layer's effects (every layer has its own set), or the global effects.
+// 4 groups (Layer Effects 1 / 2, Global Effects 1 / 2) × 4 pages. Click an empty knob (or right-click), then click any
+// parameter on the screen (as in MIDI MAP), or choose it from the list. Every layer has its own set in the layer groups.
 import { h, liveEl, openPopover, closePopover, openModPopover } from './widgets.js';
 import { KNOB_GROUPS, KNOB_PAGES, KNOB_COUNT } from '../engine/project.js';
 
@@ -60,7 +60,8 @@ function knob(app, i, rerender) {
   const dot = document.createElementNS(ns, 'line'); dot.setAttribute('class', 'kn-dot'); svg.append(dot);
   const name = h('div', { class: 'kn-name' }), where = h('div', { class: 'kn-where' }), val = h('div', { class: 'kn-val' });
   const aud = h('button', { class: 'small kn-aud', title: 'Audio react: the music moves this parameter (ON / OFF) · right-click = source / amount' }, '♪');
-  const el = h('div', { class: 'kn' }, aud, svg, val, name, where);
+  const el = h('div', { class: 'kn' + (pick?.i === i ? ' picking' : '') }, aud, svg, val, name, where);
+  el._knob = i;
   aud.addEventListener('pointerdown', (e) => e.stopPropagation());
   aud.onclick = (e) => {
     e.stopPropagation();
@@ -117,7 +118,7 @@ function knob(app, i, rerender) {
     p.setNormalized(Math.min(1, Math.max(0, p.normalized + dy / (e.shiftKey ? 1500 : 160))));
   });
   el.addEventListener('pointerup', () => {
-    if (drag && moved < 3 && !target()) assignMenu(app, el, i, rerender);
+    if (drag && moved < 3 && !target()) startPick(app, i);
     drag = false;
   });
   el.addEventListener('wheel', (e) => {
@@ -133,7 +134,8 @@ function knob(app, i, rerender) {
     openPopover(el, (pop) => {
       pop.append(h('div', { style: 'font-weight:700' }, 'Knob ' + (i + 1)));
       const item = (label, fn) => h('div', { class: 'fx-item', onclick: () => { closePopover(); fn(); } }, h('span', { class: 'n' }, label));
-      pop.append(item(t ? 'Change parameter…' : 'Assign parameter…', () => assignMenu(app, el, i, rerender)));
+      pop.append(item(t ? 'Change parameter…' : 'Assign parameter…', () => startPick(app, i)));
+      pop.append(item('Choose from the list…', () => assignMenu(app, el, i, rerender)));
       if (t) pop.append(item('Clear this knob', () => { setSlot(app, i, null); rerender(); }));
       const kt = app.cmap?.knob(i);
       if (kt) {
@@ -146,6 +148,35 @@ function knob(app, i, rerender) {
   if (kt) app.cmap.bind(el, kt);
   return el;
 }
+
+// a knob waits for its parameter: every parameter on the screen lights up, the clicked one goes onto the knob.
+// Everything else stays usable, so another layer, node or page can be opened first. Another knob: that one waits instead.
+let pick = null, eat = false;
+export function startPick(app, i) {
+  closePopover(); if (app.cmap?.mode) app.cmap.setMode(app.cmap.mode);
+  stopPick(); pick = { app, i };
+  document.body.classList.add('map-knob');
+  const list = h('button', {}, 'From the list…'), no = h('button', {}, 'Cancel');
+  list.onclick = () => { const k = pick.i; stopPick(); const el = [...document.querySelectorAll('.kn')].find((x) => x._knob === k); if (el) assignMenu(app, el, k, () => renderKnobs(app)); };
+  no.onclick = () => stopPick();
+  pick.bar = h('div', { class: 'kn-bar' }, h('b', {}, 'KNOB ' + (i + 1)), h('span', {}, 'Click the parameter this knob should move'), list, no);
+  document.body.append(pick.bar); mark();
+}
+function mark() { for (const k of document.querySelectorAll('.kn')) k.classList.toggle('picking', pick?.i === k._knob); }
+function stopPick() { if (!pick) return; pick.bar.remove(); pick = null; document.body.classList.remove('map-knob'); mark(); }
+document.addEventListener('pointerdown', (e) => {
+  eat = false; if (!pick || e.button) return;
+  const app = pick.app, kn = e.target.closest?.('.kn'), el = e.target.closest?.('.p-ctl');
+  if (!kn && !el) return;
+  e.preventDefault(); e.stopPropagation(); eat = true;
+  if (kn) { startPick(app, kn._knob); return; }
+  const ref = app.project.knobRef(el._param);
+  if (!ref) { app.toast('A knob cannot move this one'); return; }
+  const i = pick.i; setSlot(app, i, ref); stopPick(); renderKnobs(app);
+  const t = app.project.knobTarget(ref); app.toast(`Knob ${i + 1} → ${t ? t.fx.def.name + ' · ' + t.p.label : el._param.label}`);
+}, true);
+for (const ev of ['mousedown', 'pointerup', 'mouseup', 'click', 'dblclick']) document.addEventListener(ev, (e) => { if (eat) { e.preventDefault(); e.stopPropagation(); } }, true);
+window.addEventListener('keydown', (e) => { if (pick && e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); stopPick(); } }, true);
 
 function setSlot(app, i, v) {
   app.project.setKnobSlot(i, v);
@@ -167,7 +198,7 @@ function assignMenu(app, anchor, i, rerender) {
     let lastWhere = null;
     for (const { fx, where } of list) {
       if (where !== lastWhere) { box.append(h('div', { class: 'kn-sec' }, where)); lastWhere = where; }
-      const keys = Object.keys(fx.params).flatMap((k) => (fx.params[k].spd ? [k, k + '>spd'] : [k]));
+      const keys = Object.keys(fx.params).flatMap((k) => [k, ...['spd'].filter((s) => fx.params[k].spd).map((s) => k + '>' + s)]);
       const fill = h('button', { class: 'small', title: 'Put all its parameters on this knob and the next ones' }, 'fill →');
       fill.onclick = (e) => {
         e.stopPropagation();

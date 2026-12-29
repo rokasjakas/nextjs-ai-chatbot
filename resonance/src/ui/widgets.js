@@ -71,6 +71,11 @@ export function openPopover(anchor, build) {
 
 // Param slider with modulation + MIDI learn
 export function paramControl(p, app, opts = {}) {
+  const el = buildControl(p, app, opts);
+  if (!opts.noMod) { el._param = p; el.classList.add('p-ctl'); }   // (a knob can be put on it: click it while a knob waits for a parameter)
+  return el;
+}
+function buildControl(p, app, opts) {
   if (p.colorOf && !opts.inColor) return h('span', { style: 'display:none' }); // shown inside its colour control
   if (p.color && !opts.inColor) return colorControl(p, app, opts);
   if (p.spd && !opts.noSpd) return h('div', { class: 'param-pair' }, paramControl(p, app, { ...opts, noSpd: true }), paramControl(p.spd, app, opts));
@@ -499,6 +504,7 @@ export function vFader(p, app, live) {
   track.addEventListener('dblclick', () => p.set(p.default));
   track.addEventListener('contextmenu', (e) => learnMenu(e, p, app));
   app.cmap.bind(el, app.cmap.param(p));
+  el._param = p; el.classList.add('p-ctl');
   return el;
 }
 

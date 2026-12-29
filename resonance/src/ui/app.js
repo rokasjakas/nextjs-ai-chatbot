@@ -1418,10 +1418,10 @@ class App {
         j.channels.forEach((c) => { delete c.selKey; delete c.selMidi; });
         // the copy's effects are new effects, its knobs point at them
         const ids = new Map();
-        const noIds = (o) => { delete o.tid; o.effects?.forEach((e) => { const id = 'e' + Math.random().toString(36).slice(2, 12); ids.set(e.id, id); e.id = id; }); o.channels?.forEach(noIds); };
+        const noIds = (o) => { if (o.tid) { const id = o.tid[0] + Math.random().toString(36).slice(2, 12); ids.set(o.tid, id); o.tid = id; } o.effects?.forEach((e) => { const id = 'e' + Math.random().toString(36).slice(2, 12); ids.set(e.id, id); e.id = id; }); o.channels?.forEach(noIds); };
         j.knobs = [0, 1].map((g) => P.knobs.slots[g].map((pg, p) => pg.map((_, k) => { const s = P.knobSlot(k, g, p, D); return s && { ...s }; })));
         noIds(j);
-        for (const g of j.knobs) for (const pg of g) pg.forEach((s, k) => { if (s) pg[k] = ids.has(s.fx) ? { fx: ids.get(s.fx), k: s.k } : null; });
+        for (const g of j.knobs) for (const pg of g) pg.forEach((s, k) => { if (!s) return; const a = s.fx.split(':'), at = a.length > 1 ? 1 : 0; if (ids.has(a[at])) pg[k] = { fx: a.map((x, n) => (n === at ? ids.get(x) : x)).join(':'), k: s.k }; });   // (master, global effects: the same ones)
         const c = new Deck(j);
         c.name = D.name + ' copy';
         layers.splice(idx, 0, c);
