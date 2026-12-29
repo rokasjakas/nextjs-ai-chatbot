@@ -430,8 +430,9 @@ class App {
       parts.push(seg('RAM', (s.ramUsed / s.ramTotal) * 100, `${gb(s.ramUsed)}/${gb(s.ramTotal)} GB`));
       if (s.gpu !== null) parts.push(seg('GPU', s.gpu, s.vram ? `${gb(s.vram)} GB` : ''));
       el.innerHTML = parts.join(' · ');
+      if (s.gpuCards) perf.load = 'GPU load per card (whole PC / Resonance): ' + s.gpuCards.map((c) => `${c.load}% / ${c.app}%`).join(' · ') + ` · window ${innerWidth}x${innerHeight} at ${devicePixelRatio} · quality ${this.quality}, ${Math.round(this.renderer.scale * 100)}% · limit ${this.fpsCap} fps`;
       el.title = `CPU: whole PC (${s.cores} threads) · Resonance ${Math.round(s.appCpu)}%\nRAM: whole PC · Resonance ${gb(s.appMem)} GB` +
-        (s.gpu !== null ? `\nGPU: 3D load of the graphics card${s.vram ? ' · video memory in use ' + gb(s.vram) + ' GB' : ''}` : native?.mac ? '' : '\nGPU: reading the graphics card counters (Windows)…');
+        (s.gpu !== null ? `\nGPU: 3D load of the graphics card Resonance uses the most · Resonance ${Math.round(s.gpuApp)}%, other programs ${Math.round(Math.max(0, s.gpu - s.gpuApp))}%${s.vram ? ' · video memory in use ' + gb(s.vram) + ' GB' : ''}` : native?.mac ? '' : '\nGPU: reading the graphics card counters (Windows)…');
     }).catch(() => {}).finally(() => { this._sysBusy = false; });
   }
 

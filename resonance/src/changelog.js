@@ -1,6 +1,9 @@
 // What every update did: shown in Settings → UPDATES. The newest version comes first; add one entry per release.
 // a = added, c = changed / improved, f = fixed
 export const CHANGELOG = [
+  { v: '0.8.6', d: '2026-12-29',
+    c: ['Less work for the graphics card: with the monitor on COMPOSITION or INPUT, the output (slices and their effects) is only drawn while an output window or NDI uses it'],
+    f: ['The GPU load at the top added up both graphics cards of a laptop: it now shows the card Resonance uses; point at it to see how much of it is Resonance'] },
   { v: '0.8.5', d: '2026-12-29',
     a: ['Node settings → NODE SLICES: a node inside one slice, the same picture in several slices, or once over a group of slices; it takes the size of the slice'],
     f: ['The COMPOSITION / INPUT monitor (added in 0.7.0) copied the picture 30 times a second, which could make everything stutter while the fps looked fine: it now shows the picture itself', 'The window drawing of 0.8.4 made it worse on some Windows laptops: back to the way it was', 'Resonance opens over the whole screen again'] },

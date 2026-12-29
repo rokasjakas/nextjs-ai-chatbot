@@ -337,20 +337,32 @@ function macRam() {
     const used = (n('Pages active') + n('Pages wired down') + n('Pages occupied by compressor')) * page; if (used > 0) macUsed = used;
   });
 }
+// one line of the reader: "<video memory>|pid_12_luid_0x0_0xC5D5_phys_0_eng_0_engtype_3D=14;..." -> the load of every graphics card on
+// its own (a laptop has two; their loads must not be added up) and how much of it is Resonance
+function gpuLine(l, mine = null) {
+  const k = l.indexOf('|'); if (k < 0) return null;
+  let own = mine; if (!own) { try { own = new Set(app.getAppMetrics().map((m) => m.pid)); } catch (_) { own = new Set(); } }
+  const cards = new Map();
+  for (const x of l.slice(k + 1).split(';')) {
+    const r = /pid_(\d+)_luid_(\w+?)_phys_(\d+).*=(\d+)\s*$/.exec(x); if (!r) continue;
+    const c = cards.get(r[2] + r[3]) || { load: 0, app: 0 }; cards.set(r[2] + r[3], c); c.load += +r[4]; if (own.has(+r[1])) c.app += +r[4];
+  }
+  const list = [...cards.values()].map((c) => ({ load: Math.min(100, c.load), app: Math.min(100, c.app) })).sort((a, b) => b.app - a.app || b.load - a.load), vram = parseFloat(l.slice(0, k));
+  return { load: list[0]?.load || 0, app: list[0]?.app || 0, cards: list, vram: Number.isFinite(vram) ? vram : null };
+}
 function gpuStart() {
   if (gpuProc || process.platform !== 'win32') return;
   const ps = "$ErrorActionPreference='SilentlyContinue'; while($true){ " +
-    "$e = Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine | Where-Object { $_.Name -like '*engtype_3D' }; " +
-    "$u = ($e | Measure-Object -Property UtilizationPercentage -Sum).Sum; " +
+    "$u = (Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine | Where-Object { $_.UtilizationPercentage -gt 0 -and $_.Name -like '*engtype_3D' } | ForEach-Object { $_.Name + '=' + $_.UtilizationPercentage }) -join ';'; " +
     "$m = (Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUAdapterMemory | Measure-Object -Property DedicatedUsage -Sum).Sum; " +
-    "[Console]::Out.WriteLine(\"$u $m\"); [Console]::Out.Flush(); Start-Sleep -Milliseconds 900 }";
+    "[Console]::Out.WriteLine(\"$m|$u\"); [Console]::Out.Flush(); Start-Sleep -Milliseconds 900 }";
   try {
     gpuProc = require('child_process').spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', ps], { windowsHide: true });
     let buf = '';
     gpuProc.stdout.on('data', (d) => {
       buf += d.toString();
       const lines = buf.split(/\r?\n/); buf = lines.pop();
-      for (const l of lines) { const [u, m] = l.trim().split(/\s+/).map(Number); if (Number.isFinite(u)) gpuStat = { load: Math.min(100, u), vram: Number.isFinite(m) ? m : null, t: Date.now() }; }
+      for (const l of lines) { const g = gpuLine(l); if (g) gpuStat = { ...g, t: Date.now() }; }
     });
     gpuProc.on('exit', () => { gpuProc = null; });
     gpuProc.on('error', () => { gpuProc = null; });
@@ -365,7 +377,7 @@ ipcMain.handle('sys:stats', () => {
   return {
     cpu: cpuLoad(), cores: os.cpus().length, appCpu: appCpu / Math.max(1, os.cpus().length),
     ramUsed: macUsed ?? os.totalmem() - os.freemem(), ramTotal: os.totalmem(), appMem: appMem * 1024,
-    gpu: g ? g.load : null, vram: g ? g.vram : null,
+    gpu: g ? g.load : null, gpuApp: g ? g.app : null, gpuCards: g ? g.cards : null, vram: g ? g.vram : null,
   };
 });
 

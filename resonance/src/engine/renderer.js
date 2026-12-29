@@ -542,6 +542,33 @@ export class Renderer {
 
     // 4. mapping
     const mk0 = pBegin('output mapping');
+    // (nothing is mapped while the monitor shows the mix and no output window or NDI takes the output: less work for the GPU)
+    if (!this.monDirect || this.ndi.enabled) this.mapOutputs(state, acc, a, m, now);
+
+    // 5. present: every screen on its part of the canvas
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if (this.monDirect) {   // the monitor shows the mix before the mapping and nothing else needs the canvas
+      gl.viewport(0, 0, this.cw, this.ch);
+      this.copyP.use().tex('uTex', 0, acc.tex).f1('uFlip', 0);
+      this.quad.draw();
+    } else if (state.mapping.screens.length > 1) { gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); }
+    if (!this.monDirect) for (const o of this.outs.values()) {
+      if (o.over) continue;
+      gl.viewport(o.x, this.ch - o.y - o.h, o.w, o.h);
+      this.copyP.use().tex('uTex', 0, o.fbo.tex).f1('uFlip', 0);
+      this.quad.draw();
+    }
+
+    pEnd(mk0);
+    // 6. NDI
+    const nk = pBegin('NDI send');
+    if (this.ndi.enabled) state.mapping.screens.forEach((sc, i) => { if (sc.ndi && sc.enabled) this.ndiStep(now, sc.id, i); });
+    pEnd(nk);
+  }
+
+  // the mix -> effects on the slices -> the slices of every screen, into the screens' own pictures
+  mapOutputs(state, acc, a, m, now) {
+    const gl = this.gl, { master } = state;
     let source = acc.tex;
     // effects on the slices: on a copy, the composition itself stays as it is
     const sfx = state.mapping.effects;
@@ -602,26 +629,6 @@ export class Renderer {
     }
 
     if (test) this.card.end();
-
-    // 5. present: every screen on its part of the canvas
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    if (this.monDirect) {   // the monitor shows the mix before the mapping and nothing else needs the canvas
-      gl.viewport(0, 0, this.cw, this.ch);
-      this.copyP.use().tex('uTex', 0, acc.tex).f1('uFlip', 0);
-      this.quad.draw();
-    } else if (state.mapping.screens.length > 1) { gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); }
-    if (!this.monDirect) for (const o of this.outs.values()) {
-      if (o.over) continue;
-      gl.viewport(o.x, this.ch - o.y - o.h, o.w, o.h);
-      this.copyP.use().tex('uTex', 0, o.fbo.tex).f1('uFlip', 0);
-      this.quad.draw();
-    }
-
-    pEnd(mk0);
-    // 6. NDI
-    const nk = pBegin('NDI send');
-    if (this.ndi.enabled) state.mapping.screens.forEach((sc, i) => { if (sc.ndi && sc.enabled) this.ndiStep(now, sc.id, i); });
-    pEnd(nk);
   }
 
   // layer list previews: a small, low-quality picture of each layer that has its preview on. A layer that is
