@@ -294,6 +294,8 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - **Lit Equations (light and lines)** – 11 scenų iš plonų linijų (stulpai, mazgas, tunelis, gardelė, išlenkta šviesa...), kurias apšviečia keliaujantis šviesos taškas; kampe rodoma scenos formulė (galima išjungti)
 - **Wind Fur** – ilgas minkštas kailis iš viršaus: gūsiai pagal ritmą jį praskiria ir priploja, vėjas stiprėja nuo boso
 - **Mazgų peržiūra iš karto** – užvedus pelę ant generatoriaus sąraše paveikslėlis pasirodo iškart, o gyvas vaizdas jį pakeičia, kai pasileidžia
+- **Micro Colonies** juda sklandžiai (trūkčiojantis „Jumpy film“ dabar išjungtas), nauji kadrai kas 4 taktus
+- Settings → Window drawing → **Pop-ups over the window** (tik Windows): jei vaizdas stringa, kai virš programos iššoka kitas langas, programa pati perjungia lango rodymo būdą
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

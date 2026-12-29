@@ -1,6 +1,8 @@
 // What every update did: shown in Settings → UPDATES. The newest version comes first; add one entry per release.
 // a = added, c = changed / improved, f = fixed
 export const CHANGELOG = [
+  { v: '0.9.2', d: '2026-12-29', a: ['Settings → Window drawing (Windows) → Pop-ups over the window: Auto notices repeated half-second freezes and changes how Windows shows the window, without a restart; the Performance report says when'],
+    f: ['Micro Colonies moves smoothly: "Jumpy film" is now off to begin with (also in saved shows), the swelling is softer and new shots come every 4 beats', 'Windows: a pop-up or another window over Resonance no longer counts as covering it'] },
   { v: '0.9.1', d: '2026-12-29', a: [
     'Generator "Living Folds (macro lens)": a skin of fibres that pinches into fans and petals; the bass opens the folds, highs flare the light, every 4 beats they flow elsewhere',
     'Generator "Lit Equations (light and lines)": 11 scenes of thin lines (poles, knot, saddle, tunnel, lattice, bent light…) lit only by a travelling point of light, with the formula in the corner',

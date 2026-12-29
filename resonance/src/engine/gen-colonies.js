@@ -55,12 +55,12 @@ class Colonies {
     const rt = Math.min(dt, 0.1);
     const snd = (key) => { const i = Math.round(prm[key]); return i >= 6 ? prm[key + '_gfx'] || 0 : [0, a.bass || 0, a.mid || 0, a.high || 0, a.level || 0, Math.exp(-(a.kickT ?? 9) / 0.2)][i] || 0; };
     const ease = (v, to, up, dn) => v + (to - v) * Math.min(1, rt * (to > v ? up : dn));
-    this.b1 = ease(this.b1, snd('band'), 26, 7); this.b2 = ease(this.b2, snd('band2'), 30, 9);
+    this.b1 = ease(this.b1, snd('band'), 11, 4); this.b2 = ease(this.b2, snd('band2'), 16, 6);
     if (this.cut.hit(Math.round(prm.change), a, rt, prm.interval)) { this.shot(prm); this.wait = 0; this.held = 0; if (Math.random() < prm.flash * 0.5) this.flash = 1; }
     if (this.zoom.hit(0, a, rt, 1)) this.streak = 1;
-    // the clock of the shot stands still and jumps, like a cut-up film
+    // Jumpy film: the clock of the shot stands still and jumps
     this.held += rt * (prm.speed ?? 1) * prm.rate; this.wait -= rt;
-    let D = this.held; if (prm.stutter > 0.01) { if (this.wait > 0) D = 0; else this.wait = Math.random() < prm.stutter ? rnd(0.03, 0.05 + 0.16 * prm.stutter) : 0; }
+    let D = this.held; if (prm.jumpy > 0.01) { if (this.wait > 0) D = 0; else this.wait = Math.random() < prm.jumpy ? rnd(0.03, 0.05 + 0.16 * prm.jumpy) : 0; }
     if (D) this.held = 0; this.t += D; this.age += D;
     this.streak *= Math.exp(-rt * 7); this.flash *= Math.exp(-rt * 9);
     const S = this.s, full = prm.amount * S.full;
@@ -81,11 +81,11 @@ export const COLONIES_GENERATOR = {
       P('fibres', 'Fibres', 0, 3, 1), P('rough', 'Fine skin', 0, 3, 1),
     ]),
     ...SEC('Shots', [
-      OPT('change', 'New shot', ['On every kick', 'Every beat', 'Every 2 beats', 'Every 4 beats', 'On a drop', 'By timer', 'Never'], 2), P('interval', 'Timer (s)', 0.2, 20, 2), P('vary', 'Shots differ', 0, 1, 1), P('stutter', 'Jumpy film', 0, 1, 0.5), P('flash', 'White flashes', 0, 1, 0.25),
+      OPT('change', 'New shot', ['On every kick', 'Every beat', 'Every 2 beats', 'Every 4 beats', 'On a drop', 'By timer', 'Never'], 3), P('interval', 'Timer (s)', 0.2, 20, 2), P('vary', 'Shots differ', 0, 1, 1), P('jumpy', 'Jumpy film', 0, 1, 0), P('flash', 'White flashes', 0, 1, 0.25),
       P('rate', 'Speed', 0, 4, 1),
     ]),
     ...SEC('Sound', [
-      OPT('band', 'Colonies swell with', SND, 1), P('react', 'How much they swell', 0, 2, 0.5), OPT('band2', 'Light flares with', SND, 3), P('react2', 'How much it flares', 0, 3, 0.8), P('streak', 'Kick pulls the picture', 0, 2, 1),
+      OPT('band', 'Colonies swell with', SND, 1), P('react', 'How much they swell', 0, 2, 0.5), OPT('band2', 'Light flares with', SND, 3), P('react2', 'How much it flares', 0, 3, 0.8), P('streak', 'Kick pulls the picture', 0, 2, 0.4),
     ]),
     ...LENS_PARAMS('Light'), { ...P('floor', 'Ground between', 0, 1, 0.08), sec: 'Light' }, ...LENS_PARAMS('Lens'), ...LENS_PARAMS('Look'),
   ],

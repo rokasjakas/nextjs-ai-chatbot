@@ -1,3 +1,4 @@
+import { Steady } from './steady.js';
 import { themeApply, themePicker } from './theme.js';
 import { AudioEngine } from '../engine/audio.js';
 import { Renderer } from '../engine/renderer.js';
@@ -34,6 +35,7 @@ import { CHANGELOG } from '../changelog.js';
 themeApply();
 const MONITORS = [['comp', 'COMPOSITION', 'The whole mix of layers and effects, before the mapping.'], ['input', 'INPUT', 'The composition with the part every mapping slice takes of it; the rest is dark.'], ['output', 'OUTPUT', 'The finished output after the mapping: what the projector gets.']];
 const native = window.resonanceNative || null;
+const steady = native?.gfxSteady ? new Steady((on) => native.gfxSteady(on)) : null; if (steady) perf.onSlow = (ms, cpu) => steady.slow(ms, cpu);
 native?.gfxGet?.().then((g) => { perf.env = `Resonance ${g.version} · window drawing: ${g.active} · cards: ${g.cards} · displays: ${g.displays}`; }).catch(() => {});
 const AUTOSAVE_KEY = 'resonance.autosave.v1';
 const LAYER_SIZES = [[3840, 2160], [2560, 1440], [1920, 1080], [1280, 720], [960, 540], [640, 360], [2160, 3840], [1080, 1920], [720, 1280], [1080, 1350], [1080, 1080], [800, 800], [512, 512], [256, 256]];
@@ -2281,6 +2283,8 @@ class App {
     if (native?.gfxGet) {
       const g = await native.gfxGet(), note = h('div', { class: 'hint warn' }, g.mode !== g.active ? 'Restart Resonance to use this.' : '');
       gfx = h('div', { class: 'sec-body' }, h('b', {}, 'Window drawing (Windows)'),
+        steady ? field('Pop-ups over the window', select([['auto', 'Auto: steady when it freezes'], ['on', 'Always steady'], ['off', 'Off']], steady.mode, (v) => { steady.mode = v; })) : null,
+        steady ? h('div', { class: 'hint' }, 'For freezes while a Windows pop-up or another program is over Resonance. Works at once, without a restart.') : null,
         field('Mode', select([['direct', 'Direct (usual)'], ['display', 'Direct, graphics card chosen by Windows'], ['safe', 'Without DirectComposition']], g.mode, (v) => { native.gfxSet(v); note.textContent = v !== g.active ? 'Restart Resonance to use this.' : ''; })), note,
         h('div', { class: 'hint' }, 'Only for when the picture stutters although the fps is high (laptops with two graphics cards): try another mode and restart. If it gets worse, go back to Direct.'));
     }

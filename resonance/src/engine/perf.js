@@ -135,6 +135,7 @@ export function frameEnd(interval) {
   if (perf.frameN % 120 === 0) for (const [k, s] of perf.stats) if (perf.frameN - s.seen > 600 && k !== '[frame]') perf.stats.delete(k);
   // a hitch: the frame took much longer than it should
   if (interval > 70 && perf.frameN > 30) {
+    if (!perf._ev.length) perf.onSlow?.(interval, Math.max(cpu, perf._cpu0 || 0));   // the gap also holds the frame before
     const top = [...perf._parts].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([l, ms]) => [l, +ms.toFixed(1)]);
     const h = { t: stamp(), ms: Math.round(interval), cpu: +cpu.toFixed(1), gpu: +F.gpu.toFixed(1), top, ev: [...perf._ev] };
     RING(perf.hitches, 80, h);
@@ -142,6 +143,7 @@ export function frameEnd(interval) {
     h.why = why + (document.hidden ? '; window hidden' : '') + (typeof document.hasFocus === 'function' && !document.hasFocus() ? '; window not focused' : '');
     line(`[HITCH] ${h.ms} ms frame — ${why}; frame CPU ${h.cpu} ms, GPU avg ${h.gpu} ms; top: ${top.map(([l, m]) => `${l} ${m}ms`).join(', ')}${h.ev.length ? '; events: ' + h.ev.join(' | ') : ''}`);
   }
+  perf._cpu0 = cpu;
   const t = now();
   if (t - lastSummary > 60000) { lastSummary = t; line('[summary] ' + summaryText(8).replace(/\n/g, ' · ')); }
   if (fileSink && perf.lines.length && t - lastFlush > 4000) flush();

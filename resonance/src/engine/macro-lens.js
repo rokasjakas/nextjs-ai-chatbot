@@ -81,7 +81,7 @@ export class MacroLens {
   // S: the shot { seed, az, el, spot, exp, gobo, foc, c, roll }, t: clock of the light, age: of the shot (s), glow / flash: brighter by, streak 0..1, setMap(program): uniforms of the map
   shoot(prm, S, { t, age, time, glow, flash, streak, floor }, quad, target, hsv, setMap) {
     const gl = this.gl, w = target.w, h = target.h, asp = w / h;
-    const pitch = 0.95 - prm.tilt * 0.4, tanF = Math.tan(0.36 - 0.06 * prm.tilt) / prm.zoom / (1 + 0.05 * prm.push * Math.min(4, age)), cam = [pitch, tanF, asp, S.roll * 0.35 * prm.roll];
+    const pitch = 0.95 - prm.tilt * 0.4, tanF = Math.tan(0.36 - 0.06 * prm.tilt) / prm.zoom / (1 + 0.05 * prm.push * 5 * (1 - Math.exp(-age / 5))), cam = [pitch, tanF, asp, S.roll * 0.35 * prm.roll];
     const az = S.az + prm.light * 6.283 + t * 0.12 * prm.lspin, el = Math.max(0.08, Math.min(1.45, S.el * (0.35 + prm.lheight * 1.3))), L = [Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el)];
     const fa = pitch - Math.atan(tanF * (S.foc + prm.focus)), foc = 1 / Math.max(0.15, Math.sin(fa));
     this.map ||= new FBO(gl, w, h, 'rgba16f'); this.view ||= new FBO(gl, w, h, 'rgba16f'); this.dof ||= new FBO(gl, w, h, 'rgba16f');

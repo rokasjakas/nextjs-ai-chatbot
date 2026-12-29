@@ -478,6 +478,8 @@ ipcMain.handle('gfx:get', async () => {
   let cards = ''; try { cards = ((await app.getGPUInfo('basic')).gpuDevice || []).map((d) => `${d.vendorId}/${d.deviceId}${d.active ? ' (in use)' : ''}`).join(', '); } catch (_) {}
   return { mode: gfxRead(), active: gfxActive, cards, version: app.getVersion(), displays: screen.getAllDisplays().map((d) => `${d.size.width}x${d.size.height} ${d.displayFrequency} Hz x${d.scaleFactor}`).join(', ') };
 });
+// a window that is not fully opaque is always put together by Windows itself (see src/ui/steady.js)
+ipcMain.handle('gfx:steady', (_e, on) => { if (mainWin && !mainWin.isDestroyed()) mainWin.setOpacity(on ? 0.996 : 1); });
 ipcMain.handle('gfx:set', (_e, mode) => gfxWrite(mode));
 // Mac: what the computer is playing (macOS 13 or newer; asks for the Screen & System Audio Recording permission)
 if (MAC) app.commandLine.appendSwitch('enable-features', 'MacLoopbackAudioForScreenShare,MacSckSystemAudioLoopbackOverride');
@@ -485,6 +487,9 @@ if (MAC) app.commandLine.appendSwitch('enable-features', 'MacLoopbackAudioForScr
 // 1000+ frames nobody sees and the screen itself only updates a few times per second.
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
+// Windows: do not work out whether other windows cover this one (a pop-up or a recorder over it must not pause the picture)
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+if (process.platform === 'win32') app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
 // one Resonance at a time: a second start (e.g. double-clicking a show) hands its file to the running window

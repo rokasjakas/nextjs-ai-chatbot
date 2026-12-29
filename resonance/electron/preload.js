@@ -42,6 +42,7 @@ contextBridge.exposeInMainWorld('resonanceNative', {
   version: () => ipcRenderer.invoke('app:version'),
   // how the window is drawn (Windows only)
   gfxGet: process.platform === 'win32' ? () => ipcRenderer.invoke('gfx:get') : null,
+  gfxSteady: process.platform === 'win32' ? (on) => ipcRenderer.invoke('gfx:steady', on) : null,
   gfxSet: (mode) => ipcRenderer.invoke('gfx:set', mode),
   sysStats: () => ipcRenderer.invoke('sys:stats'),
   perfLog: (txt) => ipcRenderer.send('perf:log', txt),
