@@ -495,6 +495,20 @@ export class Renderer {
       pEnd(k);
     }
 
+    // output monitor on COMPOSITION / INPUT: the mix before the mapping, drawn into a picture of its own. The canvas
+    // itself always ends with the finished output, because the output window shows it.
+    this._monAcc = (this._monAcc || 0) + dt;
+    if (this.monView && this._monAcc >= 1 / 30 - 0.004) {
+      this._monAcc = 0;
+      const k = pBegin('output monitor (waits for the GPU)'), v = this.monView, pw = Math.min(this.cw, v.w), ph = Math.min(this.ch, v.h);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, pw, ph);
+      this.copyP.use().tex('uTex', 0, acc.tex).f1('uFlip', 0);
+      this.quad.draw();
+      v.draw(this.canvas, this.ch - ph, pw, ph);
+      pEnd(k);
+    }
+
     // 4. mapping
     const mk0 = pBegin('output mapping');
     let source = acc.tex;

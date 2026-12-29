@@ -274,6 +274,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Spalvos: kiekviena spalva keičia tik savo detales, net kai ji balta ar pilka; mygtukas ◉ prie spalvos trumpam sumirksi tai, ką ji dažo
 - „Mac“ versija kompiuteriams su M procesoriais (Resonance-Mac-….dmg). Pirmą kartą atidarant: System Settings → Privacy & Security → Open Anyway. Atnaujinimą programa pasiūlo atsisiųsti, pati neįsidiegia
 - Nustatymuose skiltis UPDATES: ką pridėjo, pagerino ir pataisė kiekvienas atnaujinimas
+- Composition lange virš gyvo vaizdo galima pasirinkti, ką rodyti: COMPOSITION (visas miksas prieš mapping), INPUT (kurią dalį ima kiekvienas mapping slice) arba OUTPUT (galutinis vaizdas). Projektorius ir NDI visada gauna OUTPUT
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

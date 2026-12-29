@@ -686,7 +686,13 @@ body.pvw-show.mode-comp #pv-split { display: block; }
 .pv-head { position: absolute; top: 0; left: 0; right: 0; height: 22px; display: flex; white-space: nowrap; overflow: hidden; align-items: center; gap: 4px; font-size: 10px; letter-spacing: .1em; color: var(--dim); }
 .pv-head .spacer { flex: 1; }
 .pv-outhead { display: none; }
-body.pvw-show.mode-comp .pv-outhead { display: flex; }
+body.mode-comp .pv-outhead { display: flex; }
+#mon-canvas { display: none; background: #000; }
+body.mode-comp.mon-on #mon-canvas { display: block; }
+#pane-output:fullscreen #mon-canvas, #pane-output:fullscreen .pv-outhead { display: none; }
+#mon-tabs { display: flex; gap: 3px; flex: none; }
+#mon-tabs button { height: 18px; padding: 0 8px; font-size: 10px; border-radius: 3px; letter-spacing: .06em; }
+#mon-tabs button.on { background: #fff; color: #000; }
 .pv-tag { font-weight: 700; padding: 2px 6px; border-radius: 3px; background: #1a1a1a; color: var(--dim); }
 body.pvw-edit .pv-tag:not(.live) { background: #1f9d4a; color: #fff; }
 .pv-tag.live { background: #d0242b; color: #fff; }
@@ -696,7 +702,7 @@ body.pvw-edit .pv-note { display: none; }
 .pvp { width: 24px; height: 18px; padding: 0; font-size: 10px; border-radius: 3px; border: 1px solid var(--line); background: #0e0e0e; }
 .pvp.filled { background: #3a3a3a; border-color: var(--accent2); color: #fff; }
 .pvp.cur { box-shadow: 0 0 0 1px #3fdc74; }
-#pane-preview .fit, body.pvw-show.mode-comp #pane-output .fit { margin-top: 22px; }
+#pane-preview .fit, body.mode-comp #pane-output:not(:fullscreen) .fit { margin-top: 22px; }
 /* the node editor's small floating picture shows the preview while you edit in preview */
 body.mode-nodes.pvw-edit #pane-preview { display: flex !important; position: absolute; right: 22px; bottom: 22px; width: var(--cw, 380px); height: calc(var(--ch, 218px) + 22px); flex: none; z-index: 6; background: #000c; border: 1px solid #1f9d4a; border-radius: 6px; padding: 4px; }
 body.mode-nodes.pvw-edit #pane-preview .pv-head .lbl, body.mode-nodes.pvw-edit #pv-presets { display: none; }

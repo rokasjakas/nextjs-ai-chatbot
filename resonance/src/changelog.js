@@ -1,6 +1,8 @@
 // What every update did: shown in Settings → UPDATES. The newest version comes first; add one entry per release.
 // a = added, c = changed / improved, f = fixed
 export const CHANGELOG = [
+  { v: '0.7.0', d: '2026-12-29',
+    a: ['Composition page: the live monitor can show COMPOSITION (the mix before the mapping), INPUT (what every mapping slice takes of it) or OUTPUT (the finished output). The buttons can be MIDI / key mapped; the real output never changes'] },
   { v: '0.6.99', d: '2026-12-29',
     a: ['Dot Cloth generator: a cloth of lit dots with folds, which the bass tears open',
       'Slime Network, 3D figure: pick a model from the library; the network forms it, grows out of it, flows around it or comes from the sides and covers it',

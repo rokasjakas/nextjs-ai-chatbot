@@ -28,6 +28,7 @@ import { perf, perfInit, perfEvent, frameBegin, frameEnd, pBegin, pEnd, pTime, t
 
 const $ = (id) => document.getElementById(id);
 import { CHANGELOG } from '../changelog.js';
+const MONITORS = [['comp', 'COMPOSITION', 'The whole mix of layers and effects, before the mapping.'], ['input', 'INPUT', 'The composition with the part every mapping slice takes of it; the rest is dark.'], ['output', 'OUTPUT', 'The finished output after the mapping: what the projector gets.']];
 const native = window.resonanceNative || null;
 const AUTOSAVE_KEY = 'resonance.autosave.v1';
 const LAYER_SIZES = [[3840, 2160], [2560, 1440], [1920, 1080], [1280, 720], [960, 540], [640, 360], [2160, 3840], [1080, 1920], [720, 1280], [1080, 1350], [1080, 1080], [800, 800], [512, 512], [256, 256]];
@@ -275,6 +276,7 @@ class App {
       this._cpFrame = (this._cpFrame || 0) + 1;
       this.renderer.compPreview = this._cpFrame % 2 ? null : { w, h: hh, draw: (src, sy, sw, sh) => this.compCtx.drawImage(src, 0, sy, sw, sh, 0, 0, w, hh) };
     } else this.renderer.compPreview = null;
+    this.renderer.monView = this.monOn() ? this.monitorView() : null;
     // preview screen (next to the output, or floating in the node editor while editing in preview)
     const pc = $('pv-canvas');
     if (pc.offsetParent && pc.clientWidth > 4) {
@@ -1003,10 +1005,10 @@ class App {
     for (const [pane, fit] of [['pane-input', 'fit-input'], ['pane-preview', 'fit-preview'], ['pane-output', 'fit-output'], ['pane-layer', 'fit-layer']]) {
       const p = $(pane);
       if (!p.offsetParent) continue;
-      const head = pane === 'pane-preview' || pane === 'pane-layer' || (pvOn && pane === 'pane-output') ? 22 : 0;
+      const head = pane === 'pane-preview' || pane === 'pane-layer' || (this.tab === 'comp' && pane === 'pane-output' && !document.fullscreenElement) ? 22 : 0;
       const pw = p.clientWidth - (getComputedStyle(p).position === 'absolute' ? 8 : 0);
       const ph = p.clientHeight - (this.tab === 'map' ? 16 : 0) - head - (getComputedStyle(p).position === 'absolute' ? 8 : 0);
-      const a = fit === 'fit-output' ? oar : ar;
+      const a = fit === 'fit-output' && !this.monOn() ? oar : ar;
       let fw = pw, fh = pw / a;
       if (fh > ph) { fh = ph; fw = ph * a; }
       $(fit).style.width = Math.floor(fw) + 'px';
@@ -1080,6 +1082,8 @@ class App {
     this.pvShowOn = localStorage.getItem('resonance.pvShow') !== '0';
     this.pvSplit = +(localStorage.getItem('resonance.pvSplit') || 0.5);
     this.pvPreset = -1;
+    const mon = localStorage.getItem('resonance.monitor'); this.monMode = MONITORS.some((x) => x[0] === mon) ? mon : 'output';
+    document.body.classList.toggle('mon-on', this.monMode !== 'output');
     $('pv-show').onclick = () => { this.pvShowOn = !this.pvShowOn; localStorage.setItem('resonance.pvShow', this.pvShowOn ? '1' : '0'); this.pvUI(); this.layoutStage(); };
     $('pv-live').onclick = () => this.pvGo();
     $('pv-prev').onclick = () => this.pvEnter();
@@ -1191,6 +1195,49 @@ class App {
   }
   pvClear(i) { this.project.pvPresets[i] = null; if (this.pvPreset === i) this.pvPreset = -1; this.pvUI(); }
 
+  // ---- what the monitor of the Composition page shows: the mix, the mix with what every slice takes of it, or the
+  // finished output. Only the monitor changes; the output window, projector and NDI always get the output.
+  monOn() { return this.tab === 'comp' && this.monMode !== 'output' && !document.fullscreenElement; }
+  setMonitor(k) {
+    this.monMode = k; localStorage.setItem('resonance.monitor', k);
+    document.body.classList.toggle('mon-on', k !== 'output');
+    this.monUI(); this.layoutStage();
+  }
+  monUI() {
+    const box = $('mon-tabs'); box.innerHTML = '';
+    for (const [k, l, t] of MONITORS) {
+      const b = h('button', { class: this.monMode === k ? 'on' : '', title: t + ' Changes only this monitor, never the real output.', onclick: () => this.setMonitor(k) }, l);
+      this.cmap.bind(b, this.cmap.action('mon_' + k, 'Monitor: ' + l, () => this.setMonitor(k)));
+      box.append(b);
+    }
+  }
+  monitorView() {
+    const c = $('mon-canvas'), r = c.getBoundingClientRect(), k = Math.min(2, devicePixelRatio || 1), w = Math.max(16, Math.round(r.width * k)), hh = Math.max(16, Math.round(r.height * k));
+    if (c.width !== w || c.height !== hh) { c.width = w; c.height = hh; }
+    return { w, h: hh, draw: (src, sy, sw, sh) => { const g = c.getContext('2d'); g.drawImage(src, 0, sy, sw, sh, 0, 0, w, hh); if (this.monMode === 'input') this.monSlices(g, w, hh, k); } };
+  }
+  // INPUT: the parts no slice takes are dark, every slice has its outline and name
+  monSlices(g, w, hh, k) {
+    const list = this.project.mapping.slices.filter((s) => s.enabled);
+    const path = (s) => { const i = s.input, x = i.x * w, y = i.y * hh, p = new Path2D(); p.rect(x, y, i.w * w, i.h * hh); return p; };
+    const poly = (s) => { if (!(s.mask?.points?.length >= 3)) return null; const p = new Path2D(); s.mask.points.forEach(([x, y], i) => (i ? p.lineTo(x * w, y * hh) : p.moveTo(x * w, y * hh))); p.closePath(); return p; };
+    // the dark cover with the slices cut out of it
+    const c = (this._monCover ||= document.createElement('canvas')); if (c.width !== w || c.height !== hh) { c.width = w; c.height = hh; }
+    const o = c.getContext('2d'); o.globalCompositeOperation = 'source-over'; o.clearRect(0, 0, w, hh); o.fillStyle = 'rgba(0,0,0,.72)'; o.fillRect(0, 0, w, hh); o.globalCompositeOperation = 'destination-out'; o.fillStyle = '#000';
+    for (const s of list) {
+      o.save(); o.clip(path(s)); const m = poly(s);
+      if (m) { if (s.mask.invert) { const all = new Path2D(); all.rect(0, 0, w, hh); all.addPath(m); o.fill(all, 'evenodd'); } else o.fill(m); } else o.fillRect(0, 0, w, hh);
+      o.restore();
+    }
+    g.drawImage(c, 0, 0);
+    g.font = `600 ${Math.round(11 * k)}px sans-serif`; g.textBaseline = 'top'; g.lineWidth = 1.5 * k;
+    list.forEach((s, n) => {
+      const col = `hsl(${(n * 67 + 190) % 360} 90% 65%)`; g.strokeStyle = col; g.stroke(path(s)); const m = poly(s); if (m) { g.setLineDash([5 * k, 4 * k]); g.stroke(m); g.setLineDash([]); }
+      const x = Math.max(0, s.input.x) * w + 3 * k, y = Math.max(0, s.input.y) * hh + 3 * k, tw = g.measureText(s.name).width;
+      g.fillStyle = 'rgba(0,0,0,.7)'; g.fillRect(x, y, tw + 8 * k, 16 * k); g.fillStyle = col; g.fillText(s.name, x + 4 * k, y + 3 * k);
+    });
+  }
+
   pvUI() {
     const P = this.project, edit = !!P.pvLive;
     document.body.classList.toggle('pvw-show', !!this.pvShowOn);
@@ -1205,6 +1252,7 @@ class App {
     if (document.activeElement !== $('pv-fade')) $('pv-fade').value = P.pvFade;
     this.cmap.bind($('pv-live'), this.cmap.action('pvLive', 'Take preview LIVE', () => this.pvGo()));
     this.cmap.bind($('pv-prev'), this.cmap.action('pvPrev', 'Edit in PREVIEW', () => this.pvEnter()));
+    this.monUI();
     const box = $('pv-presets');
     box.innerHTML = '';
     for (let i = 0; i < PV_PRESETS; i++) {
