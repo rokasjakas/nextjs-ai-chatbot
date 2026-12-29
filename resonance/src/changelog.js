@@ -1,6 +1,15 @@
 // What every update did: shown in Settings → UPDATES. The newest version comes first; add one entry per release.
 // a = added, c = changed / improved, f = fixed
 export const CHANGELOG = [
+  { v: '0.9.1', d: '2026-12-29', a: [
+    'Generator "Living Folds (macro lens)": a skin of fibres that pinches into fans and petals; the bass opens the folds, highs flare the light, every 4 beats they flow elsewhere',
+    'Generator "Lit Equations (light and lines)": 11 scenes of thin lines (poles, knot, saddle, tunnel, lattice, bent light…) lit only by a travelling point of light, with the formula in the corner',
+    'Generator "Wind Fur": long soft fur seen from above; gusts on the beat part it and press it flat, the wind grows with the bass',
+  ], c: [
+    'Node list: a picture of the generator appears at once when the mouse is on it (it took 1.5 s and more); the live preview takes over as soon as it runs, and it is drawn small, so it is lighter',
+  ], f: [
+    'A project saved while a node preview was open could keep the invisible preview node',
+  ] },
   { v: '0.9.0', d: '2026-12-29',
     a: ['Micro Colonies generator: round crystal colonies under a macro lens. They grow out of the dark, meet and crack; new shots on the beat, real shadows, a thin band of focus, and the kick pulls the picture into streaks'] },
   { v: '0.8.9', d: '2026-12-29',

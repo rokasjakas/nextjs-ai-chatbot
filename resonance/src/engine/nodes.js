@@ -575,8 +575,8 @@ export class Patch {
     }
   }
 
-  toJSON() { return { nodes: [...this.nodes.values()].map((n) => n.toJSON()), links: this.links.map((l) => ({ ...l })), groups: this.groups.map((g) => ({ ...g, nodes: [...g.nodes] })), faders: this.faders.map((f) => f.toJSON()) }; }
-  structureKey() { return JSON.stringify([[...this.nodes.values()].map((n) => n.id + n.type), this.links]); }
+  toJSON() { return { nodes: [...this.nodes.values()].filter((n) => !n._pv).map((n) => n.toJSON()), links: this.links.map((l) => ({ ...l })), groups: this.groups.map((g) => ({ ...g, nodes: [...g.nodes] })), faders: this.faders.map((f) => f.toJSON()) }; }
+  structureKey() { return JSON.stringify([[...this.nodes.values()].filter((n) => !n._pv).map((n) => n.id + n.type), this.links]); }
   dispose() { for (const n of this.nodes.values()) n.dispose(); for (const f of this.faders) f.dispose(); }
   faderNodes(i) { return [...this.nodes.values()].filter((n) => n.fader === i); }
 }

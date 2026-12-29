@@ -290,6 +290,10 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Išvesties ekrano dydis nepriklauso nuo kompozicijos: kompozicija gali būti 5000×500, o ekranas 1920×1080, vaizdas išdėliojamas slicais. Slice mygtukai „Right proportions“ ir „1:1 pixels“ padeda jį neištemptą
 - Nodes puslapyje ant kiekvieno vaizdo node yra krumpliaratis ⚙: node galima priskirti vienam slice, keliems arba jų grupei. Krumpliaratis ant Output tai pritaiko visam patch
 - Generatorius „Micro Colonies“: kristalų kolonijos pro makro objektyvą – išauga iš tamsos, susiduria ir suskilinėja; nauji kadrai pagal ritmą, tikri šešėliai, siaura ryški juosta, kikas ištempia vaizdą spinduliais
+- **Living Folds (macro lens)** – pluoštinė oda per makro objektyvą: raukšlės susiveria į taškus, atsiveria nuo boso, šviesa blyksi nuo aukštų dažnių, kas 4 taktus raukšlės persilieja kitur
+- **Lit Equations (light and lines)** – 11 scenų iš plonų linijų (stulpai, mazgas, tunelis, gardelė, išlenkta šviesa...), kurias apšviečia keliaujantis šviesos taškas; kampe rodoma scenos formulė (galima išjungti)
+- **Wind Fur** – ilgas minkštas kailis iš viršaus: gūsiai pagal ritmą jį praskiria ir priploja, vėjas stiprėja nuo boso
+- **Mazgų peržiūra iš karto** – užvedus pelę ant generatoriaus sąraše paveikslėlis pasirodo iškart, o gyvas vaizdas jį pakeičia, kai pasileidžia
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

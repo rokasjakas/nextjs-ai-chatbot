@@ -655,9 +655,9 @@ export class NodeEditor {
           this.setMulti([n.id]);
           this.select(n.id);
         } }, d.label, showCat ? h('span', { class: 'ne-icat' }, d.cat) : null);
-        // sources (generators, shapes, noise…): hold the mouse on one for a moment to see it live
+        // sources (generators, shapes, noise…): the mouse on one shows a ready picture at once, the live one takes over when it runs
         if (d.kind === 'image' && !(d.inputs || []).length && d.cat !== 'Input' && d.type !== 'output') {
-          b.addEventListener('mouseenter', () => { clearTimeout(this._pvTimer); this._pvTimer = setTimeout(() => this.showPreview(d, b), 1500); });
+          b.addEventListener('mouseenter', () => { clearTimeout(this._pvTimer); this._pvTimer = setTimeout(() => this.showPreview(d, b), 60); });
           b.addEventListener('mouseleave', () => { clearTimeout(this._pvTimer); this.hidePreview(); });
         }
         return b;
@@ -699,27 +699,38 @@ export class NodeEditor {
   showPreview(d, btn) {
     this.hidePreview();
     if (!this.patch || !this.layer || !this.layer.patchPreviews) return;
-    const node = new PatchNode(d, { id: '__pv' + Date.now().toString(36), x: -99999, y: -99999 });
-    const cv = h('canvas', { width: 320, height: 180 });
+    const cv = h('canvas', { width: 320, height: 180 }), still = h('img', { src: 'assets/nodepv/' + d.type.replace(':', '-') + '.webp', onerror: () => still.remove() });
     const r = btn.getBoundingClientRect();
-    const box = h('div', { class: 'ne-hoverpv' }, cv, h('div', { class: 'ne-hoverpv-l' }, d.label));
+    const box = h('div', { class: 'ne-hoverpv' }, cv, still, h('div', { class: 'ne-hoverpv-l' }, d.label));
     document.body.append(box);
     const bw = 332, left = r.right + 8 + bw > innerWidth ? r.left - bw - 8 : r.right + 8;
     box.style.left = Math.max(4, left) + 'px';
     box.style.top = Math.max(4, Math.min(innerHeight - 220, r.top - 60)) + 'px';
-    // a node outside the patch's wiring (no version bump, so the editor does not rebuild): the renderer draws it
-    // like the others and fills its thumbnail; it goes away with the popup
-    this.patch.nodes.set(node.id, node); this.patch._order = null;
-    this.layer.patchPreviews = new Map([[node.id, cv], ...this.layer.patchPreviews]);
-    this._pv = { node, box, btn };
-    const watch = () => { if (!this._pv) return; if (!btn.isConnected) { this.hidePreview(); return; } this._pvWatch = setTimeout(watch, 200); };
+    // a node outside the patch's wiring (no version bump, so the editor does not rebuild): the renderer draws it like the others,
+    // only smaller (_pv), and fills its thumbnail; it goes away with the popup. Passing over the list does not start it.
+    const pv = this._pv = { node: null, box, btn }, patch = this.patch, layer = this.layer;
+    pv.start = setTimeout(() => {
+      if (this._pv !== pv || !layer.patchPreviews) return;
+      const node = pv.node = new PatchNode(d, { id: '__pv' + Date.now().toString(36), x: -99999, y: -99999 }); node._pv = true;
+      patch.nodes.set(node.id, node); patch._order = null;
+      layer.patchPreviews = new Map([[node.id, cv], ...layer.patchPreviews]);
+    }, 160);
+    // the still picture stays until the live one shows something (its shaders may still be compiling)
+    const g = h('canvas', { width: 16, height: 9 }).getContext('2d', { willReadFrequently: true }); let lit = 0;
+    const watch = () => {
+      if (this._pv !== pv) return;
+      if (!btn.isConnected) { this.hidePreview(); return; }
+      if (still.isConnected && pv.node) { g.clearRect(0, 0, 16, 9); g.drawImage(cv, 0, 0, 16, 9); const q = g.getImageData(0, 0, 16, 9).data; let mx = 0; for (let i = 0; i < q.length; i += 4) mx = Math.max(mx, q[i], q[i + 1], q[i + 2]); lit = mx > 40 ? lit + 1 : 0; if (lit > 3) still.remove(); }
+      this._pvWatch = setTimeout(watch, 200);
+    };
     watch();
   }
   hidePreview() {
     clearTimeout(this._pvTimer); clearTimeout(this._pvWatch);
     const p = this._pv; this._pv = null;
     if (!p) return;
-    p.box.remove();
+    clearTimeout(p.start); p.box.remove();
+    if (!p.node) return;
     if (this.patch && this.patch.nodes.get(p.node.id) === p.node) { this.patch.nodes.delete(p.node.id); this.patch._order = null; p.node.dispose(); }
     this.layer?.patchPreviews?.delete(p.node.id);
   }

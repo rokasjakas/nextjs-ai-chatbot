@@ -1192,6 +1192,7 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
       const W = this.sw, H = this.sh, off = ar && !ar.rects.length;
       if (!ar) { ns.pic?.dispose(); ns.pic = null; }
       else { ns.pic ||= new FBO(gl, W, H); ns.pic.resize(W, H); if (off) { ns.pic.clear(0, 0, 0, 0); continue; } if (!inputs.length || def.camera) { this.sw = ar.w; this.sh = ar.h; } }
+      if (n._pv) { const k = Math.min(1, 270 / H); this.sw = Math.max(16, Math.round(W * k)); this.sh = Math.max(16, Math.round(H * k)); } // the preview of the node list
       try { this.patchNode(layer, st, n, ns, inputs, a0, m0, uP, uC); if (ar) this.placeNode(ns, ar, W, H); }
       finally { this.sw = W; this.sh = H; }
     }
