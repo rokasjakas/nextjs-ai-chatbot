@@ -323,6 +323,16 @@ function cpuLoad() {
   cpuPrev = { total, idle: t.idle };
   return pct;
 }
+// Mac: "free" memory leaves out what the system only keeps as a cache, so the memory really in use comes from vm_stat
+let macUsed = null, macAsk = 0;
+function macRam() {
+  if (!MAC || Date.now() - macAsk < 2000) return; macAsk = Date.now();
+  require('child_process').execFile('/usr/bin/vm_stat', (err, out) => {
+    if (err) return;
+    const page = +(/page size of (\d+)/.exec(out)?.[1] || 16384), n = (k) => +(new RegExp(k + ':\\s+(\\d+)').exec(out)?.[1] || 0);
+    const used = (n('Pages active') + n('Pages wired down') + n('Pages occupied by compressor')) * page; if (used > 0) macUsed = used;
+  });
+}
 function gpuStart() {
   if (gpuProc || process.platform !== 'win32') return;
   const ps = "$ErrorActionPreference='SilentlyContinue'; while($true){ " +
@@ -344,13 +354,13 @@ function gpuStart() {
 }
 app.on('will-quit', () => { try { gpuProc?.kill(); } catch (_) {} });
 ipcMain.handle('sys:stats', () => {
-  gpuStart();
+  gpuStart(); macRam();
   let appMem = 0, appCpu = 0;
   try { for (const m of app.getAppMetrics()) { appMem += m.memory?.workingSetSize || 0; appCpu += m.cpu?.percentCPUUsage || 0; } } catch (_) {}
   const g = gpuStat && Date.now() - gpuStat.t < 5000 ? gpuStat : null;
   return {
     cpu: cpuLoad(), cores: os.cpus().length, appCpu: appCpu / Math.max(1, os.cpus().length),
-    ramUsed: os.totalmem() - os.freemem(), ramTotal: os.totalmem(), appMem: appMem * 1024,
+    ramUsed: macUsed ?? os.totalmem() - os.freemem(), ramTotal: os.totalmem(), appMem: appMem * 1024,
     gpu: g ? g.load : null, vram: g ? g.vram : null,
   };
 });
@@ -361,9 +371,10 @@ ipcMain.on('app:quit', () => { allowClose = true; if (mainWin && !mainWin.isDest
 
 // ---------------------------------------------------------- windows -----
 function createMain() {
+  const area = screen.getPrimaryDisplay().workAreaSize;   // never bigger than the screen (laptops)
   mainWin = new BrowserWindow({
-    width: 1600,
-    height: 960,
+    width: Math.min(1600, area.width),
+    height: Math.min(960, area.height),
     minWidth: 1200,
     minHeight: 720,
     backgroundColor: '#0b0c10',
