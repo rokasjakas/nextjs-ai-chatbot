@@ -103,7 +103,7 @@ export class AdvancedOutput {
       list.append(r);
     };
     for (const sc of mp.screens) {
-      const R = sc.res || app.project.resolution, shut = this.closed.has(sc.id), cur = sc === mp.screen;
+      const R = sc.res, shut = this.closed.has(sc.id), cur = sc === mp.screen;
       const tw = h('span', { class: 'tw', onclick: (e) => { e.stopPropagation(); shut ? this.closed.delete(sc.id) : this.closed.add(sc.id); this.tree(); } }, shut ? '▶' : '▼');
       row((cur ? 'cur ' : '') + (cur && ed.target === 'screen' ? 'sel' : ''), sc, sc.name, `${this.device(sc)} (${R.w}×${R.h})`, () => app.selectScreen(sc.id),
         { kind: 'screen', screen: true, sc, tw, tail: app.outWinOf(sc.id) ? h('span', { class: 'pv-tag live', style: 'font-size:9px' }, 'OUT') : null, menu: (e) => { e.preventDefault(); app.selectScreen(sc.id); this.addMenu({ getBoundingClientRect: () => ({ left: e.clientX, top: e.clientY, bottom: e.clientY }) }); } });
@@ -206,7 +206,7 @@ export class AdvancedOutput {
     f.click();
   }
   screenProps(sec, range) {
-    const app = this.app, sc = this.mp.screen, R = sc.res || app.project.resolution;
+    const app = this.app, sc = this.mp.screen, R = sc.res;
     const out = h('button', { title: 'Choose the display, or open it as a window' }, this.device(sc) + ' ▾'); out.onclick = () => app.outputMenu(out);
     const num = (k) => h('input', { type: 'number', min: 16, max: 16384, step: 1, value: R[k], onchange: (e) => { const v = Math.max(16, Math.min(16384, Math.round(+e.target.value) || R[k])); sc.res = { ...R, [k]: v }; app.screensChanged(); } });
     return sec(sc.name,

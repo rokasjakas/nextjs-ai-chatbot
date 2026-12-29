@@ -1,6 +1,9 @@
 // What every update did: shown in Settings → UPDATES. The newest version comes first; add one entry per release.
 // a = added, c = changed / improved, f = fixed
 export const CHANGELOG = [
+  { v: '0.8.8', d: '2026-12-29',
+    a: ['Advanced Output: "Right proportions" and "1:1 pixels" put a slice on the output without stretching it (buttons of the slice and its right-click menu)'],
+    c: ['The output size no longer follows the composition: every screen has a size of its own, so a 5000 × 500 composition can go to a 1920 × 1080 output through slices. Changing the composition leaves screens and slices as they are'] },
   { v: '0.8.7', d: '2026-12-29',
     a: ['Changing the composition to another shape (e.g. 1920 × 1080 to 512 × 512) asks how the show should fit: the whole picture, stretched, or redrawn for the new shape. Also in Settings → Fit the show'] },
   { v: '0.8.6', d: '2026-12-29',

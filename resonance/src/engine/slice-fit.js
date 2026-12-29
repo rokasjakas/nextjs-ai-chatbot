@@ -26,6 +26,6 @@ export function fitAreas(fit, mapping, compAsp, layAsp, W, H) {
   const [mw, mh] = px(group ? all : rect(main[0].input)), asp = Math.max(0.02, Math.min(50, mw / Math.max(1e-6, mh)));
   // as many pixels as the biggest of the slices needs
   let h = 0; for (const r of group ? [all] : rects) { const [w, hh] = px(r); h = Math.max(h, hh, w / asp); }
-  const k = Math.min(1, 4096 / Math.max(h, h * asp)); h *= k;
+  const k = Math.min(1, Math.max(4096, W, H) / Math.max(h, h * asp)); h *= k;
   return { rects, all, w: Math.max(16, Math.round(h * asp)), h: Math.max(16, Math.round(h)), group, size: fit.size === 'stretch' ? 2 : fit.size === 'whole' ? 0 : 1 };
 }

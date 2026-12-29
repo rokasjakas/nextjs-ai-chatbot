@@ -216,7 +216,7 @@ export class Renderer {
   }
 
   // composition size (layers, effects, mapping input). The output (after mapping: the canvas, the output window)
-  // can have its own size per screen (screen.res; null = the same as the composition): syncOutputs().
+  // can have its own size per screen (screen.res), whatever the composition has: syncOutputs().
   setSize(w, h) {
     if (w === this.w && h === this.h) return;
     this.w = w; this.h = h;
@@ -234,7 +234,7 @@ export class Renderer {
   syncOutputs(mp = this.app.project?.mapping) {
     if (!mp) return;
     const gl = this.gl, max = this._maxSide ||= Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), 16384);
-    const size = (sc) => sc.res || { w: this.w, h: this.h };
+    const size = (sc) => sc.res;
     const key = mp.screens.map((sc) => sc.id + ':' + size(sc).w + 'x' + size(sc).h).join('|');
     if (key === this._outKey) return;
     this._outKey = key; this.outs ||= new Map();

@@ -212,7 +212,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - v0.6.71: 3D Object Engine – **Wire traces**: šviesos impulsai bėga modelio briaunomis: kiekis (iki 600), kelio ilgis, kelių tipas (atsitiktinis, tiesus, grandynas stačiais kampais, kopia aukštyn, žiedai aplink), tinklelio tankis, nauji keliai (seed), greitis ir jo įvairumas, uodegos ilgis, impulsų kiekis kelyje, storis, švytėjimas, ryškumas, ryški galvutė, viso kelio matomumas, spalvos (viena, vaivorykštė pagal kelią, gradientas galvutė → uodega, vaivorykštė kelyje), reakcija į kick (greičio pliūpsnis, naujas impulsas, blyksnis) ir bosą, matomi per modelį
 - v0.6.71: nauja išvaizda „Invisible“ – modelio nesimato, lieka tik skenavimo linijos ir traces
 - Kompozicijos dydis pikseliais: nustatymuose „Composition size“ → presetai arba „Custom…“ (bet koks plotis × aukštis)
-- Atskiras išvesties dydis (Advanced Output): „Output size“ → „Same as composition“, presetai arba „Custom…“ pikseliais (pvz. 1280 × 1024 projektoriui), mapping'as dirba tame dydyje
+- Atskiras išvesties dydis (Advanced Output): „Output size“ → presetai arba „Custom…“ pikseliais (pvz. 1280 × 1024 projektoriui), mapping'as dirba tame dydyje
 - Slice dydis pikseliais: „Input crop“ (kompozicijos px) ir „Output position / size“ (išvesties px) – keičiant X/Y/W/H visa warp forma pasislenka / ištempiama
 - Dešinys pelės klavišas ant slice (sąraše arba INPUT / OUTPUT vaizde): Duplicate, Copy, Paste as new slice, Paste settings onto this slice, Rename, Enable/Disable, Delete
 - Pataisyta: Fire & Smoke Engine – pakeitus „Simulation detail“ generavimas nebesugriūna
@@ -287,6 +287,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Settings → Window drawing (tik Windows): kitas lango piešimo būdas, jei vaizdas stringa, nors fps aukštas
 - NODE SLICES: node galima įdėti į vieną slice, tą patį vaizdą į kelis slice arba vieną vaizdą per visą slice grupę
 - Pakeitus kompozicijos dydį į kitą formą (pvz. iš 1920×1080 į 512×512) galima pasirinkti: visas vaizdas, ištempti arba perpiešti (Settings → Fit the show)
+- Išvesties ekrano dydis nepriklauso nuo kompozicijos: kompozicija gali būti 5000×500, o ekranas 1920×1080, vaizdas išdėliojamas slicais. Slice mygtukai „Right proportions“ ir „1:1 pixels“ padeda jį neištemptą
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

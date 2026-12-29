@@ -6,7 +6,7 @@ import { Deck, Layer, MAX_NODES, Effect, BLEND_MODES, TRANS_MODES, SOURCE_TYPES,
 import { GENERATORS } from '../engine/generators.js';
 import { EFFECTS, EFFECT_MAP } from '../engine/effects.js';
 import { makeParams, animateAll, shownParam, SOUND_PARTS } from '../engine/params.js';
-import { makeSlice, resampleSlice, makeMask, makeScreen, splitSlice, MAX_SCREENS, baseName, copyName } from '../engine/mapping.js';
+import { makeSlice, resampleSlice, trueSlice, makeMask, makeScreen, splitSlice, MAX_SCREENS, baseName, copyName } from '../engine/mapping.js';
 import { Midi } from '../engine/midi.js';
 import { isoKnob, h, select, field, paramControl, vFader, liveEl, updateLive, openPopover, closePopover, getPalettes, setPalettes, askFields, askText, askConfirm, askDelete } from './widgets.js';
 import { setupCollapse } from './collapse.js';
@@ -809,20 +809,21 @@ class App {
     if (!r || !(+r[0] > 0) || !(+r[1] > 0)) return null;
     return { w: Math.max(16, Math.min(16384, Math.round(+r[0]))), h: Math.max(16, Math.min(16384, Math.round(+r[1]))) };
   }
-  sizeSel(cur, first, onPick) {
-    const opts = [...(first ? [first] : []), ...RESOLUTIONS.map(([w, hh]) => [`${w}x${hh}`, `${w} × ${hh}`]), ['custom', 'Custom…']];
+  sizeSel(cur, first, onPick, more = []) {
+    const opts = [...(first ? [first] : []), ...RESOLUTIONS.map(([w, hh]) => [`${w}x${hh}`, `${w} × ${hh}`]), ...more, ['custom', 'Custom…']];
     const val = cur ? `${cur.w}x${cur.h}` : first ? first[0] : '';
     if (cur && !opts.some((o) => o[0] === val)) opts.splice(first ? 1 : 0, 0, [val, `${cur.w} × ${cur.h}`]);
     return select(opts, val, onPick);
   }
   // the size of a screen; done() draws the page it was chosen on again
   screenSizeSel(sc, done) {
-    return this.sizeSel(sc.res, ['', 'Same as composition'], async (v) => {
-      if (v === 'custom') { const r = await this.askSize(sc.name + ' size', sc.res || this.project.resolution); if (r) sc.res = r; }
-      else if (!v) sc.res = null;
+    const C = this.project.resolution;
+    return this.sizeSel(sc.res, null, async (v) => {
+      if (v === 'custom') { const r = await this.askSize(sc.name + ' size', sc.res); if (r) sc.res = r; }
+      else if (v === 'comp') sc.res = { w: C.w, h: C.h };
       else { const [w, hh] = v.split('x').map(Number); sc.res = { w, h: hh }; }
       this.project.mapping.version++; this.renderer.syncOutputs(); this.layoutStage(); done();
-    });
+    }, C.w === sc.res.w && C.h === sc.res.h ? [] : [['comp', `Take the composition size now (${C.w} × ${C.h})`]]);
   }
 
   // ---------------------------------------------------- project I/O
@@ -2418,6 +2419,8 @@ class App {
           each('Input: whole composition', (s) => { s.input = { x: 0, y: 0, w: 1, h: 1 }; }),
           each('Input: same place as the output', (s) => { const xs = s.points.map((p) => p[0]), ys = s.points.map((p) => p[1]), c = (v) => Math.max(0, Math.min(1, v)), x = c(Math.min(...xs)), y = c(Math.min(...ys)); s.input = { x, y, w: Math.max(0.01, c(Math.max(...xs)) - x), h: Math.max(0.01, c(Math.max(...ys)) - y) }; }),
           each('Output: same place as the input', (s) => { const I = s.input; s.points = makeSlice({ cols: s.cols, rows: s.rows, out: { x0: I.x, y0: I.y, x1: I.x + I.w, y1: I.y + I.h } }).points; }),
+          each('Output: right proportions', (s) => trueSlice(s, this.project.resolution, this.project.outRes)),
+          each('Output: real pixels (1:1)', (s) => trueSlice(s, this.project.resolution, this.project.outRes, true)),
           s ? each(s.enabled ? 'Disable' : 'Enable', ((v) => (x) => { x.enabled = v; })(!s.enabled)) : null,
           this.project.mapping.slices.length > 1 ? item('Choose all slices', () => ed.selectMany(this.project.mapping.slices.map((x) => x.id))) : null,
           item('+ New slice', () => this.advOut.newSlice()),
@@ -2509,7 +2512,9 @@ class App {
       range('Brightness', s, 'brightness', 0, 2, 0.01),
       h('div', { class: 'group' },
         h('button', { onclick: () => { for (const x of all) x.points = makeSlice({ cols: x.cols, rows: x.rows }).points; changed(true); } }, 'Reset warp to full'),
-        h('button', { onclick: () => { for (const x of all) { const I = x.input; x.points = makeSlice({ cols: x.cols, rows: x.rows, out: { x0: I.x, y0: I.y, x1: I.x + I.w, y1: I.y + I.h } }).points; } changed(true); } }, 'Match input')),
+        h('button', { onclick: () => { for (const x of all) { const I = x.input; x.points = makeSlice({ cols: x.cols, rows: x.rows, out: { x0: I.x, y0: I.y, x1: I.x + I.w, y1: I.y + I.h } }).points; } changed(true); } }, 'Match input'),
+        h('button', { title: 'Not stretched: the proportions of the input, inside the box the slice has on the output now', onclick: () => { for (const x of all) trueSlice(x, this.project.resolution, this.project.outRes); changed(true); } }, 'Right proportions'),
+        h('button', { title: 'One composition pixel = one output pixel, around the middle of the slice', onclick: () => { for (const x of all) trueSlice(x, this.project.resolution, this.project.outRes, true); changed(true); } }, '1:1 pixels')),
       h('b', {}, 'Transform'),
       h('div', { class: 'group' },
         h('label', { class: 'group' }, h('input', { type: 'checkbox', checked: !!s.flipH, onchange: (e) => { for (const x of all) x.flipH = e.target.checked; changed(); } }), 'Flip H'),

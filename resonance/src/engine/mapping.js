@@ -61,7 +61,7 @@ export function makeScreen(o = {}, used = []) {
   let n = 1; while (used.includes('scr' + n)) n++;
   return {
     id: o.id && !used.includes(o.id) ? o.id : 'scr' + n, name: o.name || 'Screen ' + n, enabled: o.enabled ?? true,
-    res: o.res && o.res.w > 0 && o.res.h > 0 ? { w: o.res.w, h: o.res.h } : null,   // null = the composition size
+    res: o.res && o.res.w > 0 && o.res.h > 0 ? { w: o.res.w, h: o.res.h } : { w: 1920, h: 1080 },   // its own size: the composition can have any other
     ndi: o.ndi ?? true, out: o.out ? { ...o.out } : null,                            // out: where its window goes { display, label } | { window: true }
     opacity: o.opacity ?? 1, brightness: o.brightness ?? 1, contrast: o.contrast ?? 1, rgb: Array.isArray(o.rgb) ? [...o.rgb] : [1, 1, 1],   // of the whole screen
     guide: o.guide || null, guideOp: o.guideOp ?? 0.5,                              // a picture (plan of the stage) under the slices in the editor only
@@ -70,13 +70,14 @@ export function makeScreen(o = {}, used = []) {
   };
 }
 export class Mapping {
-  constructor(j = {}, outputRes = null) {
+  // comp: the composition of the show. Up to 0.8.7 a screen could follow its size (res null): such a screen keeps the size it had
+  constructor(j = {}, outputRes = null, comp = null) {
     this.testPattern = false; this.version = 1;
     this.effects = [];   // effects on what the slices take (after the global effects)
     this.screens = [];
     // shows from before several screens: one screen with their slices, masks and output size
     const L = j.screens?.length ? j.screens.slice(0, MAX_SCREENS) : [{ res: outputRes, slices: j.slices, masks: j.masks }];
-    for (const s of L) this.screens.push(makeScreen(s, this.screens.map((x) => x.id)));
+    for (const s of L) this.screens.push(makeScreen({ ...s, res: s.res?.w > 0 && s.res.h > 0 ? s.res : comp }, this.screens.map((x) => x.id)));
     this.cur = this.screens[0].id;
   }
   get screen() { return this.screens.find((s) => s.id === this.cur) || this.screens[0]; }
@@ -88,6 +89,16 @@ export class Mapping {
     const screens = this.screens.map((s) => ({ ...JSON.parse(JSON.stringify(s)), slices: s.slices.map(sliceToJSON), masks: s.masks.map(maskToJSON) }));
     return { screens, slices: screens[0].slices, masks: screens[0].masks, effects: this.effects.map((e) => e.toJSON()), testPattern: false };   // (slices / masks: for older versions of the app)
   }
+}
+
+// the slice on the output without distortion: the part it takes from the composition (comp, px) in its own proportions,
+// inside the box it has on the screen now (out, px), or 1 : 1 (one composition pixel = one output pixel) around the middle of the box
+export function trueSlice(s, comp, out, oneToOne = false) {
+  const xs = s.points.map((p) => p[0]), ys = s.points.map((p) => p[1]), x0 = Math.min(...xs), y0 = Math.min(...ys), bw = (Math.max(...xs) - x0) * out.w, bh = (Math.max(...ys) - y0) * out.h;
+  let w = s.input.w * comp.w, h = s.input.h * comp.h; if ((s.rot || 0) % 2) [w, h] = [h, w];
+  const k = oneToOne ? 1 : Math.min(bw / w, bh / h); w *= k; h *= k;
+  const x = (x0 * out.w + (bw - w) / 2) / out.w, y = (y0 * out.h + (bh - h) / 2) / out.h;
+  s.points = makeSlice({ cols: s.cols, rows: s.rows, out: { x0: x, y0: y, x1: x + w / out.w, y1: y + h / out.h } }).points;
 }
 
 // about how many pixels of the screen (W x H) a slice covers: [width, height]

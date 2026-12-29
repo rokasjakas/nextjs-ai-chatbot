@@ -104,10 +104,10 @@ export class Project {
   // the layers + global effects being worked on, as saved data (preview presets, copies)
   setJSON(layers = this.layers, mfx = this.masterEffects) { return { layers: layers.map((l) => l.toJSON()), masterEffects: mfx.map((e) => e.toJSON()) }; }
 
-  // size of the chosen screen in pixels (null = the composition size)
+  // size of the chosen screen in pixels
   get outputRes() { return this.mapping.screen.res; }
   set outputRes(v) { this.mapping.screen.res = v; }
-  get outRes() { return this.outputRes || this.resolution; }
+  get outRes() { return this.outputRes; }
 
   toJSON() {
     return {
@@ -115,7 +115,7 @@ export class Project {
       format: 1,
       resolution: this.resolution,
       adapt: this.adapt || undefined,
-      outputRes: this.mapping.screens[0].res || undefined,
+      outputRes: this.mapping.screens[0].res,
       ndi: this.ndi,
       audio: this.audio,
       master: paramsToJSON(this.master),
@@ -141,7 +141,7 @@ export class Project {
     if (!j || j.app !== 'resonance') throw new Error('Not a Resonance project');
     p.resolution = j.resolution || p.resolution;
     p.adapt = ['whole', 'stretch'].includes(j.adapt?.mode) && j.adapt.w > 0 && j.adapt.h > 0 ? { mode: j.adapt.mode, w: j.adapt.w, h: j.adapt.h } : null;
-    p.mapping = new Mapping(j.mapping || {}, j.outputRes);
+    p.mapping = new Mapping(j.mapping || {}, j.outputRes, p.resolution);
     p.mapping.effects = (j.mapping?.effects || []).filter((e) => EFFECT_MAP[e.fxId]).map((e) => new Effect(e.fxId, e));
     p.ndi = { ...p.ndi, ...(j.ndi || {}) };
     p.audio = { ...p.audio, ...(j.audio || {}) };
