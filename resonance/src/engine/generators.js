@@ -6,6 +6,7 @@ import { VIDEO_GENERATORS_4, PIXEL_TYPO_GENERATOR } from './gen-video4.js';
 import { VIDEO_GENERATORS_5, SKULL_MACRO_GENERATOR } from './gen-video5.js';
 import { VIDEO_GENERATORS_6 } from './gen-video6.js';
 import { SLIME_GENERATOR } from './gen-slime.js';
+import { DOTCLOTH_GENERATOR } from './gen-dotcloth.js';
 import { STREET_GENERATOR } from './gen-street.js';
 import { EYES3D_GENERATOR } from './gen-eyes3d.js';
 import { PCWALK_GENERATOR } from './gen-pcwalk.js';
@@ -48,6 +49,9 @@ float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
 float fbm(vec2 p){ float v=0.0, a=0.5; for(int i=0;i<5;i++){ v+=a*noise(p); p=p*2.03+vec2(1.7,9.2); a*=0.5; } return v; }
 mat2 rot(float a){ float c=cos(a), s=sin(a); return mat2(c,-s,s,c); }
 vec3 hsv(float h, float s, float v){ vec3 k = clamp(abs(mod(h*6.0+vec3(0,4,2),6.0)-3.0)-1.0,0.0,1.0); return v*mix(vec3(1.0),k,s); }
+// a colour of the generator's own list: ck = what its saturation / brightness take away (0, 0 = nothing)
+uniform vec2 uCK[24];
+vec3 hsvk(float h, float s, float v, vec2 ck){ return hsv(h, s*(1.0 - ck.x), v*(1.0 - ck.y)); }
 vec3 pal(float t, float hue){ return 0.5+0.5*cos(TAU*(t+vec3(0.0,0.33,0.67)+hue)); }
 float spec(float x){ return texture(uSpec, vec2(clamp(x,0.0,1.0),0.5)).r; }
 float wave(float x){ return texture(uWave, vec2(clamp(x,0.0,1.0),0.5)).r*2.0-1.0; }
@@ -63,14 +67,34 @@ export function genHSB(params, m, out) {
 
 // the hue-only colours whose saturation / brightness were changed: [[hue, sat, bright], ...] (max 4).
 // Applied only to the pixels of that hue, so a white / grey colour does not wash out the rest of the picture.
-export function genHSBList(params, m) {
-  const out = [];
+// done: colours that were already applied where the generator draws them. The other colours of the list come along
+// unchanged, so that every pixel goes to the colour it is nearest to. An empty list = nothing to do.
+export function genHSBList(params, m, done) {
+  const out = []; let need = false;
   for (const k in params) {
-    const p = params[k]; if (!p.vSat && !p.vBright) continue;
-    const s = p.vSat ? p.vSat.evaluate(m) : 1, b = p.vBright ? p.vBright.evaluate(m) : 1;
-    if ((s < 0.999 || b < 0.999) && out.length < 4) out.push([p.evaluate(m), s, b]);
+    const p = params[k]; if (!p.color) continue;
+    const use = !done?.has(k), s = use && p.vSat ? p.vSat.evaluate(m) : 1, b = use && p.vBright ? p.vBright.evaluate(m) : 1;
+    const on = s < 0.999 || b < 0.999; if (on) need = true;
+    if (on) out.unshift([p.evaluate(m), s, b]); else out.push([p.evaluate(m), 1, 1]);
   }
-  return out;
+  return need ? out.slice(0, 8) : [];
+}
+// generators with several colours: every hsv(...) of a colour takes that colour's own saturation / brightness, so
+// a white, grey or dark colour changes exactly the details it paints. g.ownCol = the colours handled that way.
+function ownColors(g) {
+  if (!g.frag) return;
+  const hues = (g.params || []).map((p, i) => [p, i]).filter(([p]) => !p.options && p.min === 0 && p.max === 1 && /hue/i.test(p.key + ' ' + p.label));
+  if (hues.length < 2) return;
+  let s = g.frag, at = 0;
+  while ((at = s.indexOf('hsv(', at)) >= 0) {
+    if (/\w/.test(s[at - 1] || ' ') || /vec3\s+$/.test(s.slice(0, at))) { at += 4; continue; }
+    let d = 0, i = at + 3, comma = -1;
+    for (; i < s.length; i++) { const c = s[i]; if (c === '(') d++; else if (c === ')' && --d === 0) break; else if (c === ',' && d === 1 && comma < 0) comma = i; }
+    const h = s.slice(at + 4, comma), own = hues.filter(([, n]) => h.includes(`uP[${n}]`));
+    if (own.length === 1) s = s.slice(0, at) + 'hsvk(' + s.slice(at + 4, i) + `, uCK[${own[0][1]}])` + s.slice(i + 1);
+    at += 4;
+  }
+  g.frag = s; g.ownCol = new Set(hues.filter(([, n]) => s.includes(`uCK[${n}]`)).map(([p]) => p.key));
 }
 
 const P = (key, label, min, max, value, extra = {}) => ({ key, label, min, max, value, ...extra });
@@ -284,7 +308,8 @@ export const GENERATORS = [
   },
 ];
 
-GENERATORS.push(OPART_GENERATOR, OBJECT_ENGINE_GENERATOR, PARTICLE_ENGINE_GENERATOR, FIRE_ENGINE_GENERATOR, LIQUID_ENGINE_GENERATOR, CUBES_ENGINE_GENERATOR, OCEAN_ENGINE_GENERATOR, ...EXTRA_GENERATORS, ...VIDEO_GENERATORS, ...VIDEO_GENERATORS_2, ...VIDEO_GENERATORS_3, ...VIDEO_GENERATORS_4, PIXEL_TYPO_GENERATOR, ...VIDEO_GENERATORS_5, ...VIDEO_GENERATORS_6, SLIME_GENERATOR, SKULL_MACRO_GENERATOR, SHOWCASE_GENERATOR, SKIN_COLLAGE_GENERATOR, SMOKE_DANCER_GENERATOR, GHOST_RING_GENERATOR, EMBER_HEAD_GENERATOR, BUST_MASKS_GENERATOR, EYES3D_GENERATOR, STREET_GENERATOR, PCWALK_GENERATOR, CITY_GENERATOR, CHROME_TOTEM_GENERATOR, SWARM_GENERATOR, FOAM_GENERATOR, FACE_GENERATOR, DFACE_GENERATOR, FLUID_GENERATOR, BODY_GENERATOR, PAPER_GENERATOR, HAND_GENERATOR, ...SIM_GENERATORS);
+GENERATORS.push(OPART_GENERATOR, OBJECT_ENGINE_GENERATOR, PARTICLE_ENGINE_GENERATOR, FIRE_ENGINE_GENERATOR, LIQUID_ENGINE_GENERATOR, CUBES_ENGINE_GENERATOR, OCEAN_ENGINE_GENERATOR, ...EXTRA_GENERATORS, ...VIDEO_GENERATORS, ...VIDEO_GENERATORS_2, ...VIDEO_GENERATORS_3, ...VIDEO_GENERATORS_4, PIXEL_TYPO_GENERATOR, ...VIDEO_GENERATORS_5, ...VIDEO_GENERATORS_6, SLIME_GENERATOR, DOTCLOTH_GENERATOR, SKULL_MACRO_GENERATOR, SHOWCASE_GENERATOR, SKIN_COLLAGE_GENERATOR, SMOKE_DANCER_GENERATOR, GHOST_RING_GENERATOR, EMBER_HEAD_GENERATOR, BUST_MASKS_GENERATOR, EYES3D_GENERATOR, STREET_GENERATOR, PCWALK_GENERATOR, CITY_GENERATOR, CHROME_TOTEM_GENERATOR, SWARM_GENERATOR, FOAM_GENERATOR, FACE_GENERATOR, DFACE_GENERATOR, FLUID_GENERATOR, BODY_GENERATOR, PAPER_GENERATOR, HAND_GENERATOR, ...SIM_GENERATORS);
+GENERATORS.forEach(ownColors);
 export const GENERATOR_MAP = Object.fromEntries(GENERATORS.map((g) => [g.id, g]));
 // every "Model" list of every 3D generator follows the model library: an imported model appears in all of them
 {

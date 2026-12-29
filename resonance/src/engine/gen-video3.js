@@ -295,7 +295,7 @@ void main(){
     id: 'v_blackhole', name: 'Black Hole Sketch (hand drawn, boiling lines)',
     params: [
       P('size', 'Size', 0.1, 0.8, 0.3), P('disk', 'Accretion disk', 0, 2, 1), P('jets', 'Jets', 0, 2, 0.8), P('hatch', 'Hatching', 0, 1, 0.7),
-      P('boil', 'Line boil (fps)', 0, 24, 10), P('hue', 'Disk colour', 0, 1, 0.1), P('sat', 'Colour amount', 0, 1, 0.6),
+      P('boil', 'Line boil (fps)', 0, 24, 10), P('hue', 'Disk colour', 0, 1, 0.1), P('sat', 'Colour amount', 0, 1, 0.6, { shared: true }),
       P('dRings', 'Disk rings', 1, 10, 6, { int: true, sec: 'Accretion disk' }), P('dTilt', 'Disk tilt (flat ↔ open)', 0.05, 1, 0.25), P('dAngle', 'Disk angle (°)', -90, 90, 0),
       P('dSpin', 'Ring rotation speed', -3, 3, 0.5), P('dBob', 'Rings move up / down', 0, 1, 0), P('dSpread', 'Ring spacing', 0.05, 0.5, 0.18),
       P('dHue2', 'Outer ring colour', 0, 1, 0.04), OPT('dSnd', 'Disk reacts to', SND, 1), P('dAmt', 'Disk reaction', 0, 2, 0.8),
@@ -349,7 +349,7 @@ void main(){
     float front = min(step(0.0, -dq0.y) + step(R*0.95, r) + (sf == 1 ? 1.0 : 0.0), 1.0);
     float dash = 0.6 + 0.4*noise(vec2(aa*5.0 + t*uP[10]*(1.0 + fi*0.25), fi + bt));
     float k = ring*uP[1]*front*dash*(1.0 - fi*0.07)*(1.0 + dS*0.7);
-    dcol += k*hsv(mix(uP[5], uP[13], fi/max(float(NR - 1), 1.0)), uP[6], 1.0);
+    dcol += k*hsvk(mix(uP[5], uP[13], fi/max(float(NR - 1), 1.0)), uP[6], 1.0, mix(uCK[5], uCK[13], fi/max(float(NR - 1), 1.0)));
   }
   // ---- jets: along the disk's axis, width, colour, streaks and length react to the sound
   vec2 jq = rot(-da)*q;

@@ -15,7 +15,7 @@ import { ftex, target, freeTarget, persp, mul, rotY, rotX, trans } from './engin
 
 const P = (key, label, min, max, value, extra = {}) => ({ key, label, min, max, value, ...extra });
 const OPT = (key, label, options, value = 0, extra = {}) => ({ key, label, min: 0, max: options.length - 1, value, int: true, options: options.map((o, i) => [i, o]), ...extra });
-const hsv = (h, s, v) => [5, 3, 1].map((n) => { const q = (n + h * 6) % 6; return v - v * s * Math.max(0, Math.min(q, 4 - q, 1)); });
+const hsv0 = (h, s, v) => [5, 3, 1].map((n) => { const q = (n + h * 6) % 6; return v - v * s * Math.max(0, Math.min(q, 4 - q, 1)); });
 
 // ================================================================== LIQUID (PIC / FLIP)
 const P2G_VS = `#version 300 es
@@ -209,7 +209,7 @@ class LiquidEngine {
     gl.bindTexture(gl.TEXTURE_2D, this.pa.texs[0]); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, S, S, gl.RGBA, gl.FLOAT, d);
   }
   _grid(p, u) { return p.f2('uGrid', this.gw, this.gh).f1('uShape', u); }
-  step(prm, a, dt, time, quad, tgt) {
+  step(prm, a, dt, time, quad, tgt, hsv = hsv0) {
     const gl = this.gl, w = tgt.w, h = tgt.h, R = this.pr;
     const gh = [40, 56, 72, 96][Math.round(prm.res ?? 1)], gw = Math.round(gh * w / h), fill = prm.fill ?? 0.4, ppc = 4;
     const shape = Math.round(prm.shape ?? 0);
@@ -407,7 +407,7 @@ class CubeField {
       .f1('uStyle', prm.style ?? 0).f1('uKickT', this.kickT).f1('uKickAmp', (prm.kickAmp ?? 1) * (prm.react ?? 1)).f1('uBass', (a.bass || 0) * (prm.react ?? 1))
       .f1('uMid', (a.mid || 0) * (prm.react ?? 1)).f1('uHigh', (a.high || 0) * (prm.react ?? 1)).f1('uSize', prm.cube ?? 1).f1('uGap', prm.gap ?? 0.08).f1('uSeed', 0);
   }
-  step(prm, a, dt, time, quad, tgt) {
+  step(prm, a, dt, time, quad, tgt, hsv = hsv0) {
     const gl = this.gl, w = tgt.w, h = tgt.h;
     const sp = prm.speed ?? 1; this.t += dt * sp;
     const kN = a.kickN ?? 0; if (kN !== this.kickN) { if (this.kickN >= 0) this.kickT = 0; this.kickN = kN; }
@@ -594,7 +594,7 @@ class Ocean {
     }
     return [W, W2];
   }
-  step(prm, a, dt, time, quad, tgt) {
+  step(prm, a, dt, time, quad, tgt, hsv = hsv0) {
     const gl = this.gl, w = tgt.w, h = tgt.h;
     const sp = prm.speed ?? 1; this.t += dt * sp;
     const kN = a.kickN ?? 0; if (kN !== this.kickN) { if (this.kickN >= 0) this.kick = (prm.kick ?? 0.5) * (prm.react ?? 1); this.kickN = kN; }

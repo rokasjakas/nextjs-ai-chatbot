@@ -87,9 +87,9 @@ void main(){
   if(cont > 0.3) grow = 1.0;
   vec3 col = vec3(0.0);
   // each strike picks its colour: main hue, or (by chance) the second hue; bright sound pushes towards yellow-green
-  float baseHue = hash1(floor(uKickN)*7.31 + 0.5) < uP[13] ? uP[12] : uP[6];
+  bool second = hash1(floor(uKickN)*7.31 + 0.5) < uP[13]; float baseHue = second ? uP[12] : uP[6]; vec2 ck = second ? uCK[12] : uCK[6];
   float hue = mix(baseHue, 0.24, clamp(uTone*uP[7]*1.3, 0.0, 1.0));
-  vec3 tint = hsv(hue, 0.75, 1.0);
+  vec3 tint = hsvk(hue, 0.75, 1.0, ck);
   float haze = 0.0, core = 0.0, glow = 0.0, spots = 0.0;
   for(int b=0;b<3;b++){
     if(b >= nb) break;

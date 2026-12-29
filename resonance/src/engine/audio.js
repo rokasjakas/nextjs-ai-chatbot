@@ -195,12 +195,12 @@ export class AudioEngine {
     this.monitorGain.gain.value = (this.listen ?? localStorage.getItem('resonance.audioListen') === '1') ? 1 : 0;
   }
 
-  // Windows: capture what is playing on the system (Electron grants 'loopback')
+  // capture what is playing on the system (Electron grants 'loopback'; on a Mac the picture has to stay on for the sound)
   async useSystemAudio() {
     await this.ensureCtx();
     this._disconnect();
     const stream = await navigator.mediaDevices.getDisplayMedia({ audio: true, video: true });
-    stream.getVideoTracks().forEach((t) => t.stop());
+    stream.getVideoTracks().forEach((t) => { if (window.resonanceNative?.mac) t.enabled = false; else t.stop(); });
     if (!stream.getAudioTracks().length) throw new Error('No system audio track available');
     this.stream = stream;
     this.source = this.ctx.createMediaStreamSource(stream);

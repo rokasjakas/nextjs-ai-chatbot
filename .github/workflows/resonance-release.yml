@@ -1,6 +1,6 @@
-name: Resonance Windows release
+name: Resonance release
 
-# Builds the Resonance Windows installer and publishes it as a GitHub Release.
+# Builds the Resonance Windows installer and the Mac (Apple silicon) disk image and publishes them as a GitHub Release.
 # Installed apps check these releases and update themselves automatically.
 #
 # Release a new version: bump "version" in resonance/package.json (e.g. 0.1.1) and push.
@@ -19,6 +19,7 @@ permissions:
 
 jobs:
   windows:
+    if: ${{ !contains(github.event.head_commit.message, '[mac test]') }}   # try the Mac build without a release
     runs-on: windows-2022  # VS 2022; node-gyp does not recognise the VS 2026 on windows-latest yet
     defaults:
       run:
@@ -59,3 +60,69 @@ jobs:
           path: |
             resonance/dist/*.exe
             resonance/dist/latest.yml
+
+  mac:
+    runs-on: macos-14  # Apple silicon
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: resonance
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies (downloads the NDI SDK and compiles the NDI addon)
+        run: npm install --no-audit --no-fund --foreground-scripts
+
+      - name: Rebuild native modules for Electron
+        run: npx electron-rebuild -f -w @stagetimerio/grandiose
+
+      - name: Start the app and draw every generator
+        run: npx electron test/smoke.js
+
+      - name: Build the disk image
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npx electron-builder --mac --arm64 --publish never
+
+      - name: Check that the packed app starts
+        run: |
+          hdiutil attach dist/Resonance-Mac-*.dmg -mountpoint /tmp/res -nobrowse
+          codesign --verify --deep --strict /tmp/res/Resonance.app
+          find /tmp/res/Resonance.app -name '*.node' -o -name 'libndi*' | head
+          cp -R /tmp/res/Resonance.app /tmp/Resonance.app; hdiutil detach /tmp/res
+          /tmp/Resonance.app/Contents/MacOS/Resonance > /tmp/app.log 2>&1 &
+          sleep 20; pgrep -f 'Resonance Helper \(Renderer\)' || { cat /tmp/app.log; exit 1; }
+          pkill -f /tmp/Resonance.app || true
+          ls -la dist
+
+      - name: Upload the disk image
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Resonance-Mac
+          path: |
+            resonance/dist/*.dmg
+            resonance/dist/latest-mac.yml
+            resonance/dist/smoke/*.png
+
+  # the Mac files join the release that the Windows build has made (only when they are not there yet)
+  publish-mac:
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Resonance-Mac
+          path: out
+      - name: Add to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v$(node -p "require('./resonance/package.json').version")"
+          if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -q '^latest-mac.yml$'; then echo "$TAG already has the Mac files"; exit 0; fi
+          find out -name '*.dmg' -o -name 'latest-mac.yml' | xargs gh release upload "$TAG" --clobber

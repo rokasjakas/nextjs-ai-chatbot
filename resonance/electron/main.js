@@ -1,6 +1,6 @@
 // Resonance - Electron main process
 // Responsibilities: windows, permissions (audio/MIDI/loopback), NDI send/receive, auto-updates, file dialogs.
-const { app, BrowserWindow, ipcMain, session, desktopCapturer, screen, dialog, shell, protocol, net, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, session, desktopCapturer, screen, dialog, shell, protocol, net, clipboard, Menu, systemPreferences } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
@@ -24,6 +24,7 @@ function registerAppProtocol() {
   });
 }
 
+const MAC = process.platform === 'darwin';
 let mainWin = null;
 let allowClose = false; // the window X asks the renderer first (Save & Quit / Cancel)
 let outputWin = null;
@@ -155,9 +156,11 @@ ipcMain.handle('displays:list', () =>
 ipcMain.handle('output:place', (_e, { displayId, fullscreen }) => {
   if (!outputWin || outputWin.isDestroyed()) return false;
   const d = screen.getAllDisplays().find((x) => x.id === displayId) || screen.getPrimaryDisplay();
-  outputWin.setFullScreen(false);
+  // Mac: the simple full screen, on the same desktop (the normal one slides to a space of its own)
+  const full = (on) => (MAC ? outputWin.setSimpleFullScreen(on) : outputWin.setFullScreen(on));
+  full(false);
   outputWin.setBounds(d.bounds);
-  if (fullscreen) outputWin.setFullScreen(true);
+  if (fullscreen) full(true);
   return true;
 });
 
@@ -240,7 +243,7 @@ let pendingShow = showFromArgs(process.argv);
 ipcMain.handle('show:pending', () => { const p = pendingShow; pendingShow = null; return p; });
 
 // ---------------------------------------------------------- updates -----
-let updater = null;
+let updater = null, macVersion = '';
 function setupUpdater() {
   if (!app.isPackaged) return;
   try {
@@ -248,11 +251,12 @@ function setupUpdater() {
   } catch (_) {
     return;
   }
-  updater.autoDownload = true;
-  updater.autoInstallOnAppQuit = true;
+  // Mac: only a build signed with an Apple developer certificate may replace itself, so there the button opens the download
+  updater.autoDownload = !MAC;
+  updater.autoInstallOnAppQuit = !MAC;
   const send = (status, extra) => mainWin && !mainWin.isDestroyed() && mainWin.webContents.send('update:status', { status, ...extra });
   updater.on('checking-for-update', () => send('checking'));
-  updater.on('update-available', (i) => send('available', { version: i.version }));
+  updater.on('update-available', (i) => { macVersion = i.version; send(MAC ? 'download' : 'available', { version: i.version }); });
   updater.on('update-not-available', () => send('none'));
   updater.on('download-progress', (p) => send('downloading', { percent: Math.round(p.percent) }));
   updater.on('update-downloaded', (i) => send('ready', { version: i.version }));
@@ -262,6 +266,7 @@ function setupUpdater() {
 }
 ipcMain.handle('update:check', () => (updater ? updater.checkForUpdates().then(() => true).catch(() => false) : false));
 ipcMain.handle('update:install', () => {
+  if (MAC) { if (macVersion) shell.openExternal(`https://github.com/rokasjakas/nextjs-ai-chatbot/releases/download/v${macVersion}/Resonance-Mac-${macVersion}.dmg`); return; }
   // silent install: the renderer shows its own dark branded overlay, NSIS runs without its wizard,
   // replaces the old version in place and relaunches the new one.
   if (updater) setTimeout(() => { allowClose = true; updater.quitAndInstall(true, true); }, 3300); // let the update screen build the logo first
@@ -430,6 +435,8 @@ app.commandLine.appendSwitch('force_high_performance_gpu');
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
 app.commandLine.appendSwitch('enable-gpu-rasterization');
 app.commandLine.appendSwitch('enable-zero-copy');
+// Mac: what the computer is playing (macOS 13 or newer; asks for the Screen & System Audio Recording permission)
+if (MAC) app.commandLine.appendSwitch('enable-features', 'MacLoopbackAudioForScreenShare,MacSckSystemAudioLoopbackOverride');
 // NOTE: no 'disable-frame-rate-limit': it unlocks rendering from the monitor's refresh, the GPU then renders
 // 1000+ frames nobody sees and the screen itself only updates a few times per second.
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
@@ -442,6 +449,19 @@ app.on('second-instance', (_e, argv) => {
   const p = showFromArgs(argv);
   if (mainWin) { if (mainWin.isMinimized()) mainWin.restore(); mainWin.focus(); if (p) mainWin.webContents.send('show:open-file', p); }
 });
+
+// Mac: a double-clicked show arrives as an event; Cmd+Q closes the window the same way as its red button
+app.on('open-file', (e, p) => {
+  e.preventDefault(); if (!/\.rshow$/i.test(p)) return;
+  if (mainWin && !mainWin.webContents.isLoading()) mainWin.webContents.send('show:open-file', p); else pendingShow = p;
+});
+function macMenu() {
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { label: 'Resonance', submenu: [{ role: 'about' }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] },
+    { label: 'Edit', submenu: [{ role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
+    { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'zoom' }, { role: 'togglefullscreen' }, { type: 'separator' }, { role: 'front' }] },
+  ]));
+}
 
 // ------------------------------------------------- performance log ---
 // <user data>/logs/perf-YYYY-MM-DD.log: slow frames, shader compiles, GPU resets… (the renderer sends batches)
@@ -493,6 +513,7 @@ setInterval(() => {
 }, 60000);
 
 app.whenReady().then(() => {
+  if (MAC) { macMenu(); systemPreferences.askForMediaAccess('microphone').catch(() => {}); }
   registerAppProtocol();
   perfCleanup();
   perfAppend(`${stampNow()}  [main] start ${app.getVersion()} · ${process.platform} ${require('os').release()} · ${require('os').cpus()[0]?.model || ''} · RAM ${(require('os').totalmem() / 1073741824).toFixed(0)} GB · GPU features ${JSON.stringify(app.getGPUFeatureStatus())}\n`);
@@ -506,7 +527,7 @@ app.whenReady().then(() => {
   ses.setDisplayMediaRequestHandler((_req, cb) => {
     desktopCapturer.getSources({ types: ['screen'] }).then((sources) => {
       cb({ video: sources[0], audio: 'loopback' });
-    });
+    }).catch(() => cb({}));   // Mac: no permission for the screen / system audio yet
   });
 
   createMain();

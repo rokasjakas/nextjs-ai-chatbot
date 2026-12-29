@@ -53,6 +53,7 @@ export class Param {
     this.push = !!def.push; // a hold button (bump): max while held, min when released
     this.sec = def.sec || null; // a section title shown above this parameter (long generator panels)
     this.secFold = !!def.secFold; this.look = !!def.look; // look params: a folded section, kept off node cards
+    this.shared = !!def.shared;         // a saturation used by several colours: stays a slider of its own
     this.localColor = !!def.localColor; // a colour of one element only: no whole-output saturation / brightness partners
     this.models = def.models || null; // only for these 3D models (the generator's "model" parameter): hidden otherwise
     // motion: a position / angle. It gets a companion "speed" slider that keeps moving / spinning it (wraps around).
@@ -97,7 +98,14 @@ export class Param {
   }
   setNormalized(n) { this.set(this.min + n * (this.max - this.min)); }
   get normalized() { return (this.value - this.min) / (this.max - this.min || 1); }
+  // "Show where" of a colour: its brightness blinks for a moment, so its details give themselves away
   evaluate(m) {
+    const v = this._eval(m);
+    if (!this._blink) return v;
+    const t = performance.now() - this._blink; if (t > 3200) { this._blink = 0; return v; }
+    return t % 400 < 200 ? this.min : Math.max(v, this.min + (this.max - this.min) * 0.8);
+  }
+  _eval(m) {
     const now = performance.now() / 1000;
     const dt = this._t ? Math.min(0.25, Math.max(0, now - this._t)) : 0;
     this._t = now;
@@ -287,7 +295,7 @@ export function linkColors(params, virtualColor = false) {
   for (const k in params) {
     const p = params[k];
     if (!isHueParam(p)) continue;
-    const part = (w) => { const key = /hue/.test(k) ? k.replace('hue', w) : k.replace('Hue', w[0].toUpperCase() + w.slice(1)); const q = key !== k && params[key]; return q && !q.options && q.min === 0 && q.max <= 1.5 && !q.colorOf ? q : null; };
+    const part = (w) => { const key = /hue/.test(k) ? k.replace('hue', w) : k.replace('Hue', w[0].toUpperCase() + w.slice(1)); const q = key !== k && params[key]; return q && !q.options && q.min === 0 && q.max <= 1.5 && !q.colorOf && !q.shared ? q : null; };
     let sat = part('sat'), bright = part('bright');
     if (virtualColor && !sat && !p.localColor) { sat = p.vSat = new Param({ key: k + '_cs', label: 'Saturation', min: 0, max: 1, value: 1 }, p._cs); }
     if (virtualColor && !bright && !p.localColor) { bright = p.vBright = new Param({ key: k + '_cb', label: 'Brightness', min: 0, max: 1, value: 1 }, p._cb); }

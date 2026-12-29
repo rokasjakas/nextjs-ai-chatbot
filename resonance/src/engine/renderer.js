@@ -717,8 +717,9 @@ export class Renderer {
         const gb = this.gfxSubst(defs, (k) => layer.sourceParams[k], uP);
         p.use().f2('uRes', this.sw, this.sh).f1('uTime', layer.time).fv('uP', uP).fv('uGB', gb).tex('uSpec', 0, this.specTex).tex('uWave', 1, this.waveTex);
         this.setAudioUniforms(p, a);
+        const own = c.type === 'generator' && GENERATOR_MAP[c.genId].ownCol; if (own) p.v2('uCK', this.colorK(defs, (k) => layer.sourceParams[k], m));
         this.quad.draw();
-        if (c.type === 'generator') this.applyGenColors(src, layer.sourceParams, m);
+        if (c.type === 'generator') this.applyGenColors(src, layer.sourceParams, m, own);
         this.applyLook(src, (k) => layer.sourceParams[k]?.evaluate(m), layer.time, a);
         if (layer.error && c.type === 'shader') layer.error = null;
       } else {
@@ -844,9 +845,9 @@ export class Renderer {
     const prm = {};
     for (const d of GENERATOR_MAP[layer.clip.genId].params) prm[d.key] = sp[d.key] ? sp[d.key].evaluate(m) : d.value;
     this.gfxPrm(GENERATOR_MAP[layer.clip.genId].params, (k) => sp[k], prm);
-    const err = this.particleStep(layer.clip.genId, st, prm, sp._speed ? sp._speed.evaluate(m) : 1, target, a, dt, layer.time);
+    const err = this.particleStep(layer.clip.genId, st, prm, sp._speed ? sp._speed.evaluate(m) : 1, target, a, dt, layer.time, sp, m);
     if (err) layer.error = err;
-    else this.applyColors(target, sp, m);
+    else this.applyColors(target, sp, m, this._colDone);
   }
 
   // a simulation of a holder, created once; its shaders compile in the background (KHR_parallel_shader_compile)
@@ -868,7 +869,19 @@ export class Renderer {
   }
 
   // one step of a GPU particle generator; holder keeps its simulation (layer state or patch node state)
-  particleStep(genId, holder, prm, speedMul, target, a, dt, time) {
+  // params / m: the colours of the generator. hsv(h, s, v) of a simulation finds the colour of the list it was given
+  // (each one gets a value of its own) and takes that colour's saturation / brightness.
+  particleStep(genId, holder, prm, speedMul, target, a, dt, time, params, m) {
+    const own = [], done = (this._colDone = new Set());
+    if (params) for (const k in params) {
+      const p = params[k]; if (!p.vSat && !p.vBright || prm[k] === undefined) continue;
+      prm[k] += (own.length + 1) * 1e-7;
+      own.push([k, prm[k], p.vSat ? p.vSat.evaluate(m) : 1, p.vBright ? p.vBright.evaluate(m) : 1]);
+    }
+    const hsvToRgb = !own.length ? hsvRgb : (h, s, v, base = h) => {
+      for (const [k, val, ks, kb] of own) { const d = Math.abs(base - val) % 1; if (d < 4e-8 || d > 1 - 4e-8) { done.add(k); return hsvRgb(h, s * ks, v * kb); } }
+      return hsvRgb(h, s, v);
+    };
     if (!a.spectrum) a.spectrum = this.app.audio.spectrum;   // EQ-style generators read the spectrum
     if (genId === 'dface') {
       try { if (!this._sim(holder, 'dface', () => new DigitalFace(this.gl, FULLSCREEN_VS), target)) return null; } catch (e) { return e.message; }
@@ -930,38 +943,43 @@ export class Renderer {
   // saturation / brightness of a generator's hue-only colour (white, greys, dark colours). A separate small pass,
   // only when the colour is not a full one, so the generator shaders themselves stay untouched.
   // saturation / brightness of each hue-only colour, applied to the pixels of that colour only
-  applyColors(fbo, params, m) {
-    const L = genHSBList(params, m);
+  applyColors(fbo, params, m, done) {
+    const L = genHSBList(params, m, done);
     if (!L.length) return;
     const gl = this.gl;
     if (!this.hsbSelP) this.hsbSelP = new Program(gl, FULLSCREEN_VS, `#version 300 es
-precision highp float; in vec2 vUv; out vec4 fragColor; uniform sampler2D uTex; uniform vec3 uK[4]; uniform int uN;
+precision highp float; in vec2 vUv; out vec4 fragColor; uniform sampler2D uTex; uniform vec3 uK[8]; uniform int uN;
 void main(){ vec4 c = texture(uTex, vUv); vec3 o = c.rgb;
   float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)), d = mx - mn;
   float sat = mx > 1e-4 ? d/mx : 0.0;
   float hh = 0.0;
   if(d > 1e-5){ hh = mx == c.r ? mod((c.g - c.b)/d, 6.0) : mx == c.g ? (c.b - c.r)/d + 2.0 : (c.r - c.g)/d + 4.0; hh /= 6.0; }
-  for(int i = 0; i < 4; i++){
-    if(i >= uN) break;
-    float dh = abs(fract(hh - uK[i].x + 0.5) - 0.5);
-    float w = (1.0 - smoothstep(0.06, 0.13, dh))*smoothstep(0.04, 0.22, sat);
-    o = mix(o, mix(vec3(mx), c.rgb, uK[i].y)*uK[i].z, w);
-  }
+  float bd = 9.0, sd = 9.0; int b = 0;                       // the nearest colour of the list takes the pixel
+  for(int i = 0; i < 8; i++){ if(i >= uN) break; float dh = abs(fract(hh - uK[i].x + 0.5) - 0.5); if(dh < bd){ bd = dh; b = i; } }
+  for(int i = 0; i < 8; i++){ if(i >= uN) break; if(abs(fract(uK[i].x - uK[b].x + 0.5) - 0.5) > 0.004) sd = min(sd, abs(fract(hh - uK[i].x + 0.5) - 0.5)); }
+  float w = (1.0 - smoothstep(0.06, 0.13, bd))*smoothstep(0.04, 0.22, sat)*smoothstep(0.0, 0.012, sd - bd);
+  o = mix(o, mix(vec3(mx), c.rgb, uK[b].y)*uK[b].z, w);
   fragColor = vec4(o, c.a); }`, 'hsbsel');
     const tmp = this._hsbTmp && this._hsbTmp.format === fbo.format ? this._hsbTmp : (this._hsbTmp?.dispose(), this._hsbTmp = new FBO(gl, fbo.w, fbo.h, fbo.format));
     tmp.resize(fbo.w, fbo.h);
     this.drawCopyAlpha(fbo.tex, tmp);
     fbo.bind();
-    const k = this._hsbK || (this._hsbK = new Float32Array(12)); k.fill(0);
+    const k = this._hsbK || (this._hsbK = new Float32Array(24)); k.fill(0);
     L.forEach((e, i) => k.set(e, i * 3));
     this.hsbSelP.use().tex('uTex', 0, tmp.tex).i1('uN', L.length).v3('uK', k);
     this.quad.draw();
   }
   // shader generators: one colour = the whole picture is that colour (classic saturation / brightness);
   // several colours = each one only changes its own pixels
-  applyGenColors(fbo, params, m) {
+  // the saturation / brightness of every colour, for the shader itself (uCK)
+  colorK(defs, get, m) {
+    const k = this._ck || (this._ck = new Float32Array(48)); k.fill(0);
+    for (let i = 0; i < defs.length && i < 24; i++) { const p = get(defs[i].key); if (p?.vSat) k[i * 2] = 1 - p.vSat.evaluate(m); if (p?.vBright) k[i * 2 + 1] = 1 - p.vBright.evaluate(m); }
+    return k;
+  }
+  applyGenColors(fbo, params, m, done) {
     let n = 0; for (const k in params) if (params[k].vSat || params[k].vBright) n++;
-    if (n > 1) return this.applyColors(fbo, params, m);
+    if (n > 1) return this.applyColors(fbo, params, m, done);
     const hsb = genHSB(params, m, this._hsb || (this._hsb = [1, 1])); this.applyHSB(fbo, hsb[0], hsb[1]);
   }
   // the Look pass (colour mode, grain, spikes, deform… on every generator). val(key) = value of a look param.
@@ -1057,9 +1075,9 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
         const prm = {};
         for (const d of def.params) prm[d.key] = P.paramValue(n, d.key, m);
         this.gfxPrm(def.params, (k) => n.params[k], prm);
-        const err = this.particleStep(def.genId, ns, prm, 1, ns.fbo, a, this._dt || 1 / 60, layer.time);
+        const err = this.particleStep(def.genId, ns, prm, 1, ns.fbo, a, this._dt || 1 / 60, layer.time, n.params, m);
         if (err) (layer.nodeErrors ||= {})[n.id] = err;
-        else { this.applyColors(ns.fbo, n.params, m); this.applyLook(ns.fbo, (k) => n.params[k] && P.paramValue(n, k, m), layer.time, a); }
+        else { this.applyColors(ns.fbo, n.params, m, this._colDone); this.applyLook(ns.fbo, (k) => n.params[k] && P.paramValue(n, k, m), layer.time, a); }
         if (n.params.bgAlpha?.value >= 0.5) this.keyBlackFbo(ns.fbo);
         if (fl < 0.999) this.scaleFbo(ns.fbo, fl);
         continue;
@@ -1116,8 +1134,9 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
         ns.stage.run(this, in0, uP, a, this._dt || 1 / 60, col);
         ns.fbo.bind(); p.use().tex('uTex', 0, in0).tex('uPrev', 10, this.blackTex); ns.stage.bind(p);
       }
+      if (def.ownCol) p.v2('uCK', this.colorK(def.params, (k) => n.params[k], m));
       this.quad.draw();
-      if (def.genFrag) { this.applyGenColors(ns.fbo, n.params, m); this.applyLook(ns.fbo, (k) => n.params[k] && P.paramValue(n, k, m), layer.time, a); if (n.params.bgAlpha?.value >= 0.5) this.keyBlackFbo(ns.fbo); }
+      if (def.genFrag) { this.applyGenColors(ns.fbo, n.params, m, def.ownCol); this.applyLook(ns.fbo, (k) => n.params[k] && P.paramValue(n, k, m), layer.time, a); if (n.params.bgAlpha?.value >= 0.5) this.keyBlackFbo(ns.fbo); }
       if (def.feedback) this.drawCopyAlpha(ns.fbo.tex, ns.hist);
       if (def.fx) {   // effect node opacity: mix the untouched input back in
         const w = Math.max(0, Math.min(1, P.paramValue(n, 'fxOpacity', m)));
@@ -1334,7 +1353,7 @@ precision highp float; in vec2 vUv; out vec4 fragColor; uniform sampler2D uTex; 
   }
 }
 
-function hsvToRgb(h, s, v) {
+function hsvRgb(h, s, v) {
   const f = (n) => { const k = (n + h * 6) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
   return [f(5), f(3), f(1)];
 }

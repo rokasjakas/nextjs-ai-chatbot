@@ -27,6 +27,7 @@ import { addUserModel, userModels, renameUserModel, removeUserModel } from '../e
 import { perf, perfInit, perfEvent, frameBegin, frameEnd, pBegin, pEnd, pTime, topParts, reportText, flush as perfFlush } from '../engine/perf.js';
 
 const $ = (id) => document.getElementById(id);
+import { CHANGELOG } from '../changelog.js';
 const native = window.resonanceNative || null;
 const AUTOSAVE_KEY = 'resonance.autosave.v1';
 const LAYER_SIZES = [[3840, 2160], [2560, 1440], [1920, 1080], [1280, 720], [960, 540], [640, 360], [2160, 3840], [1080, 1920], [720, 1280], [1080, 1350], [1080, 1080], [800, 800], [512, 512], [256, 256]];
@@ -417,7 +418,7 @@ class App {
       if (s.gpu !== null) parts.push(seg('GPU', s.gpu, s.vram ? `${gb(s.vram)} GB` : ''));
       el.innerHTML = parts.join(' · ');
       el.title = `CPU: whole PC (${s.cores} threads) · Resonance ${Math.round(s.appCpu)}%\nRAM: whole PC · Resonance ${gb(s.appMem)} GB` +
-        (s.gpu !== null ? `\nGPU: 3D load of the graphics card${s.vram ? ' · video memory in use ' + gb(s.vram) + ' GB' : ''}` : '\nGPU: reading the graphics card counters (Windows)…');
+        (s.gpu !== null ? `\nGPU: 3D load of the graphics card${s.vram ? ' · video memory in use ' + gb(s.vram) + ' GB' : ''}` : native?.mac ? '' : '\nGPU: reading the graphics card counters (Windows)…');
     }).catch(() => {}).finally(() => { this._sysBusy = false; });
   }
 
@@ -658,6 +659,7 @@ class App {
       native.update.onStatus((s) => {
         const b = $('btn-update');
         if (s.status === 'available' || s.status === 'downloading') { b.classList.remove('hidden'); b.textContent = `Downloading update ${s.percent ?? 0}%`; b.onclick = null; }
+        else if (s.status === 'download') { b.classList.remove('hidden'); b.textContent = `Download the update (v${s.version})`; b.onclick = () => native.update.install(); }
         else if (s.status === 'ready') { b.classList.remove('hidden'); b.textContent = `Restart to update (v${s.version})`; b.onclick = () => { this.autosave(); showUpdateOverlay(s.version); native.update.install(); }; }
         else if (s.status === 'error') { b.classList.add('hidden'); console.warn('update error', s.message); }
       });
@@ -668,7 +670,7 @@ class App {
   // ------------------------------------------------------------ NDI
   async toggleNdi() {
     const btn = $('btn-ndi');
-    if (!native) { this.toast('NDI output needs the Resonance desktop app (Windows).'); return; }
+    if (!native) { this.toast('NDI output needs the Resonance desktop app.'); return; }
     if (this.renderer.ndi.enabled) {
       this.renderer.ndiConfigure({ enabled: false });
       await native.ndi.stop();
@@ -2031,6 +2033,12 @@ class App {
       setTimeout(() => { nm.focus(); nm.select(); }, 0);
     });
   }
+  // what the updates brought: the installed version open, the older ones folded
+  updatesSection(ver) {
+    const part = (t, cls, l) => l?.length ? h('div', { class: 'upd-part' }, h('span', { class: 'upd-tag ' + cls }, t), h('ul', {}, ...l.map((x) => h('li', {}, x)))) : null;
+    return h('div', { class: 'sec-body upd' }, h('b', {}, 'UPDATES'), ...CHANGELOG.map((e, i) => h('details', { open: i === 0 },
+      h('summary', {}, h('b', {}, 'v' + e.v), h('span', { class: 'dim' }, ` ${e.d}${e.v === ver ? ' · installed' : ''}`)), part('Added', 'a', e.a), part('Improved', 'c', e.c), part('Fixed', 'f', e.f))));
+  }
   modelsSection() {
     const list = userModels();
     return h('div', { class: 'sec-body' }, h('b', {}, '3D models'),
@@ -2084,7 +2092,7 @@ class App {
       ndiInfo = st.available ? 'NDI SDK ' + (st.version || '') : 'NDI not available: ' + st.error;
       ver = await native.version();
     }
-    const upd = native ? h('button', { onclick: async (e) => { e.target.textContent = 'Checking…'; const ok = await native.update.check(); e.target.textContent = ok ? 'Checked ✓ (downloads automatically)' : 'Update check unavailable (dev build?)'; } }, 'Check for updates') : null;
+    const upd = native ? h('button', { onclick: async (e) => { e.target.textContent = 'Checking…'; const ok = await native.update.check(); e.target.textContent = ok ? (native.mac ? 'Checked ✓' : 'Checked ✓ (downloads automatically)') : 'Update check unavailable (dev build?)'; } }, 'Check for updates') : null;
     const capSel = select([['60', '60 fps (recommended)'], ['50', '50 fps (PAL / 50 Hz)'], ['30', '30 fps – lightest'], ['0', 'Unlimited (display rate)']], String(this.fpsCap), (v) => {
       this.fpsCap = +v; localStorage.setItem('resonance.fpsCap', v); this.autoScale.refresh = 60; this._nextT = 0;
     });
@@ -2094,7 +2102,7 @@ class App {
     const inSel = select([...barSel.options].map((o) => [o.value, o.textContent]), barSel.value, (v) => { barSel.value = v; barSel.dispatchEvent(new Event('change')); });
     // the saved output is kept even before the device list has loaded (the list fills in a moment later)
     const outCur = this.audio.outputId ?? localStorage.getItem('resonance.audioOutput') ?? '';
-    const audOut = select([['', 'System default (Windows sound settings)']], '', async (v) => {
+    const audOut = select([['', `System default (${native?.mac ? 'Mac' : 'Windows'} sound settings)`]], '', async (v) => {
       try { await this.audio.setOutput(v); this.toast('Audio out: ' + (audOut.selectedOptions[0]?.textContent || 'System default')); }
       catch (e) { this.toast('Audio output failed: ' + e.message); audOut.value = this.audio.outputId || ''; }
     });
@@ -2123,9 +2131,10 @@ class App {
           h('div', { class: 'hint' }, 'Also: drag the coloured edges on the spectrum in the audio bar (double-click it = reset). Typical: kick 40–100, bass 60–250, snare 150–300 + 2–5 k, vocals 300–3 k, hats 6–12 k. For one parameter only: modulation source "Custom band (Hz)".')),
         h('div', { class: 'sec-body' }, h('b', {}, 'NDI output'), field('Source name', ndiName), field('Resolution', ndiRes), field('Frame rate', ndiFps), h('div', { class: 'hint' }, ndiInfo)),
         h('div', { class: 'sec-body' }, h('b', {}, 'MIDI'), h('div', { class: 'hint' }, 'Status: ' + this.midi.status + '. MIDI MAP / KEY MAP (top bar): click any slider, fader, bump, scene, layer or node, then move a MIDI control or press a key. Delete clears, Esc ends. Right-click a slider = learn just that one; Shift+right-click clears.')),
-        h('div', { class: 'sec-body' }, h('b', {}, 'App'), h('div', { class: 'hint' }, `Resonance ${ver}. Updates download automatically in the background and install on restart.`), upd,
+        h('div', { class: 'sec-body' }, h('b', {}, 'App'), h('div', { class: 'hint' }, `Resonance ${ver}. ` + (native?.mac ? 'When there is an update, a button at the top opens its download.' : 'Updates download automatically in the background and install on restart.')), upd,
           h('label', { class: 'group', style: 'margin-top:8px;cursor:pointer' }, h('input', { type: 'checkbox', checked: localStorage.getItem('resonance.startSound') !== '0', onchange: (e) => localStorage.setItem('resonance.startSound', e.target.checked ? '1' : '0') }), 'Play sound when the app has loaded')),
         this.modelsSection(),
+        this.updatesSection(ver),
         h('div', { class: 'sec-body' }, h('b', {}, 'Shortcuts'), h('div', { class: 'hint' }, 'T tap tempo · 1–8 recall scene · Shift+1–8 store scene · Ctrl+S save · Ctrl+O open · Esc cancel · keys you map in KEY MAP take priority')),
       ),
     ]);

@@ -553,8 +553,11 @@ function colorControl(p, app, opts) {
       setHSV(a, b2, c);
     } catch (_) { /* cancelled */ }
   };
+  // which details does this colour paint? They blink for three seconds
+  const where = bright && h('button', { class: 'icon small', title: 'Show what this colour changes: its details blink for 3 seconds (in the output too)' }, '◉');
+  if (where) where.onclick = () => { bright._blink = performance.now(); };
   const el = h('div', { class: 'cc' },
-    h('div', { class: 'cc-head' }, h('span', { class: 'pl' }, p.label), swatch, drop, tabs, palBtn),
+    h('div', { class: 'cc-head' }, h('span', { class: 'pl' }, p.label), swatch, where, drop, tabs, palBtn),
     palRow, body);
   liveEl(swatch, () => { const c = css(hsv2rgb(...getHSV(true))); if (swatch.style.background !== c) swatch.style.background = c; });
 

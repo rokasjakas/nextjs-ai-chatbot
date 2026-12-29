@@ -231,7 +231,7 @@ const BG_ALPHA = { key: 'bgAlpha', label: 'Black background', min: 0, max: 1, va
 for (const g of GENERATORS) {
   // GPU particle generators (container foam/clouds, swarm) run their own simulation per node
   if (g.particles) { IMAGE_NODES.push({ type: 'gen:' + g.id, cat: 'Generators', label: g.name, inputs: [], params: [...g.params, BG_ALPHA, ...LOOK_PARAMS], particles: true, genId: g.id }); continue; }
-  IMAGE_NODES.push({ type: 'gen:' + g.id, cat: 'Generators', label: g.name, inputs: [], params: [...g.params, BG_ALPHA, ...LOOK_PARAMS], fs: PRELUDE + g.frag, genFrag: true });
+  IMAGE_NODES.push({ type: 'gen:' + g.id, cat: 'Generators', label: g.name, inputs: [], params: [...g.params, BG_ALPHA, ...LOOK_PARAMS], fs: PRELUDE + g.frag, genFrag: true, ownCol: g.ownCol });
 }
 for (const e of EFFECTS) {
   IMAGE_NODES.push({ type: 'fx:' + e.id, cat: 'Filter', label: e.name, inputs: ['in'], params: [...e.params, { key: 'fxOpacity', label: 'Opacity', min: 0, max: 1, value: 1 }], fs: FX_PRELUDE + e.frag, fx: true, vcol: !!e.vcol, feedback: !!e.feedback, frames: !!e.frames, stage: e.stage, overlay: e.overlay, texts: e.texts });

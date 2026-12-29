@@ -233,7 +233,7 @@ function rotY(t) { const c = Math.cos(t), s = Math.sin(t); return [c, 0, -s, 0, 
 function rotX(t) { const c = Math.cos(t), s = Math.sin(t); return [1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, 0, 0, 1]; }
 function rotZ(t) { const c = Math.cos(t), s = Math.sin(t); return [c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]; }
 function trans(x, y, z, k = 1) { return [k, 0, 0, 0, 0, k, 0, 0, 0, 0, k, 0, x, y, z, 1]; }
-const hsv = (h, s, v) => [5, 3, 1].map((n) => { const q = (n + h * 6) % 6; return v - v * s * Math.max(0, Math.min(q, 4 - q, 1)); });
+const hsv0 = (h, s, v) => [5, 3, 1].map((n) => { const q = (n + h * 6) % 6; return v - v * s * Math.max(0, Math.min(q, 4 - q, 1)); });
 function rng(seed) { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) / 4294967296; }; }
 
 // split the mesh into pieces: Voronoi cells around K seeds (a grid speeds up the nearest-seed search)
@@ -495,7 +495,7 @@ class ObjectEngine {
     for (const b of o.bufs) gl.deleteBuffer(b);
     gl.deleteVertexArray(o.vao); this[w] = null;
   }
-  step(prm, a, dt, time, quad, target) {
+  step(prm, a, dt, time, quad, target, hsv = hsv0) {
     const gl = this.gl, w = target.w, h = target.h;
     if (this.error) throw new Error(this.error);
     const sp = prm.speed ?? 1, react = prm.react ?? 1;
@@ -702,7 +702,7 @@ export const OBJECT_ENGINE_GENERATOR = {
     P('traceTrail', 'Trace length (tail)', 0.01, 1, 0.25), P('tracePulses', 'Pulses per path', 1, 6, 1, { int: true }), P('traceWidth', 'Trace width (px)', 0.5, 8, 2),
     P('traceGlow', 'Trace glow', 0, 3, 1), P('traceBright', 'Trace brightness', 0, 4, 1.2), P('traceHead', 'Bright head', 0, 3, 1), P('tracePath0', 'Show the whole path', 0, 1, 0.3),
     OPT('traceCol', 'Trace colours', ['One colour', 'Rainbow (per path)', 'Gradient (head → tail)', 'Rainbow along the path'], 0),
-    P('traceHue', 'Trace colour', 0, 1, 0.52), P('traceHue2', 'Trace tail colour', 0, 1, 0.8), P('traceSat', 'Trace saturation', 0, 1, 0.8),
+    P('traceHue', 'Trace colour', 0, 1, 0.52), P('traceHue2', 'Trace tail colour', 0, 1, 0.8), P('traceSat', 'Trace saturation', 0, 1, 0.8, { shared: true }),
     OPT('traceKick', 'Traces on kick', ['Nothing', 'Speed burst', 'New pulse from the start', 'Flash'], 0), P('traceBass', 'Traces react to bass', 0, 2, 0.5),
     P('traceThrough', 'Traces seen through the model', 0, 1, 0, { int: true }),
     OPT('breakMode', 'Shatter', ['Off', 'By hand (amount)', 'Explode on kick, re-form', 'Breathing', 'With the bass'], 0),

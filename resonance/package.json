@@ -1,7 +1,7 @@
 {
   "name": "resonance",
   "productName": "Resonance",
-  "version": "0.6.98",
+  "version": "0.6.99",
   "description": "Resonance - audio-reactive generative visuals, layers, projection mapping and NDI output",
   "main": "electron/main.js",
   "author": "rokasjakas",
@@ -12,7 +12,8 @@
     "web": "npx --yes http-server src -p 5173 -c-1",
     "rebuild": "electron-rebuild -f -w @stagetimerio/grandiose",
     "dist": "electron-builder --win --x64",
-    "release": "electron-builder --win --x64 --publish always"
+    "release": "electron-builder --win --x64 --publish always",
+    "dist:mac": "electron-builder --mac --arm64"
   },
   "dependencies": {
     "electron-updater": "^6.3.9",
@@ -81,6 +82,46 @@
         "role": "Editor",
         "icon": "build/icon.ico"
       }
-    ]
+    ],
+    "afterPack": "build/after-pack.js",
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "artifactName": "Resonance-Mac-${version}.${ext}",
+      "icon": "build/icon.png",
+      "category": "public.app-category.video",
+      "minimumSystemVersion": "11.0",
+      "identity": null,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Resonance listens to the music so that the visuals can follow it.",
+        "NSCameraUsageDescription": "Resonance can use a camera as a picture source.",
+        "NSAudioCaptureUsageDescription": "Resonance listens to what the computer is playing so that the visuals can follow it.",
+        "NSLocalNetworkUsageDescription": "Resonance sends and receives video (NDI) and timecode (Art-Net) over the local network.",
+        "NSBonjourServices": [
+          "_ndi._tcp"
+        ]
+      }
+    },
+    "dmg": {
+      "title": "Resonance ${version}",
+      "contents": [
+        {
+          "x": 140,
+          "y": 200
+        },
+        {
+          "x": 400,
+          "y": 200,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
+    }
   }
 }

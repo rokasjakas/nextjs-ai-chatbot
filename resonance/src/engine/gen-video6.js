@@ -51,7 +51,7 @@ void main(){
     float sel = hash1(id*6.6 + k*4.1 + 0.9), hot = step(sel, uP[12]), acc = max(hot, step(0.75, sel)*0.4);
     float g = (0.3 + 0.32*hash1(id*8.8 + k) + hot*1.1)*(1.0 + (h.w > 0.4 ? 1.6 : 0.6)*snd) + spec(0.02 + 0.6*hash1(id*12.7))*uP[20]*1.1;
     float hue = mix(uP[14] + (h.z - 0.5)*0.11, uP[15], acc*0.9*(1.0 - second)); if(second > 0.0) hue = mix(hue, uP[16] + (h.z - 0.5)*0.07 - hot*0.05, second);
-    vec3 c = hsv(fract(hue), 0.9, 1.0); float I = lit*life*g;
+    vec3 c = hsvk(fract(hue), 0.9, 1.0, mix(mix(uCK[14], uCK[15], acc*0.9*(1.0 - second)), uCK[16], second)); float I = lit*life*g;
     sum += (c*(body*uP[10]*1.25 + out_*uP[11]) + (c*0.75 + 0.25)*rim*uP[9]*0.6)*I;
   }
   if(shp != 2){ float e = shp == 3 ? abs(p.y)/G.y : length(p/G); sum *= mix(0.12, 1.0, smoothstep(1.08, 0.62, e)); }

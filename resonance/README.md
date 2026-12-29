@@ -268,6 +268,12 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Muzikos dalis galima priskirti visur: ♪ prie parametro, bump ir efektų Audio react, „Graphic“ ir „Listens to“ (sąrašas po spektru), Nodes „Audio“ ir „Trigger“. Dešinys pelės klavišas ant KICK, SNR, HAT… apačioje = jautrumas
 - Generatorius „Slime Network“: gyvas tinklas, kuris auga iš krašto ar centro, ieško kelio, jungiasi į storėjančias gyslas ir užpildęs vaizdą pradeda iš naujo; greitis reaguoja į garsą, per kick gyslomis nubėga šviesa
 - Generatorius „Neon Droplets“: švytintys lašai, kurie susilieja, atsiveria į žiedus ir ratu keičia spalvas pagal ritmą; šonuose šviesos juostos, 5 išdėstymai, reakcija į garsą
+- Slime Network: atskiros šakos po nustatyto laiko (A branch lives for) nunyksta, o vietoj jų nesustodamos auga naujos
+- Slime Network, 3D figūra iš bibliotekos: tinklas ją sudaro, iš jos išauga, ją apteka arba atauga iš šonų ir ją padengia; veikia ir su animuotais modeliais
+- Generatorius „Dot Cloth“: šviečiančių taškų audinys su raukšlėmis, kurį bosas suplėšo, o pro skyles matosi antras sluoksnis
+- Spalvos: kiekviena spalva keičia tik savo detales, net kai ji balta ar pilka; mygtukas ◉ prie spalvos trumpam sumirksi tai, ką ji dažo
+- „Mac“ versija kompiuteriams su M procesoriais (Resonance-Mac-….dmg)
+- Nustatymuose skiltis UPDATES: ką pridėjo, pagerino ir pataisė kiekvienas atnaujinimas
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

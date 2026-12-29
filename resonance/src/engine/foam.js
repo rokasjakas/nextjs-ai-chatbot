@@ -259,7 +259,7 @@ export class FoamBox {
     // 3. shade the foam into the layer
     target.bind();
     const fc = hsv(prm.foamHue, prm.foamSat, 1), wc = hsv(prm.waterHue, 0.5, 0.75);
-    const ch = prm.cloudHue, cc = hsv(ch, 0.85, 0.09), cm = hsv(ch, 0.7, 0.42), cl = hsv((ch + 0.93) % 1, 0.45, 0.85), lc = hsv(prm.lightHue, 0.6, 1);
+    const ch = prm.cloudHue, cc = hsv(ch, 0.85, 0.09), cm = hsv(ch, 0.7, 0.42), cl = hsv((ch + 0.93) % 1, 0.45, 0.85, ch), lc = hsv(prm.lightHue, 0.6, 1);
     this.shade.use().f1('uStyle', prm.style).f1('uKick', a.kickT ?? 9).f1('uVeins', prm.veins)
       .f3('uCore', cc[0], cc[1], cc[2]).f3('uMid', cm[0], cm[1], cm[2]).f3('uLit', cl[0], cl[1], cl[2]).f3('uLight', lc[0], lc[1], lc[2]).tex('uDen', 0, this.den).f1('uAsp', asp).f1('uMirror', prm.mirror).f1('uTh', 0.75 * Math.max(prm.fill, 0.05))
       .f1('uDetail', prm.detail).f1('uWater', prm.water).f1('uTime', time).f1('uBright', prm.bright).f1('uLevel', a.level)

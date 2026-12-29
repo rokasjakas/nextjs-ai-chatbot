@@ -66,7 +66,7 @@ function mul(a, b) { const o = new Array(16).fill(0); for (let c = 0; c < 4; c++
 function rotY(t) { const c = Math.cos(t), s = Math.sin(t); return [c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, 0, 1]; }
 function rotX(t) { const c = Math.cos(t), s = Math.sin(t); return [1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, 0, 0, 1]; }
 function trans(x, y, z, k = 1) { return [k, 0, 0, 0, 0, k, 0, 0, 0, 0, k, 0, x, y, z, 1]; }
-const hsv = (h, s, v) => { const k = [5, 3, 1].map((n) => { const q = (n + h * 6) % 6; return v - v * s * Math.max(0, Math.min(q, 4 - q, 1)); }); return k; };
+const hsv0 = (h, s, v) => { const k = [5, 3, 1].map((n) => { const q = (n + h * 6) % 6; return v - v * s * Math.max(0, Math.min(q, 4 - q, 1)); }); return k; };
 const CHROME = modelIndex('chrome');
 
 class ChromeTotem {
@@ -90,7 +90,7 @@ class ChromeTotem {
       this.count = m.F.length; this.ready = true;
     }).catch((e) => { this.error = 'model: ' + e.message; });
   }
-  step(prm, a, dt, time, quad, target) {
+  step(prm, a, dt, time, quad, target, hsv = hsv0) {
     const gl = this.gl, w = target.w, h = target.h;
     if (this.error) throw new Error(this.error);
     this._load(Math.round(prm.model ?? CHROME));

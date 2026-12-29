@@ -12,7 +12,7 @@ import { loadModel, MODEL_NAMES, animPose, animDuration } from './models3d.js';
 
 const P = (key, label, min, max, value, extra = {}) => ({ key, label, min, max, value, ...extra });
 const OPT = (key, label, options, value = 0, extra = {}) => ({ key, label, min: 0, max: options.length - 1, value, int: true, options: options.map((o, i) => [i, o]), ...extra });
-const hsv = (h, s, v) => [5, 3, 1].map((n) => { const q = (n + h * 6) % 6; return v - v * s * Math.max(0, Math.min(q, 4 - q, 1)); });
+const hsv0 = (h, s, v) => [5, 3, 1].map((n) => { const q = (n + h * 6) % 6; return v - v * s * Math.max(0, Math.min(q, 4 - q, 1)); });
 
 // ------------------------------------------------------------------ small GL helpers (float targets)
 export function ftex(gl, w, h, { internal = gl.RGBA16F, format = gl.RGBA, type = gl.HALF_FLOAT, filter = gl.LINEAR, data = null } = {}) {
@@ -216,7 +216,7 @@ class ParticleEngine {
       this.modelAn = m.A ? { m, tri, uvs, d, V: new Float32Array(m.V.length), t: 0 } : null;
     }).catch((e) => { this.error = 'model: ' + e.message; });
   }
-  step(prm, a, dt, time, quad, tgt) {
+  step(prm, a, dt, time, quad, tgt, hsv = hsv0) {
     const gl = this.gl, w = tgt.w, h = tgt.h;
     if (this.error) throw new Error(this.error);
     const N = [128, 256, 512, 1024][Math.round(prm.count ?? 2)];
@@ -420,7 +420,7 @@ class FireEngine {
     Object.assign(this, { v0: T(), v1: T(), f0: T(), f1: T(), p0: T(), p1: T(), dv: T(), cu: T() });
     this.W = W; this.H = H;
   }
-  step(prm, a, dt, time, quad, tgt) {
+  step(prm, a, dt, time, quad, tgt, hsv = hsv0) {
     const gl = this.gl, w = tgt.w, h = tgt.h, P = this.p;
     const H = [96, 144, 200, 280][Math.round(prm.res ?? 2)], W = Math.round(H * w / h);
     if (W !== this.W || H !== this.H) this._alloc(W, H);

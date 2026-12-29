@@ -62,7 +62,7 @@ function mul(a, b) { const o = new Array(16).fill(0); for (let c = 0; c < 4; c++
 function rotY(t) { const c = Math.cos(t), s = Math.sin(t); return [c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, 0, 1]; }
 function rotX(t) { const c = Math.cos(t), s = Math.sin(t); return [1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, 0, 0, 1]; }
 function trans(x, y, z, k = 1) { return [k, 0, 0, 0, 0, k, 0, 0, 0, 0, k, 0, x, y, z, 1]; }
-const hsv = (h, s, v) => [5, 3, 1].map((n) => { const q = (n + h * 6) % 6; return v - v * s * Math.max(0, Math.min(q, 4 - q, 1)); });
+const hsv0 = (h, s, v) => [5, 3, 1].map((n) => { const q = (n + h * 6) % 6; return v - v * s * Math.max(0, Math.min(q, 4 - q, 1)); });
 
 const BUST = modelIndex('bust');
 const MASKS = MODEL_NAMES.map((n, i) => [n, i]).filter(([n]) => n.startsWith('Mask: '));
@@ -104,7 +104,7 @@ class BustMasks {
     gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_INT, 0);
     gl.bindVertexArray(null);
   }
-  step(prm, a, dt, time, quad, target) {
+  step(prm, a, dt, time, quad, target, hsv = hsv0) {
     const gl = this.gl, w = target.w, h = target.h;
     if (this.error) throw new Error(this.error);
     const sp = prm.speed ?? 1, react = prm.react ?? 1;
@@ -140,7 +140,7 @@ class BustMasks {
 
     const kick = Math.exp(-(a.kickT ?? 9) / 0.15) * (prm.kick ?? 0.4) * react;
     const hue = (prm.hue ?? 0.95) + Math.sin(this.t * 0.25) * 0.04 * react;
-    const rimA = hsv(hue, 0.85, 1), rimB = hsv(prm.hueB ?? 0.62, 0.55, 1);
+    const rimA = hsv(hue, 0.85, 1, prm.hue), rimB = hsv(prm.hueB ?? 0.62, 0.55, 1);
     const yaw = ((prm.angle ?? 0) * Math.PI) / 180 + Math.sin(this.t * 0.2) * 0.12 * (prm.sway ?? 1);
     const zoom = prm.zoom ?? 1, cam = [0, 0, 4.6 / zoom];
     const VP = mul(persp(0.62, w / h, 0.1, 30), mul(trans(0, -(prm.y ?? 0.15), -cam[2]), rotX(((prm.tilt ?? 4) * Math.PI) / 180)));

@@ -93,7 +93,7 @@ void main(){
 }`;
 
 const hs = (x) => { const v = Math.sin(x * 12.9898) * 43758.5453; return v - Math.floor(v); };
-const hsv = (h, s, v) => { const k = (n) => { const x = Math.abs(((h * 6 + n) % 6 + 6) % 6 - 3) - 1; return Math.min(1, Math.max(0, x)); }; return [0, 4, 2].map((n) => v * (1 - s + s * k(n))); };
+const hsv0 = (h, s, v) => { const k = (n) => { const x = Math.abs(((h * 6 + n) % 6 + 6) % 6 - 3) - 1; return Math.min(1, Math.max(0, x)); }; return [0, 4, 2].map((n) => v * (1 - s + s * k(n))); };
 const NATURAL = [[0.30, 0.38, 0.20], [0.62, 0.38, 0.10], [0.20, 0.32, 0.50], [0.32, 0.42, 0.36], [0.35, 0.25, 0.15]];
 
 class EyeField {
@@ -149,7 +149,7 @@ class EyeField {
     const q = [(hs(i * 13.7) - 0.5) * 3.2 + Math.sin(t * 0.5 + i) * 0.15, (hs(i * 17.3) - 0.5) * 2.0 + Math.cos(t * 0.4 + i) * 0.15, 4.5 + hs(i * 19.1) * 3];
     return c.map((v, k) => v + (q[k] - v) * g);
   }
-  step(prm, a, dt, time, quad, target) {
+  step(prm, a, dt, time, quad, target, hsv = hsv0) {
     const gl = this.gl;
     if (this.error) throw new Error(this.error);
     const W = target.w, H = target.h;

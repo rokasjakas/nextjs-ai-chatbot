@@ -65,6 +65,7 @@ contextBridge.exposeInMainWorld('resonanceNative', {
     artnetStop: () => ipcRenderer.invoke('tc:artnet-stop'),
     onArtnet: (fn) => { artnetHandlers.add(fn); return () => artnetHandlers.delete(fn); },
   },
+  mac: process.platform === 'darwin',
   update: {
     check: () => ipcRenderer.invoke('update:check'),
     install: () => ipcRenderer.invoke('update:install'),
