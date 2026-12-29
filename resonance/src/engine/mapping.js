@@ -48,6 +48,11 @@ export function splitSlice(sl, cols, rows) {
   return out;
 }
 
+// names of copies: "Slice 2" -> "Slice 2 (1)", "Slice 2 (2)" ...; a copy of a copy counts on from the first name
+export const baseName = (n) => n.replace(/( \(\d+\)| \(pasted\)| copy)+$/, '') || n;
+export function copyName(name, used) { const b = baseName(name); let n = 1; while (used.includes(`${b} (${n})`)) n++; return `${b} (${n})`; }
+export function newName(word, list) { let n = list.length + 1; while (list.some((o) => o.name === `${word} ${n}`)) n++; return `${word} ${n}`; }
+
 // ---- screens: every screen is an output of its own (projector, LED wall, NDI) with its size, slices and masks
 export const MAX_SCREENS = 8;
 export function makeScreen(o = {}, used = []) {

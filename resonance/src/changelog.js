@@ -1,6 +1,11 @@
 // What every update did: shown in Settings → UPDATES. The newest version comes first; add one entry per release.
 // a = added, c = changed / improved, f = fixed
 export const CHANGELOG = [
+  { v: '0.8.1', d: '2026-12-29',
+    a: ['Advanced Output: choose several slices at once (Ctrl / Shift + click, a frame drawn from an empty place, Ctrl + A) and move, copy, delete, switch or set them together',
+      'Rename all the chosen slices at once (F2): "Wall" gives Wall (1), Wall (2) ..., "Wall #" gives Wall 1, Wall 2 ...'],
+    c: ['Copies of slices, masks and screens are named "Slice 2 (1)", "Slice 2 (2)" ...'],
+    f: ['The panel on the right jumped to the top after a change in the step grid and other settings'] },
   { v: '0.8.0', d: '2026-12-29',
     a: ['Advanced Output page (was Mapping): a tree of screens with their slices and masks, Input Selection / Output Transformation / Both, zoom, hand, undo and redo, output presets, a guide picture under the slices',
       'Up to 8 screens: each has its own size, slices, masks, colour, display or window, and NDI output',

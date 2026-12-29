@@ -5,7 +5,7 @@ import { Deck, Layer, MAX_NODES, Effect, BLEND_MODES, TRANS_MODES, SOURCE_TYPES,
 import { GENERATORS } from '../engine/generators.js';
 import { EFFECTS, EFFECT_MAP } from '../engine/effects.js';
 import { makeParams, animateAll, shownParam, SOUND_PARTS } from '../engine/params.js';
-import { makeSlice, resampleSlice, makeMask, makeScreen, splitSlice, MAX_SCREENS } from '../engine/mapping.js';
+import { makeSlice, resampleSlice, makeMask, makeScreen, splitSlice, MAX_SCREENS, baseName, copyName } from '../engine/mapping.js';
 import { Midi } from '../engine/midi.js';
 import { isoKnob, h, select, field, paramControl, vFader, liveEl, updateLive, openPopover, closePopover, getPalettes, setPalettes, askFields, askText, askConfirm, askDelete } from './widgets.js';
 import { setupCollapse } from './collapse.js';
@@ -782,7 +782,7 @@ class App {
     const mp = this.project.mapping, used = mp.screens.map((x) => x.id);
     if (used.length >= MAX_SCREENS) { this.toast(`At most ${MAX_SCREENS} screens`); return; }
     const j = from ? JSON.parse(JSON.stringify(from)) : { res: mp.screen.res };
-    delete j.id; delete j.out; if (from) { j.name = from.name + ' copy'; for (const s of j.slices) delete s.pad; }
+    delete j.id; delete j.out; if (from) { j.name = copyName(from.name, this.project.mapping.screens.map((x) => x.name)); for (const s of j.slices) delete s.pad; }
     const sc = makeScreen(j, used); mp.screens.push(sc); this.screensChanged(); this.selectScreen(sc.id);
   }
   async screenDelete(sc) {
@@ -1917,8 +1917,14 @@ class App {
   }
 
   // ------------------------------------------------------- inspector
+  // drawn again after a change: the panel stays scrolled where it was (another page / layer / kind of thing starts at the top)
   renderInspector() {
-    const box = $('inspector');
+    const box = $('inspector'), y = box.scrollTop, ed = this.mapEditor, key = this.tab + ':' + (this.tab === 'map' ? (ed.target === 'screen' || ed.target === 'mask' ? ed.target : 'slice') : this.tab === 'comp' ? this.selectedUid + ':' + this.deck?.channel?.uid : '');
+    this.drawInspector(box);
+    const same = key === this._inspKey; this._inspKey = key; box.scrollTop = same ? y : 0;
+    if (same && y) requestAnimationFrame(() => { if (this._inspKey === key) box.scrollTop = y; });   // (sections folded a moment later)
+  }
+  drawInspector(box) {
     box.innerHTML = '';
     closePopover();
     if (this.tab === 'map') { this.renderMappingInspector(box); return; }
@@ -2264,59 +2270,82 @@ class App {
 
   // -------------------------------------------------------- mapping
   // slice actions (buttons, right-click on the list or on a slice in the editor)
-  // a copy in the same place (Ctrl + drag moves it away)
-  sliceClone(s) {
-    const mp = this.project.mapping, c = makeSlice({ ...JSON.parse(JSON.stringify(s)), name: s.name + ' copy', pad: null });
-    mp.slices.splice(mp.slices.indexOf(s) + 1, 0, c); mp.version++; this.mapEditor.select(c.id); return c;
+  // slices (one or several) put into the chosen screen as new ones, each with a name of its own
+  sliceInsert(list, at, shift = 0) {
+    const mp = this.project.mapping, out = [];
+    for (const s of list) {
+      const used = [...mp.slices, ...out].map((x) => x.name), c = makeSlice({ ...JSON.parse(JSON.stringify(s)), name: used.includes(s.name) ? copyName(s.name, used) : s.name, pad: null });
+      if (shift) c.points = c.points.map((p) => [p[0] + shift, p[1] + shift]);
+      out.push(c);
+    }
+    mp.slices.splice(at, 0, ...out); mp.version++; return out;
+  }
+  // copies in the same place, listed after the copies there already are (Ctrl + drag moves them away)
+  sliceClones(list, shift = 0) {
+    const L = this.project.mapping.slices, b = list.map((s) => baseName(s.name)); let at = Math.max(...list.map((s) => L.indexOf(s))) + 1;
+    while (L[at] && L[at].name !== baseName(L[at].name) && b.includes(baseName(L[at].name))) at++;
+    return this.sliceInsert(list, at, shift);
   }
   sliceChanged() { this.project.mapping.version++; this.renderInspector(); }
-  sliceDuplicate(s) {
-    const mp = this.project.mapping, c = makeSlice({ ...JSON.parse(JSON.stringify(s)), name: s.name + ' copy', pad: null });
-    c.points = c.points.map((p) => [p[0] + 0.03, p[1] + 0.03]);
-    mp.slices.splice(mp.slices.indexOf(s) + 1, 0, c); this.mapEditor.select(c.id); this.sliceChanged();
-  }
-  sliceCopy(s) { this._sliceClip = JSON.parse(JSON.stringify(s)); this.toast('Slice copied'); }
-  slicePaste(target) {
-    const c = this._sliceClip; if (!c) return;
-    const mp = this.project.mapping;
-    if (target) {   // paste the settings onto this slice (shape, crop, edges, colour…), keep its name
-      const keep = { id: target.id, name: target.name, pad: target.pad };
-      Object.assign(target, JSON.parse(JSON.stringify(c)), keep);
-    } else { const n = makeSlice({ ...JSON.parse(JSON.stringify(c)), name: c.name + ' (pasted)', pad: null }); mp.slices.push(n); this.mapEditor.select(n.id); }
+  sliceDuplicate(list) { this.mapEditor.selectMany(this.sliceClones(list, 0.03).map((s) => s.id)); this.sliceChanged(); }
+  sliceCopy(list) { this._sliceClip = JSON.parse(JSON.stringify(list)); this.toast(list.length > 1 ? list.length + ' slices copied' : 'Slice copied'); }
+  slicePaste(targets) {
+    const clip = this._sliceClip; if (!clip?.length) return;
+    if (targets) {   // paste the settings onto these slices (shape, crop, edges, colour…), they keep their names
+      for (const t of targets) Object.assign(t, JSON.parse(JSON.stringify(clip[0])), { id: t.id, name: t.name, pad: t.pad });
+    } else this.mapEditor.selectMany(this.sliceInsert(clip, this.project.mapping.slices.length).map((s) => s.id));
     this.sliceChanged();
   }
-  sliceDelete(s) {
-    const mp = this.project.mapping, i = mp.slices.indexOf(s);
+  sliceDelete(list) {
+    const mp = this.project.mapping, i = mp.slices.indexOf(list[0]);
     if (i < 0) return;
-    if (mp.slices.length <= 1) { this.toast('The last slice cannot be deleted'); return; }
-    mp.slices.splice(i, 1); this.mapEditor.select(mp.slices[Math.max(0, i - 1)].id); this.sliceChanged();
+    if (mp.slices.length <= list.length) { this.toast('A screen keeps at least one slice'); return; }
+    mp.slices.splice(0, mp.slices.length, ...mp.slices.filter((s) => !list.includes(s))); this.mapEditor.select(mp.slices[Math.max(0, i - 1)].id); this.sliceChanged();
   }
-  async sliceSplit(s) {
-    const r = await askFields(`Split "${s.name}" into parts`, [{ label: 'Across', value: 4, type: 'number', min: 1, max: 16, step: 1 }, { label: 'Down', value: 1, type: 'number', min: 1, max: 16, step: 1 }]);
+  // one: the name as typed. Several: "Wall" gives Wall (1), Wall (2) ..., "Wall #" gives Wall 1, Wall 2 ...
+  sliceRename(list, name) {
+    name = (name || '').trim(); if (!name || !list.length) return;
+    if (list.length === 1) list[0].name = name;
+    else {
+      const used = this.project.mapping.slices.filter((s) => !list.includes(s)).map((s) => s.name), make = (n) => (name.includes('#') ? name.replace(/#/g, n) : `${name} (${n})`); let n = 0;
+      for (const s of list) { do n++; while (used.includes(make(n))); s.name = make(n); }
+    }
+    this.sliceChanged();
+  }
+  async sliceAskName(list) {
+    if (!list.length) return; const n = await askText(list.length > 1 ? `Rename ${list.length} slices (# = the number)` : 'Rename slice', list.length > 1 ? baseName(list[0].name) : list[0].name);
+    if (n) this.sliceRename(list, n);
+  }
+  async sliceSplit(list) {
+    const r = await askFields(list.length > 1 ? `Split ${list.length} slices into parts` : `Split "${list[0].name}" into parts`, [{ label: 'Across', value: 4, type: 'number', min: 1, max: 16, step: 1 }, { label: 'Down', value: 1, type: 'number', min: 1, max: 16, step: 1 }]);
     if (!r) return; const c = Math.max(1, Math.min(16, Math.round(+r[0]) || 1)), n = Math.max(1, Math.min(16, Math.round(+r[1]) || 1)); if (c * n < 2) return;
-    const mp = this.project.mapping, parts = splitSlice(s, c, n); mp.slices.splice(mp.slices.indexOf(s), 1, ...parts); this.mapEditor.select(parts[0].id); this.sliceChanged();
+    const mp = this.project.mapping, all = []; for (const s of list) { const parts = splitSlice(s, c, n); mp.slices.splice(mp.slices.indexOf(s), 1, ...parts); all.push(...parts); }
+    this.mapEditor.selectMany(all.map((s) => s.id), all[0].id); this.sliceChanged();
   }
   sliceMenu(e, s) {
-    e.preventDefault();
-    if (s && s.id !== this.mapEditor.selectedId) { this.mapEditor.select(s.id); this.renderInspector(); }
+    e.preventDefault(); const ed = this.mapEditor;
+    if (s && !ed.picked.includes(s)) { ed.select(s.id); this.renderInspector(); }
+    const L = s ? ed.picked : [], many = L.length > 1;
     const anchor = h('div', { style: `position:fixed;left:${e.clientX}px;top:${e.clientY}px;width:1px;height:1px` });
     document.body.append(anchor); setTimeout(() => anchor.remove(), 0);
     const item = (label, fn, cls) => h('button', { class: cls || '', onclick: () => { closePopover(); fn(); } }, label);
+    const each = (label, fn) => (s ? item(label, () => { L.forEach(fn); this.sliceChanged(); }) : null);
     openPopover(anchor, (pop) => {
-      pop.append(h('div', { style: 'font-weight:700' }, s ? s.name : 'Slices'),
+      pop.append(h('div', { style: 'font-weight:700' }, many ? L.length + ' slices' : s ? s.name : 'Slices'),
         h('div', { class: 'ne-menu' },
-          s ? item('Duplicate', () => this.sliceDuplicate(s)) : null,
-          s ? item('Copy', () => this.sliceCopy(s)) : null,
-          this._sliceClip ? item('Paste as new slice', () => this.slicePaste(null)) : null,
-          s && this._sliceClip ? item('Paste settings onto this slice', () => this.slicePaste(s)) : null,
-          s ? item('Split into parts…', () => this.sliceSplit(s)) : null,
-          s ? item('Rename…', async () => { const n = await askText('Rename slice', s.name); if (n) { s.name = n; this.sliceChanged(); } }) : null,
-          s ? item('Input: whole composition', () => { s.input = { x: 0, y: 0, w: 1, h: 1 }; this.sliceChanged(); }) : null,
-          s ? item('Input: same place as the output', () => { const xs = s.points.map((p) => p[0]), ys = s.points.map((p) => p[1]), c = (v) => Math.max(0, Math.min(1, v)), x = c(Math.min(...xs)), y = c(Math.min(...ys)); s.input = { x, y, w: Math.max(0.01, c(Math.max(...xs)) - x), h: Math.max(0.01, c(Math.max(...ys)) - y) }; this.sliceChanged(); }) : null,
-          s ? item('Output: same place as the input', () => { const I = s.input; s.points = makeSlice({ cols: s.cols, rows: s.rows, out: { x0: I.x, y0: I.y, x1: I.x + I.w, y1: I.y + I.h } }).points; this.sliceChanged(); }) : null,
-          s ? item(s.enabled ? 'Disable' : 'Enable', () => { s.enabled = !s.enabled; this.sliceChanged(); }) : null,
-          item('+ New slice', () => { const mp = this.project.mapping, n = makeSlice({ name: 'Slice ' + (mp.slices.length + 1), out: { x0: 0.3, y0: 0.3, x1: 0.7, y1: 0.7 }, input: { x: 0.25, y: 0.25, w: 0.5, h: 0.5 } }); mp.slices.push(n); this.mapEditor.select(n.id); this.sliceChanged(); }),
-          s ? item('Delete', () => this.sliceDelete(s), 'danger') : null));
+          s ? item('Duplicate', () => this.sliceDuplicate(L)) : null,
+          s ? item('Copy', () => this.sliceCopy(L)) : null,
+          this._sliceClip ? item(this._sliceClip.length > 1 ? `Paste ${this._sliceClip.length} slices` : 'Paste as new slice', () => this.slicePaste(null)) : null,
+          s && this._sliceClip ? item(many ? 'Paste settings onto these slices' : 'Paste settings onto this slice', () => this.slicePaste(L)) : null,
+          s ? item('Split into parts…', () => this.sliceSplit(L)) : null,
+          s ? item(many ? `Rename ${L.length} slices…` : 'Rename…', () => this.sliceAskName(L)) : null,
+          each('Input: whole composition', (s) => { s.input = { x: 0, y: 0, w: 1, h: 1 }; }),
+          each('Input: same place as the output', (s) => { const xs = s.points.map((p) => p[0]), ys = s.points.map((p) => p[1]), c = (v) => Math.max(0, Math.min(1, v)), x = c(Math.min(...xs)), y = c(Math.min(...ys)); s.input = { x, y, w: Math.max(0.01, c(Math.max(...xs)) - x), h: Math.max(0.01, c(Math.max(...ys)) - y) }; }),
+          each('Output: same place as the input', (s) => { const I = s.input; s.points = makeSlice({ cols: s.cols, rows: s.rows, out: { x0: I.x, y0: I.y, x1: I.x + I.w, y1: I.y + I.h } }).points; }),
+          s ? each(s.enabled ? 'Disable' : 'Enable', ((v) => (x) => { x.enabled = v; })(!s.enabled)) : null,
+          this.project.mapping.slices.length > 1 ? item('Choose all slices', () => ed.selectMany(this.project.mapping.slices.map((x) => x.id))) : null,
+          item('+ New slice', () => this.advOut.newSlice()),
+          s ? item(many ? `Delete ${L.length} slices` : 'Delete', () => this.sliceDelete(L), 'danger') : null));
     });
   }
 
@@ -2334,7 +2363,7 @@ class App {
       for (let k = 0; k < 16; k++) {
         const c = h('i', { class: (s.steps[g] >> k) & 1 ? 'on' : '' });
         const put = (v) => { s.steps[g] = v ? s.steps[g] | (1 << k) : s.steps[g] & ~(1 << k); c.classList.toggle('on', v); };
-        c.onpointerdown = (e) => { e.preventDefault(); paint = !((s.steps[g] >> k) & 1); put(paint); window.addEventListener('pointerup', () => { paint = null; }, { once: true }); };
+        c.onpointerdown = (e) => { e.preventDefault(); paint = !((s.steps[g] >> k) & 1); put(paint); window.addEventListener('pointerup', () => { paint = null; mp.version++; }, { once: true }); };
         c.onpointerenter = () => { if (paint !== null) put(paint); };
         row.append(c); cells[k].push(c);
       }
@@ -2343,7 +2372,7 @@ class App {
     // the step that plays now
     let was = -1;
     liveEl(rows, () => { const n = this.stepNow?.[g], k = n && performance.now() - n.t < 200 ? n.c : -1; if (k === was) return; if (was >= 0) for (const c of cells[was]) c.classList.remove('now'); if (k >= 0) for (const c of cells[k]) c.classList.add('now'); was = k; });
-    const fill = (label, fn) => h('button', { onclick: () => { sl.forEach((s, i) => { let b = 0; for (let k = 0; k < 16; k++) if (fn(i, k)) b |= 1 << k; s.steps[g] = b; }); this.renderInspector(); } }, label);
+    const fill = (label, fn) => h('button', { onclick: () => { sl.forEach((s, i) => { let b = 0; for (let k = 0; k < 16; k++) if (fn(i, k)) b |= 1 << k; s.steps[g] = b; }); mp.version++; this.renderInspector(); } }, label);
     const n = sl.length;
     return sec('STEP GRID', tabs, rows,
       h('div', { class: 'group', style: 'flex-wrap:wrap' }, fill('One by one', (i, k) => k % n === i), fill('Odd / even', (i, k) => k % 2 === i % 2), fill('Every 4th', (i, k) => k % 4 === 0), fill('Random', () => Math.random() < 0.35), fill('Clear', () => false)),
@@ -2359,16 +2388,19 @@ class App {
     this.advOut.tree();
     const s = ed.target === 'screen' || ed.target === 'mask' ? null : ed.slice;
     const num = (obj, key, min, max, step, structural = false) => h('input', { type: 'number', min, max, step, value: +obj[key].toFixed(4), onchange: (e) => { obj[key] = Math.min(max, Math.max(min, +e.target.value)); changed(structural); } });
+    // several slices chosen: a change goes to the same setting of all of them
+    const all = s ? ed.picked : [], peers = (obj) => (!s ? [obj] : obj === s ? all : obj === s.feather ? all.map((x) => x.feather) : obj === s.rgb ? all.map((x) => x.rgb) : obj === s.mask ? all.map((x) => x.mask).filter(Boolean) : [obj]);
     const range = (label, obj, key, min, max, step) => {
       const out = h('span', { class: 'dim', style: 'width:34px;flex:0 0 auto' }, (+obj[key]).toFixed(2));
-      return field(label, h('div', { class: 'group' }, h('input', { type: 'range', min, max, step, value: obj[key], style: 'flex:1', oninput: (e) => { obj[key] = +e.target.value; out.textContent = (+e.target.value).toFixed(2); changed(); } }), out));
+      return field(label, h('div', { class: 'group' }, h('input', { type: 'range', min, max, step, value: obj[key], style: 'flex:1', oninput: (e) => { for (const o of peers(obj)) o[key] = +e.target.value; out.textContent = (+e.target.value).toFixed(2); changed(); } }), out));
     };
     if (ed.target === 'screen' || (!s && ed.target !== 'mask')) box.append(this.advOut.screenProps(sec, range));
-    if (s) box.append(sec('SLICE · ' + s.name,
-      field('Name', h('input', { type: 'text', value: s.name, onchange: (e) => { s.name = e.target.value; this.renderInspector(); } })),
+    if (s) box.append(sec(all.length > 1 ? all.length + ' SLICES' : 'SLICE · ' + s.name,
+      all.length > 1 ? h('div', { class: 'hint' }, `What you change here changes in all ${all.length} slices. The values shown are those of "${s.name}".`) : null,
+      field(all.length > 1 ? 'Rename all' : 'Name', h('input', { type: 'text', value: all.length > 1 ? '' : s.name, placeholder: all.length > 1 ? baseName(s.name) : '', title: all.length > 1 ? '"Wall" gives Wall (1), Wall (2) …   "Wall #" gives Wall 1, Wall 2 …' : '', onchange: (e) => this.sliceRename(all, e.target.value) })),
       field('Warp grid', h('div', { class: 'group' },
-        select([2, 3, 4, 5, 6, 8].map((n) => [String(n), String(n)]), String(s.cols), (v) => { resampleSlice(s, +v, s.rows); changed(true); }), '×',
-        select([2, 3, 4, 5, 6, 8].map((n) => [String(n), String(n)]), String(s.rows), (v) => { resampleSlice(s, s.cols, +v); changed(true); }))),
+        select([2, 3, 4, 5, 6, 8].map((n) => [String(n), String(n)]), String(s.cols), (v) => { for (const x of all) resampleSlice(x, +v, x.rows); changed(true); }), '×',
+        select([2, 3, 4, 5, 6, 8].map((n) => [String(n), String(n)]), String(s.rows), (v) => { for (const x of all) resampleSlice(x, x.cols, +v); changed(true); }))),
       h('div', { class: 'hint' }, '2×2 = perspective corner pin. More points = curved/bezier mesh warp (domes, columns, curved screens).'),
       h('b', {}, `Input crop (composition px, ${this.project.resolution.w} × ${this.project.resolution.h})`),
       h('div', { class: 'grid2' }, ...[['X', 'x', 'w'], ['Y', 'y', 'h'], ['W', 'w', 'w'], ['H', 'h', 'h']].map(([L, k, ax]) => {
@@ -2376,21 +2408,22 @@ class App {
         return field(L, h('input', { type: 'number', step: 1, value: Math.round(s.input[k] * R0), onchange: (e) => {
           let v = Math.round(+e.target.value) / R0; if (!isFinite(v)) return;
           if (k === 'w' || k === 'h') v = Math.max(1 / R0, v);
-          s.input[k] = v; changed(true); } }));
+          for (const x of all) x.input[k] = v; changed(true); } }));
       })),
       h('b', {}, `Output position / size (output px, ${this.project.outRes.w} × ${this.project.outRes.h})`),
       (() => {
         // the bounding box of the warp points, in output pixels; editing it moves / scales the whole shape
-        const O = this.project.outRes, xs = s.points.map((p) => p[0]), ys = s.points.map((p) => p[1]);
-        const bb = { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+        const O = this.project.outRes, box = (q) => { const xs = q.points.map((p) => p[0]), ys = q.points.map((p) => p[1]); return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) }; }, now = box(s);
         const set = (k, px) => {
           const ax = k === 'x' || k === 'w' ? 'w' : 'h', v = px / O[ax];
-          const nb = { ...bb, [k]: k === 'w' || k === 'h' ? Math.max(1 / O[ax], v) : v };
-          s.points = s.points.map(([x, y]) => [nb.x + (bb.w > 1e-9 ? (x - bb.x) / bb.w : 0) * nb.w, nb.y + (bb.h > 1e-9 ? (y - bb.y) / bb.h : 0) * nb.h]);
+          for (const q of all) {
+            const bb = box(q), nb = { ...bb, [k]: k === 'w' || k === 'h' ? Math.max(1 / O[ax], v) : v };
+            q.points = q.points.map(([x, y]) => [nb.x + (bb.w > 1e-9 ? (x - bb.x) / bb.w : 0) * nb.w, nb.y + (bb.h > 1e-9 ? (y - bb.y) / bb.h : 0) * nb.h]);
+          }
           changed(true);
         };
         return h('div', { class: 'grid2' }, ...[['X', 'x', 'w'], ['Y', 'y', 'h'], ['W', 'w', 'w'], ['H', 'h', 'h']].map(([L, k, ax]) =>
-          field(L, h('input', { type: 'number', step: 1, value: Math.round(bb[k] * O[ax]), onchange: (e) => { const v = Math.round(+e.target.value); if (isFinite(v)) set(k, v); } }))));
+          field(L, h('input', { type: 'number', step: 1, value: Math.round(now[k] * O[ax]), onchange: (e) => { const v = Math.round(+e.target.value); if (isFinite(v)) set(k, v); } }))));
       })(),
       h('div', { class: 'hint' }, 'Pixel sizes. The output box is the outline of the slice on the output: changing it moves / stretches the whole warp shape.'),
       h('b', {}, 'Soft edge / edge blend'),
@@ -2399,13 +2432,13 @@ class App {
       range('Blend gamma', s, 'gamma', 0.5, 4, 0.05),
       range('Brightness', s, 'brightness', 0, 2, 0.01),
       h('div', { class: 'group' },
-        h('button', { onclick: () => { const fresh = makeSlice({ cols: s.cols, rows: s.rows }); s.points = fresh.points; changed(true); } }, 'Reset warp to full'),
-        h('button', { onclick: () => { const fresh = makeSlice({ cols: s.cols, rows: s.rows, out: { x0: s.input.x, y0: s.input.y, x1: s.input.x + s.input.w, y1: s.input.y + s.input.h } }); s.points = fresh.points; changed(true); } }, 'Match input')),
+        h('button', { onclick: () => { for (const x of all) x.points = makeSlice({ cols: x.cols, rows: x.rows }).points; changed(true); } }, 'Reset warp to full'),
+        h('button', { onclick: () => { for (const x of all) { const I = x.input; x.points = makeSlice({ cols: x.cols, rows: x.rows, out: { x0: I.x, y0: I.y, x1: I.x + I.w, y1: I.y + I.h } }).points; } changed(true); } }, 'Match input')),
       h('b', {}, 'Transform'),
       h('div', { class: 'group' },
-        h('label', { class: 'group' }, h('input', { type: 'checkbox', checked: !!s.flipH, onchange: (e) => { s.flipH = e.target.checked; changed(); } }), 'Flip H'),
-        h('label', { class: 'group' }, h('input', { type: 'checkbox', checked: !!s.flipV, onchange: (e) => { s.flipV = e.target.checked; changed(); } }), 'Flip V')),
-      field('Rotate', select([['0', '0°'], ['1', '90°'], ['2', '180°'], ['3', '270°']], String(s.rot || 0), (v) => { s.rot = +v; changed(); })),
+        h('label', { class: 'group' }, h('input', { type: 'checkbox', checked: !!s.flipH, onchange: (e) => { for (const x of all) x.flipH = e.target.checked; changed(); } }), 'Flip H'),
+        h('label', { class: 'group' }, h('input', { type: 'checkbox', checked: !!s.flipV, onchange: (e) => { for (const x of all) x.flipV = e.target.checked; changed(); } }), 'Flip V')),
+      field('Rotate', select([['0', '0°'], ['1', '90°'], ['2', '180°'], ['3', '270°']], String(s.rot || 0), (v) => { for (const x of all) x.rot = +v; changed(); })),
       h('div', { class: 'hint' }, 'Turns / mirrors the picture inside the slice (projector on its side, rear projection, ceiling mount).'),
       h('b', {}, 'Colour'),
       range('Contrast', s, 'contrast', 0, 2, 0.01),

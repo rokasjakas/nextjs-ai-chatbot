@@ -3,12 +3,12 @@
 // zoom and pan, undo / redo, presets of whole output set-ups, and the properties of a screen on the right.
 import { h, select, field, openPopover, closePopover, askText, askDelete } from './widgets.js';
 import { TEST_MODES } from '../engine/test-card.js';
-import { makeSlice, makeMask, makeScreen, maskToJSON } from '../engine/mapping.js';
+import { makeSlice, makeMask, makeScreen, maskToJSON, copyName, newName } from '../engine/mapping.js';
 const $ = (id) => document.getElementById(id);
 const PRESETS = 'resonance.outPresets';
 const HINT = {
-  in: ['Input Selection', 'Which part of the composition every slice takes. Drag a slice to move it, its corners to resize it. Ctrl + drag = copy, Alt = no snapping, right-click = more.'],
-  out: ['Output Transformation', 'Where the slices land on this screen. Drag the points to warp, the inside to move. Shift = fine, arrows = 1 px (Shift: 10 px), right-click = more.'],
+  in: ['Input Selection', 'Which part of the composition every slice takes. Drag a slice to move it, its corners to resize it. Ctrl + click = choose several (or draw a frame from an empty place), Ctrl + drag = copy, Alt = no snapping, right-click = more.'],
+  out: ['Output Transformation', 'Where the slices land on this screen. Drag the points to warp, the inside to move. Ctrl + click = choose several (or draw a frame from an empty place), Ctrl + drag = copy, Shift = fine, arrows = 1 px (Shift: 10 px), right-click = more.'],
   both: ['Input + Output', 'Left: what every slice takes from the composition. Right: where it lands on this screen.'],
 };
 export class AdvancedOutput {
@@ -92,9 +92,9 @@ export class AdvancedOutput {
     const add = h('button', { title: 'Add a screen, slice or mask' }, '＋ ▾'); add.onclick = () => this.addMenu(add);
     const list = h('div', { id: 'ao-tree', class: 'scroll' });
     const row = (cls, o, name, sub, pick, opts) => {
-      const en = h('input', { type: 'checkbox', checked: o.enabled, title: 'On / off', onclick: (e) => e.stopPropagation(), onchange: (e) => { o.enabled = e.target.checked; opts.screen ? app.screensChanged() : (mp.version++, this.tree()); } });
+      const en = h('input', { type: 'checkbox', checked: o.enabled, title: 'On / off', onclick: (e) => e.stopPropagation(), onchange: (e) => { for (const x of opts.kind === 'slice' && ed.picked.includes(o) ? ed.picked : [o]) x.enabled = e.target.checked; opts.screen ? app.screensChanged() : (mp.version++, this.tree()); } });
       const r = h('div', { class: 'ao-row ' + cls + (o.enabled ? '' : ' off'), draggable: 'true' }, opts.tw || null, en, h('span', { class: 'nm' }, name, sub ? h('span', { class: 'sub' }, sub) : null), opts.tail || null);
-      r.onclick = (e) => { if (e.detail === 2) return this.rename(o, opts.screen); pick(); };
+      r.onclick = (e) => { const mod = opts.kind === 'slice' && (e.ctrlKey || e.metaKey || e.shiftKey); if (e.detail === 2 && !mod) return this.rename(o, opts.screen); pick(mod ? e : {}); };
       r.oncontextmenu = opts.menu;
       r.ondragstart = (e) => { this.dragO = { o, kind: opts.kind, sc: opts.sc }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', name); };
       r.ondragover = (e) => { const d = this.dragO; if (!d || (d.kind === 'screen') !== (opts.kind === 'screen') && d.kind === 'screen') return; e.preventDefault(); r.classList.add('drop'); };
@@ -108,7 +108,7 @@ export class AdvancedOutput {
       row((cur ? 'cur ' : '') + (cur && ed.target === 'screen' ? 'sel' : ''), sc, sc.name, `${this.device(sc)} (${R.w}×${R.h})`, () => app.selectScreen(sc.id),
         { kind: 'screen', screen: true, sc, tw, tail: app.outWinOf(sc.id) ? h('span', { class: 'pv-tag live', style: 'font-size:9px' }, 'OUT') : null, menu: (e) => { e.preventDefault(); app.selectScreen(sc.id); this.addMenu({ getBoundingClientRect: () => ({ left: e.clientX, top: e.clientY, bottom: e.clientY }) }); } });
       if (shut) continue;
-      for (const s of sc.slices) row('child ' + (cur && s.id === ed.selectedId && ed.target !== 'screen' && ed.target !== 'mask' ? 'sel' : ''), s, s.name, '', () => { this.toScreen(sc); ed.select(s.id); }, { kind: 'slice', sc, tail: s.cols * s.rows > 4 ? h('span', { class: 'dim', style: 'font-size:10px' }, s.cols + '×' + s.rows) : null, menu: (e) => { this.toScreen(sc); app.sliceMenu(e, s); } });
+      for (const s of sc.slices) row('child ' + (cur && ed.picked.includes(s) ? 'sel' : ''), s, s.name, '', (e) => { this.toScreen(sc); e.shiftKey ? ed.selectTo(s.id) : e.ctrlKey || e.metaKey ? ed.toggle(s.id) : ed.select(s.id); }, { kind: 'slice', sc, tail: s.cols * s.rows > 4 ? h('span', { class: 'dim', style: 'font-size:10px' }, s.cols + '×' + s.rows) : null, menu: (e) => { this.toScreen(sc); app.sliceMenu(e, s); } });
       for (const m of sc.masks) row('child ' + (cur && m.id === ed.selMask && ed.target === 'mask' ? 'sel' : ''), m, '◇ ' + m.name, '', () => { this.toScreen(sc); ed.selectMask(m.id); if (this.view === 'in') this.setView('out'); }, { kind: 'mask', sc, menu: (e) => { e.preventDefault(); this.toScreen(sc); ed.selectMask(m.id); } });
     }
     const [t, x] = HINT[this.view];
@@ -121,36 +121,40 @@ export class AdvancedOutput {
   dropOn(o, t) {
     const d = this.dragO, mp = this.mp; this.dragO = null; if (!d || d.o === o) return;
     if (d.kind === 'screen') { if (t.kind !== 'screen') return; mp.screens.splice(mp.screens.indexOf(d.o), 1); mp.screens.splice(mp.screens.indexOf(o), 0, d.o); this.app.screensChanged(); return; }
-    const L = d.kind + 's', from = d.sc[L], to = t.sc[L]; if (d.kind === 'slice' && from !== to && from.length < 2) { this.app.toast('A screen keeps at least one slice'); return; }
-    from.splice(from.indexOf(d.o), 1); const at = t.kind === d.kind ? to.indexOf(o) : to.length; to.splice(at < 0 ? to.length : at, 0, d.o);
-    this.toScreen(t.sc); d.kind === 'slice' ? this.ed.select(d.o.id) : this.ed.selectMask(d.o.id); this.app.sliceChanged();
+    // one of several chosen slices takes them all along
+    const L = d.kind + 's', from = d.sc[L], to = t.sc[L], list = d.kind === 'slice' && this.ed.picked.includes(d.o) ? this.ed.picked : [d.o]; if (list.includes(o)) return;
+    if (d.kind === 'slice' && from !== to && from.length <= list.length) { this.app.toast('A screen keeps at least one slice'); return; }
+    for (const x of list) from.splice(from.indexOf(x), 1); const at = t.kind === d.kind ? to.indexOf(o) : to.length; to.splice(at < 0 ? to.length : at, 0, ...list);
+    this.toScreen(t.sc); d.kind === 'slice' ? this.ed.selectMany(list.map((x) => x.id), d.o.id) : this.ed.selectMask(d.o.id); this.app.sliceChanged();
   }
   addMenu(a) {
-    const app = this.app, ed = this.ed, mp = this.mp, s = ed.target === 'screen' || ed.target === 'mask' ? null : ed.slice;
+    const app = this.app, ed = this.ed, mp = this.mp, s = ed.target === 'screen' || ed.target === 'mask' ? null : ed.slice, P = ed.picked, w = P.length > 1 ? P.length + ' slices' : 'slice';
     openPopover(a, (pop) => {
       const it = (l, fn, key, cls) => h('button', { class: cls || '', onclick: () => { closePopover(); fn(); } }, l, key ? h('span', { class: 'dim', style: 'float:right;margin-left:14px' }, key) : null);
       pop.append(h('div', { class: 'ne-menu' }, it('New screen', () => app.screenAdd()), it('New slice', () => this.newSlice()), it('New mask', () => this.newMask()),
-        s ? it('Split slice into parts…', () => app.sliceSplit(s)) : null, it('Duplicate', () => this.duplicate(), 'Ctrl+D'), s ? it('Copy slice', () => app.sliceCopy(s), 'Ctrl+C') : null, app._sliceClip ? it('Paste slice', () => app.slicePaste(null), 'Ctrl+V') : null, it('Delete', () => this.remove(), 'Del', 'danger')));
+        s ? it(`Split ${w} into parts…`, () => app.sliceSplit(P)) : null, it('Duplicate', () => this.duplicate(), 'Ctrl+D'), it('Rename…', () => this.renameSel(), 'F2'), s ? it('Copy ' + w, () => app.sliceCopy(P), 'Ctrl+C') : null, app._sliceClip ? it(app._sliceClip.length > 1 ? `Paste ${app._sliceClip.length} slices` : 'Paste slice', () => app.slicePaste(null), 'Ctrl+V') : null, it('Delete', () => this.remove(), 'Del', 'danger')));
     });
   }
-  newSlice() { const mp = this.mp, s = makeSlice({ name: 'Slice ' + (mp.slices.length + 1), out: { x0: 0.25, y0: 0.25, x1: 0.75, y1: 0.75 }, input: { x: 0.25, y: 0.25, w: 0.5, h: 0.5 } }); mp.slices.push(s); this.ed.select(s.id); this.app.sliceChanged(); }
-  newMask() { const m = makeMask({ name: 'Mask ' + (this.mp.masks.length + 1) }); this.mp.masks.push(m); this.ed.selectMask(m.id); if (this.view === 'in') this.setView('out'); this.app.sliceChanged(); }
+  newSlice() { const mp = this.mp, s = makeSlice({ name: newName('Slice', mp.slices), out: { x0: 0.25, y0: 0.25, x1: 0.75, y1: 0.75 }, input: { x: 0.25, y: 0.25, w: 0.5, h: 0.5 } }); mp.slices.push(s); this.ed.select(s.id); this.app.sliceChanged(); }
+  newMask() { const m = makeMask({ name: newName('Mask', this.mp.masks) }); this.mp.masks.push(m); this.ed.selectMask(m.id); if (this.view === 'in') this.setView('out'); this.app.sliceChanged(); }
   duplicate() {
     const ed = this.ed, mp = this.mp;
     if (ed.target === 'screen') this.app.screenAdd(mp.screen);
-    else if (ed.target === 'mask' && ed.mask) { const m = makeMask({ ...maskToJSON(ed.mask), name: ed.mask.name + ' copy' }); m.points = m.points.map((p) => [p[0] + 0.03, p[1] + 0.03]); mp.masks.push(m); ed.selectMask(m.id); this.app.sliceChanged(); }
-    else if (ed.slice) this.app.sliceDuplicate(ed.slice);
+    else if (ed.target === 'mask' && ed.mask) { const m = makeMask({ ...maskToJSON(ed.mask), name: copyName(ed.mask.name, mp.masks.map((x) => x.name)) }); m.points = m.points.map((p) => [p[0] + 0.03, p[1] + 0.03]); mp.masks.push(m); ed.selectMask(m.id); this.app.sliceChanged(); }
+    else if (ed.slice) this.app.sliceDuplicate(ed.picked);
   }
   remove() {
     const ed = this.ed, mp = this.mp;
     if (ed.target === 'screen') this.app.screenDelete(mp.screen);
     else if (ed.target === 'mask' && ed.mask) { mp.masks.splice(mp.masks.indexOf(ed.mask), 1); ed.selectMask(null); this.app.sliceChanged(); }
-    else if (ed.slice) this.app.sliceDelete(ed.slice);
+    else if (ed.slice) this.app.sliceDelete(ed.picked);
   }
+  renameSel() { const ed = this.ed; if (ed.target === 'screen') this.rename(this.mp.screen, true); else if (ed.target === 'mask') { if (ed.mask) this.rename(ed.mask); } else this.app.sliceAskName(ed.picked); }
   key(e) {
     const k = e.key.toLowerCase(), ed = this.ed;
     if (k === 'z') { e.shiftKey ? this.redo() : this.undo(); return true; } if (k === 'y') { this.redo(); return true; }
-    if (k === 'd') { this.duplicate(); return true; } if (k === 'c' && ed.slice && ed.target !== 'screen') { this.app.sliceCopy(ed.slice); return true; } if (k === 'v') { this.app.slicePaste(null); return true; }
+    if (k === 'd') { this.duplicate(); return true; } if (k === 'a') { ed.selectMany(this.mp.slices.map((s) => s.id)); return true; }
+    if (k === 'c' && ed.picked.length) { this.app.sliceCopy(ed.picked); return true; } if (k === 'v') { this.app.slicePaste(null); return true; }
     return false;
   }
 
@@ -168,11 +172,11 @@ export class AdvancedOutput {
   undo() { this.at = 0; this.seenV = this.mp.version; this.step(); if (this.undoList.length < 2) return; this.redoList.push(this.undoList.pop()); this.load(this.undoList[this.undoList.length - 1]); }
   redo() { const s = this.redoList.pop(); if (!s) return; this.undoList.push(s); this.load(s); }
   load(str) {
-    const mp = this.mp, ed = this.ed, guides = new Map(mp.screens.map((s) => [s.id, s.guide])), si = mp.slices.findIndex((s) => s.id === ed.selectedId), mi = mp.masks.findIndex((m) => m.id === ed.selMask), t = ed.target;
+    const mp = this.mp, ed = this.ed, guides = new Map(mp.screens.map((s) => [s.id, s.guide])), si = mp.slices.findIndex((s) => s.id === ed.selectedId), mi = mp.masks.findIndex((m) => m.id === ed.selMask), t = ed.target, pk = ed.picked.map((s) => mp.slices.indexOf(s));
     const L = []; for (const j of JSON.parse(str)) L.push(makeScreen({ ...j, guide: guides.get(j.id) }, L.map((x) => x.id)));
     for (const s of mp.screens) if (!L.some((x) => x.id === s.id)) this.app.closeOutput(s);
     mp.screens = L; if (!L.some((s) => s.id === mp.cur)) mp.cur = L[0].id;
-    ed.selectedId = (mp.slices[si] || null)?.id ?? null; ed.selMask = mp.masks[mi]?.id ?? null; ed.target = (t === 'mask' && !ed.selMask) || (t !== 'screen' && t !== 'mask' && !ed.selectedId) ? 'screen' : t; ed.selPoint = ed.selMPoint = -1;
+    ed.selectedId = (mp.slices[si] || null)?.id ?? null; ed.sel = new Set(pk.map((i) => mp.slices[i]?.id)); ed.selMask = mp.masks[mi]?.id ?? null; ed.target = (t === 'mask' && !ed.selMask) || (t !== 'screen' && t !== 'mask' && !ed.selectedId) ? 'screen' : t; ed.selPoint = ed.selMPoint = -1;
     this.app.screensChanged(); this.hV = this.seenV = mp.version; this.refresh();
   }
   presetMenu(a) {

@@ -6,7 +6,8 @@ export class MappingEditor {
     this.app = app;
     this.ovIn = ovIn;
     this.ovOut = ovOut;
-    this.selectedId = null;
+    this.selectedId = null;  // the main one of the chosen slices (its values are shown on the right)
+    this.sel = new Set();    // ids of all the chosen slices, see picked
     this.selPoint = -1;
     this.selMask = null;   // selected output mask id
     this.target = 'slice'; // what the arrows / Delete act on: 'slice' | 'mask' | 'smask' (input mask of the slice)
@@ -25,7 +26,43 @@ export class MappingEditor {
   get slice() { return this.mapping.slices.find((s) => s.id === this.selectedId) || null; }
   get masks() { return (this.mapping.masks ||= []); }
   get mask() { return this.masks.find((m) => m.id === this.selMask) || null; }
-  select(id) { this.selectedId = id; this.selPoint = -1; this.target = 'slice'; this.app.onMappingSelect?.(); }
+  // all the chosen slices of this screen, in the order of the list
+  get picked() {
+    const m = this.target === 'screen' || this.target === 'mask' ? null : this.slice; if (!m) return [];
+    return this.sel.has(m.id) ? this.mapping.slices.filter((s) => this.sel.has(s.id)) : [m];
+  }
+  select(id) { this.selectMany([id], id); }
+  selectMany(ids, main = ids[ids.length - 1]) { this.sel = new Set(ids); this.selectedId = main; this.selPoint = -1; this.target = 'slice'; this.app.onMappingSelect?.(); }
+  // Ctrl + click: add the slice to the chosen ones, or take it out
+  toggle(id) {
+    const p = this.picked.map((s) => s.id), rest = p.filter((x) => x !== id);
+    if (rest.length === p.length) this.selectMany([...p, id], id); else if (rest.length) this.selectMany(rest, rest.includes(this.selectedId) ? this.selectedId : undefined);
+  }
+  // Shift + click in the list: everything from the main one to this one
+  selectTo(id) {
+    const L = this.mapping.slices, a = this.picked.length ? L.indexOf(this.slice) : -1, b = L.findIndex((s) => s.id === id); if (a < 0) return this.select(id);
+    this.selectMany(L.slice(Math.min(a, b), Math.max(a, b) + 1).map((s) => s.id), this.selectedId);
+  }
+  // a slice is pressed in a view: one of several chosen ones keeps them all; with Ctrl / Shift the click or the drag decides
+  press(s, kind, mod) {
+    if (mod) return;
+    if (!this.picked.includes(s)) { this.select(s.id); return; }
+    if (this.selectedId === s.id && !(kind === 'out' && this.target !== 'slice')) return;
+    this.selectedId = s.id; this.selPoint = -1; this.target = 'slice'; this.app.onMappingSelect?.();
+  }
+  // the pressed slice really moves now: with all the chosen ones, or with copies of them (Ctrl)
+  begin(d) {
+    if (d.s && d.mod && !this.picked.includes(d.s)) this.select(d.s.id);
+    if (d.kind === 'point') this.selPoint = d.i;
+    if (d.kind === 'move' || d.kind === 'rect') {
+      if (d.copy) { const from = this.picked, i = from.indexOf(d.s), to = this.app.sliceClones(from); d.s = to[i]; this.selectMany(to.map((s) => s.id), d.s.id); }
+      d.group = this.picked.map((s) => ({ s, pts: s.points.map((p) => [...p]), r0: { ...s.input }, mpts: s.mask ? s.mask.points.map((p) => [...p]) : null }));
+      d.pts = d.group.flatMap((o) => o.pts);
+      const x = Math.min(...d.group.map((o) => o.r0.x)), y = Math.min(...d.group.map((o) => o.r0.y));
+      d.r0 = { x, y, w: Math.max(...d.group.map((o) => o.r0.x + o.r0.w)) - x, h: Math.max(...d.group.map((o) => o.r0.y + o.r0.h)) - y };   // the box round all of them
+    }
+    d.targets = d.kind === 'box' ? [] : this.snapTargets(d.view, d);
+  }
   selectMask(id) { this.selMask = id; this.selMPoint = -1; this.target = id ? 'mask' : 'slice'; this.app.onMappingSelect?.(); }
   // double-click: a new point on the polygon edge nearest the cursor
   insertPoint(pts, x, y, ax = 1) {
@@ -47,7 +84,7 @@ export class MappingEditor {
     const T = [[0, 0], [0.5, 0.5], [1, 1]];
     if (kind === 'out') {
       for (const sl of this.mapping.slices) {
-        if (d.kind === 'move' && sl === d.s) continue;
+        if (d.kind === 'move' && d.group.some((o) => o.s === sl)) continue;
         sl.points.forEach((p, i) => { if (!(d.kind === 'point' && sl === d.s && i === d.i)) T.push(p); });
       }
       for (const m of this.masks) {
@@ -56,7 +93,7 @@ export class MappingEditor {
       }
     } else {
       for (const sl of this.mapping.slices) {
-        if (sl === d.s && (d.kind === 'rect' || d.kind === 'corner')) continue;
+        if (d.kind === 'corner' ? sl === d.s : d.group?.some((o) => o.s === sl)) continue;
         const R = sl.input; T.push([R.x, R.y], [R.x + R.w, R.y + R.h], [R.x + R.w / 2, R.y + R.h / 2]);
       }
       const sm = this.slice?.mask;
@@ -112,7 +149,7 @@ export class MappingEditor {
   bind(c, kind) {
     // right-click a slice: duplicate / copy / paste / delete (menu built by the app)
     c.addEventListener('contextmenu', (e) => {
-      e.preventDefault();
+      e.preventDefault(); this.drag = null;
       const [x, y] = this.norm(c, e);
       const rev = [...this.mapping.slices].reverse();
       const hit = kind === 'out'
@@ -123,6 +160,7 @@ export class MappingEditor {
     c.addEventListener('pointerdown', (e) => {
       if (e.button === 2) return;
       const [x, y, r] = this.norm(c, e);
+      const mod = e.ctrlKey || e.metaKey || e.shiftKey;
       const tol = 9 / r.width, tolY = 9 / r.height;
       this.drag = null;
       // output masks: points of the selected mask first
@@ -137,8 +175,8 @@ export class MappingEditor {
         for (const s of order) {
           const i = s.points.findIndex((p) => Math.abs(p[0] - x) < tol && Math.abs(p[1] - y) < tolY);
           if (i >= 0) {
-            if (s.id !== this.selectedId || this.target !== 'slice') this.select(s.id);
-            this.selPoint = i;
+            this.press(s, kind, mod);
+            if (!mod) this.selPoint = i;
             this.drag = { kind: 'point', s, i, x0: x, y0: y, p0: [...s.points[i]] };
             break;
           }
@@ -154,9 +192,9 @@ export class MappingEditor {
         if (!this.drag) {
           const hit = [...this.mapping.slices].reverse().find((s) => this.insideOut(s, x, y));
           if (hit) {
-            if (hit.id !== this.selectedId || this.target !== 'slice') this.select(hit.id);
+            this.press(hit, kind, mod);
             this.selPoint = -1;
-            this.drag = { kind: 'move', s: hit, x0: x, y0: y, pts: hit.points.map((p) => [...p]) };
+            this.drag = { kind: 'move', s: hit, x0: x, y0: y };
           }
         }
       } else if (kind === 'in') {
@@ -168,20 +206,19 @@ export class MappingEditor {
           const R = s.input;
           const corners = [[R.x, R.y], [R.x + R.w, R.y], [R.x + R.w, R.y + R.h], [R.x, R.y + R.h]];
           const ci = corners.findIndex((p) => Math.abs(p[0] - x) < tol && Math.abs(p[1] - y) < tolY);
-          if (ci >= 0) { if (s.id !== this.selectedId || this.target === 'mask' || this.target === 'screen') this.select(s.id); this.drag = { kind: 'corner', s, ci, r0: { ...R } }; break; }
+          if (ci >= 0) { this.press(s, kind, mod); this.drag = { kind: 'corner', s, ci, r0: { ...R } }; break; }
         }
         if (!this.drag) {
           const hit = [...this.mapping.slices].reverse().find((s) => x >= s.input.x && x <= s.input.x + s.input.w && y >= s.input.y && y <= s.input.y + s.input.h);
-          if (hit) { if (hit.id !== this.selectedId || this.target === 'mask' || this.target === 'screen') this.select(hit.id); this.drag = { kind: 'rect', s: hit, x0: x, y0: y, r0: { ...hit.input }, mpts: hit.mask ? hit.mask.points.map((p) => [...p]) : null }; }
+          if (hit) { this.press(hit, kind, mod); this.drag = { kind: 'rect', s: hit, x0: x, y0: y }; }
         }
         }
       }
-      // Ctrl + drag: a copy of the slice is moved, the slice stays
-      if (this.drag && (this.drag.kind === 'move' || this.drag.kind === 'rect') && (e.ctrlKey || e.metaKey)) this.drag.s = this.app.sliceClone(this.drag.s);
-      if (this.drag) {
-        c.setPointerCapture(e.pointerId); this.drag.fine = e.shiftKey;
+      // an empty place: a frame that chooses every slice it touches
+      this.drag ||= { kind: 'box', x0: x, y0: y, x, y };
+      {
+        c.setPointerCapture(e.pointerId); this.drag.mod = mod; this.drag.copy = e.ctrlKey || e.metaKey; this.drag.at = [e.clientX, e.clientY];
         this.drag.view = kind; this.drag.tol = [this.grid.tol / r.width, this.grid.tol / r.height];
-        this.drag.targets = this.snapTargets(kind, this.drag);
       }
     });
     c.addEventListener('dblclick', (e) => {
@@ -193,20 +230,24 @@ export class MappingEditor {
     c.addEventListener('pointermove', (e) => {
       const d = this.drag;
       if (!d) { c.style.cursor = 'default'; return; }
+      if (!d.moved) { if (Math.hypot(e.clientX - d.at[0], e.clientY - d.at[1]) < 3) return; d.moved = true; this.begin(d); }
       let [x, y] = this.norm(c, e);
+      if (d.kind === 'box') { d.x = x; d.y = y; return; }
       const k = e.shiftKey ? 0.15 : 1;
       let dx = (x - (d.x0 ?? x)) * k, dy = (y - (d.y0 ?? y)) * k;
       const alt = e.altKey; // Alt = no snapping
       if (d.kind === 'mpoint') { const q = this.snapXY(d.p0[0] + dx, d.p0[1] + dy, d, alt); d.pts[d.i][0] = q[0]; d.pts[d.i][1] = q[1]; }
       else if (d.kind === 'mmove') { [dx, dy] = this.snapShift(d.pts, dx, dy, d, alt); d.obj.points.splice(0, d.obj.points.length, ...d.pts.map((p) => [p[0] + dx, p[1] + dy])); }
       else if (d.kind === 'point') { d.s.points[d.i] = this.snapXY(d.p0[0] + dx, d.p0[1] + dy, d, alt); }
-      else if (d.kind === 'move') { [dx, dy] = this.snapShift(d.pts, dx, dy, d, alt); d.s.points = d.pts.map((p) => [p[0] + dx, p[1] + dy]); }
+      else if (d.kind === 'move') { [dx, dy] = this.snapShift(d.pts, dx, dy, d, alt); for (const o of d.group) o.s.points = o.pts.map((p) => [p[0] + dx, p[1] + dy]); }
       else if (d.kind === 'rect') {
-        const R = d.s.input, r0 = d.r0;
+        const r0 = d.r0;
         [dx, dy] = this.snapShift([[r0.x, r0.y], [r0.x + r0.w, r0.y + r0.h], [r0.x + r0.w / 2, r0.y + r0.h / 2]], dx, dy, d, alt);
-        R.x = clamp(d.r0.x + dx, 0, 1 - R.w); R.y = clamp(d.r0.y + dy, 0, 1 - R.h);
-        // the input mask moves with its slice
-        if (d.mpts && d.s.mask) d.s.mask.points = d.mpts.map((p) => [p[0] + R.x - d.r0.x, p[1] + R.y - d.r0.y]);
+        dx = clamp(r0.x + dx, 0, 1 - r0.w) - r0.x; dy = clamp(r0.y + dy, 0, 1 - r0.h) - r0.y;
+        for (const o of d.group) {
+          o.s.input.x = o.r0.x + dx; o.s.input.y = o.r0.y + dy;
+          if (o.mpts && o.s.mask) o.s.mask.points = o.mpts.map((p) => [p[0] + dx, p[1] + dy]);   // the input mask moves with its slice
+        }
       } else if (d.kind === 'corner') {
         [x, y] = this.snapXY(clamp(x, 0, 1), clamp(y, 0, 1), d, alt);
         const r0 = d.r0; let x0 = r0.x, y0 = r0.y, x1 = r0.x + r0.w, y1 = r0.y + r0.h;
@@ -216,13 +257,30 @@ export class MappingEditor {
       }
       this.changed();
     });
-    c.addEventListener('pointerup', () => { this.guides = null; if (this.drag) { this.drag = null; this.app.onMappingSelect?.(); } });
+    c.addEventListener('pointerup', () => {
+      const d = this.drag; this.guides = null; if (!d) return;
+      this.drag = null;
+      if (d.kind === 'box') {
+        const was = this.picked.map((s) => s.id);
+        if (d.moved) {
+          const x0 = Math.min(d.x0, d.x), x1 = Math.max(d.x0, d.x), y0 = Math.min(d.y0, d.y), y1 = Math.max(d.y0, d.y);
+          const hit = this.mapping.slices.filter((s) => { const P = kind === 'out' ? this.outline(s, 8) : [[s.input.x, s.input.y], [s.input.x + s.input.w, s.input.y + s.input.h]], X = P.map((p) => p[0]), Y = P.map((p) => p[1]); return Math.min(...X) < x1 && Math.max(...X) > x0 && Math.min(...Y) < y1 && Math.max(...Y) > y0; }).map((s) => s.id);
+          if (hit.length) this.selectMany(d.mod ? [...new Set([...was, ...hit])] : hit, hit[0]);
+        } else if (!d.mod && was.length > 1) this.select(this.selectedId);
+        return;
+      }
+      // only a click: with Ctrl / Shift add or take out, else this one alone
+      if (!d.moved && d.s && d.mod) { this.toggle(d.s.id); return; }
+      if (!d.moved && (d.kind === 'move' || d.kind === 'rect') && this.picked.length > 1) { this.select(d.s.id); return; }
+      this.app.onMappingSelect?.();
+    });
   }
 
   onKey(e) {
     if (!document.body.classList.contains('mode-map')) return;
     if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) return;
     if ((e.ctrlKey || e.metaKey) && this.app.advOut.key(e)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+    if (e.key === 'F2') { e.preventDefault(); this.app.advOut.renameSel(); return; }
     // Delete: remove the chosen mask point (a polygon keeps at least 3)
     const mpts = this.target === 'mask' ? this.mask?.points : this.target === 'smask' ? this.slice?.mask?.points : null;
     if ((e.key === 'Delete' || e.key === 'Backspace') && mpts && this.selMPoint >= 0 && mpts.length > 3) { e.preventDefault(); mpts.splice(this.selMPoint, 1); this.selMPoint = -1; this.changed(true); return; }
@@ -245,8 +303,9 @@ export class MappingEditor {
     const { w, h } = this.app.project.outRes;   // slice points live on the output
     const step = e.shiftKey ? 10 : 1;
     const dx = (v[0] * step) / w, dy = (v[1] * step) / h;
-    if (this.selPoint >= 0) { const p = s.points[this.selPoint]; p[0] += dx; p[1] += dy; }
-    else s.points = s.points.map((p) => [p[0] + dx, p[1] + dy]);
+    const all = this.picked;
+    if (this.selPoint >= 0 && all.length < 2) { const p = s.points[this.selPoint]; p[0] += dx; p[1] += dy; }
+    else for (const o of all) o.points = o.points.map((p) => [p[0] + dx, p[1] + dy]);
     this.changed();
   }
 
@@ -306,10 +365,11 @@ export class MappingEditor {
     const W = c.width, H = c.height;
     g.clearRect(0, 0, W, H);
     this.drawGrid(g, W, H, dpr, 'out');
+    const all = this.picked;
     for (const s of this.mapping.slices) {
-      const sel = s.id === this.selectedId && this.target !== 'screen' && this.target !== 'mask';
-      g.lineWidth = (sel ? 1.5 : 1) * dpr;
-      g.strokeStyle = sel ? '#ffffff' : s.enabled ? '#9a9a9aaa' : '#555a';
+      const on = all.includes(s), sel = on && s.id === this.selectedId;   // on: chosen, sel: the main one
+      g.lineWidth = (on ? 1.5 : 1) * dpr;
+      g.strokeStyle = on ? '#ffffff' : s.enabled ? '#9a9a9aaa' : '#555a';
       // interior grid
       g.beginPath();
       const n = 24;
@@ -326,7 +386,7 @@ export class MappingEditor {
       g.globalAlpha = 0.35; g.stroke(); g.globalAlpha = 1;
       g.beginPath();
       this.outline(s).forEach((p, i) => (i ? g.lineTo(p[0] * W, p[1] * H) : g.moveTo(p[0] * W, p[1] * H)));
-      g.closePath(); g.stroke();
+      g.closePath(); g.stroke(); if (on && all.length > 1) { g.fillStyle = '#ffffff18'; g.fill(); }
       // label
       const c0 = s.points[0];
       g.fillStyle = sel ? '#ffffff' : '#d0d0d0';
@@ -341,6 +401,14 @@ export class MappingEditor {
       });
     }
     for (const m of this.masks) this.drawPoly(g, m.points, W, H, dpr, this.target === 'mask' && m.id === this.selMask, this.selMPoint, m.enabled ? '#ff5a5a' : '#777777', m.name, m.invert);
+    this.drawBox(g, W, H, dpr, 'out');
+  }
+
+  // the frame that is being drawn to choose slices
+  drawBox(g, W, H, dpr, view) {
+    const d = this.drag; if (!d || d.kind !== 'box' || !d.moved || d.view !== view) return;
+    g.save(); g.strokeStyle = '#fff'; g.fillStyle = '#ffffff14'; g.lineWidth = dpr; g.setLineDash([3 * dpr, 3 * dpr]);
+    g.fillRect(d.x0 * W, d.y0 * H, (d.x - d.x0) * W, (d.y - d.y0) * H); g.strokeRect(d.x0 * W, d.y0 * H, (d.x - d.x0) * W, (d.y - d.y0) * H); g.restore();
   }
 
   // a mask polygon: dashed outline, points as squares
@@ -373,14 +441,15 @@ export class MappingEditor {
     const sc = this.mapping.screen, gi = this.app.advOut?.guide(sc);
     if (gi) { g.globalAlpha = sc.guideOp; g.drawImage(gi, 0, 0, W, H); g.globalAlpha = 1; }
     this.drawGrid(g, W, H, dpr, 'in');
+    const all = this.picked;
     for (const s of this.mapping.slices) {
-      const sel = s.id === this.selectedId && this.target !== 'screen' && this.target !== 'mask';
+      const on = all.includes(s), sel = on && s.id === this.selectedId;   // on: chosen, sel: the main one
       const R = s.input;
-      g.lineWidth = (sel ? 1.5 : 1) * dpr;
-      g.strokeStyle = sel ? '#ffffff' : '#9a9a9aaa';
-      g.fillStyle = sel ? '#ffffff18' : '#9a9a9a10';
+      g.lineWidth = (on ? 1.5 : 1) * dpr;
+      g.strokeStyle = on ? '#ffffff' : '#9a9a9aaa';
+      g.fillStyle = on ? '#ffffff18' : '#9a9a9a10';
       g.fillRect(R.x * W, R.y * H, R.w * W, R.h * H);
-      if (!sel) g.setLineDash([5 * dpr, 4 * dpr]);
+      if (!on) g.setLineDash([5 * dpr, 4 * dpr]);
       g.strokeRect(R.x * W, R.y * H, R.w * W, R.h * H);
       g.setLineDash([]);
       g.fillStyle = sel ? '#ffffff' : '#d0d0d0';
@@ -391,6 +460,7 @@ export class MappingEditor {
       }
       if (s.mask) this.drawPoly(g, s.mask.points, W, H, dpr, sel, this.target === 'smask' ? this.selMPoint : -1, '#ffb347', sel ? 'mask' : '', s.mask.invert);
     }
+    this.drawBox(g, W, H, dpr, 'in');
   }
 }
 
