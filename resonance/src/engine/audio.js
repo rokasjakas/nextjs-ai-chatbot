@@ -47,6 +47,8 @@ export class AudioEngine {
     this.tone = 0;    // brightness of the sound: share of highs (0 = bassy/dark, 1 = bright)
     this.drop = 0;    // 1 right after a sudden energy jump (a "drop"), decays over ~4 s
     this._eShort = 0; this._eLong = 0; this._lastDropT = -99;
+    // sensitivity of every part the listener reports (0.3 .. 1.8, 1 = normal), per computer
+    this.partSens = {}; try { this.partSens = JSON.parse(localStorage.getItem('resonance.partSens')) || {}; } catch (_) {}
     this._lastT = performance.now() / 1000;
     // analysis runs on its own fixed clock so beat detection does not depend on render fps
     this._timer = setInterval(() => this.update(), 10);
@@ -84,6 +86,12 @@ export class AudioEngine {
       this.beatAnalyser.smoothingTimeConstant = 0;
       this.isoOut.connect(this.beatAnalyser);
       this.beatFreq = new Float32Array(this.beatAnalyser.frequencyBinCount);
+      // finer lows (12 Hz steps) for ranges picked below 500 Hz
+      this.lowAnalyser = this.ctx.createAnalyser();
+      this.lowAnalyser.fftSize = 4096; this.lowAnalyser.smoothingTimeConstant = 0.3; this.lowAnalyser.minDecibels = -90; this.lowAnalyser.maxDecibels = -6;
+      this.isoOut.connect(this.lowAnalyser);
+      this.lowFreq = new Uint8Array(this.lowAnalyser.frequencyBinCount);
+      this._startEar();
       this.freq = new Uint8Array(this.analyser.frequencyBinCount);
       const out = this.outputId ?? localStorage.getItem('resonance.audioOutput') ?? '';
       if (out && this.ctx.setSinkId) this.ctx.setSinkId(out).catch(() => {});
@@ -91,6 +99,30 @@ export class AudioEngine {
     }
     if (this.ctx.state !== 'running') await this.ctx.resume();
   }
+
+  // the listener (listen.js): takes the live sound apart on the audio thread
+  async _startEar() {
+    try {
+      // the audio thread loads modules on its own, past the page: hand it one ready script instead
+      const src = await Promise.all(['listen.js', 'listen-weights.js', 'listen-worklet.js'].map((f) => fetch(new URL('./' + f, import.meta.url).href).then((r) => { if (!r.ok) throw new Error(f + ' ' + r.status); return r.text(); })));
+      const url = URL.createObjectURL(new Blob([src.join('\n').replace(/^import .*$/gm, '').replace(/^export /gm, '')], { type: 'text/javascript' }));
+      try { await this.ctx.audioWorklet.addModule(url); } finally { URL.revokeObjectURL(url); }
+      const n = new AudioWorkletNode(this.ctx, 'resonance-listen', { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 2, channelCountMode: 'explicit' });
+      n.port.onmessage = (e) => this._heard(e.data);
+      n.onprocessorerror = () => { console.warn('listener stopped, using the simple analysis'); this.ear = null; };
+      this.isoOut.connect(n);
+      this.ear = { node: n, t: 0, hits: [], part: [0, 0, 0, 0, 0], bass: 0, mel: 0, width: 0, build: 0, beat: null };
+      this._sendSens();
+    } catch (e) { console.warn('no audio worklet, using the simple analysis:', e.message); this.ear = null; }
+  }
+  _heard(d) {
+    const E = this.ear; if (!E) return;
+    E.t = performance.now() / 1000; if (d.hits.length) E.hits.push(...d.hits);
+    E.part = d.part; E.bass = d.bass; E.mel = d.mel; E.width = d.width; E.build = d.build;
+    if (d.beat) { E.beat = d.beat; E.beatT = E.t; }
+  }
+  setPartSens(k, v) { if (Math.abs(v - 1) < 0.015) delete this.partSens[k]; else this.partSens[k] = v; localStorage.setItem('resonance.partSens', JSON.stringify(this.partSens)); this._sendSens(); }
+  _sendSens() { const s = this.partSens, o = {}; for (const k of ['kick', 'snare', 'hat', 'ohat', 'perc', 'bassn', 'meln', 'voxn']) o[k] = s[k] ?? (k === 'ohat' ? s.hat : undefined) ?? 1; this.ear?.node.port.postMessage({ sens: o }); }
 
   // isolator knobs: -1 = band killed, 0 = unchanged, +1 = +6 dB
   setIsolator(iso) {
@@ -153,7 +185,7 @@ export class AudioEngine {
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: {
         deviceId: deviceId ? { exact: deviceId } : undefined,
-        echoCancellation: false, noiseSuppression: false, autoGainControl: false,
+        echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: 2 },
       },
     });
     this.stream = stream;
@@ -232,12 +264,12 @@ export class AudioEngine {
 
   resync() { this.phase = 0; }
 
-  _fireBeat(t, manual = false) {
+  _fireBeat(t, manual = false, ear = false) {
     this.beat = 1;
     this.beatCount++;
     this._lastBeatT = t;
     this.kickT = 0;
-    if (!manual) {
+    if (!manual && !ear) {
       this._beatTimes.push(t);
       if (this._beatTimes.length > 24) this._beatTimes.shift();
       if (this.bpmSource === 'auto') this._estimateBpm();
@@ -270,7 +302,10 @@ export class AudioEngine {
     const t = performance.now() / 1000;
     const dt = Math.min(0.1, t - this._lastT);
     this._lastT = t;
-    this.phase += dt * (this.bpm / 60);
+    // the listener's beat position pulls the clock in by running it a little faster / slower (never jumping back)
+    let pull = 0;
+    if (this._phErr) { pull = Math.max(-0.2 * dt * this.bpm / 60, Math.min(0.3 * dt * this.bpm / 60, this._phErr * Math.min(1, dt * 4))); this._phErr -= pull; if (Math.abs(this._phErr) < 1e-3) this._phErr = 0; }
+    this.phase += dt * (this.bpm / 60) + pull;
     if (this.phase >= 1) this.phase -= Math.floor(this.phase);
     this.beat = Math.max(0, this.beat - dt * 4);
     this.clock += dt * (this.bpm / 60);
@@ -338,9 +373,14 @@ export class AudioEngine {
     this.high = attack(this.high, high);
     this.level = attack(this.level, level);
     // custom bands (a parameter modulated by e.g. only 40-70 Hz)
+    let low = false;
+    const lowBand = (lo, hi) => {
+      if (!low) { this.lowAnalyser.getByteFrequencyData(this.lowFreq); low = true; }
+      const F = this.lowFreq, bz = nyq / F.length, a = Math.max(1, Math.round(lo / bz)), b = Math.max(a, Math.round(hi / bz)); let s = 0; for (let i = a; i <= b; i++) s += F[i]; return s / ((b - a + 1) * 255);
+    };
     for (const [key, c] of this._custom) {
       if (t - c.used > 3) { this._custom.delete(key); delete this._peaks['c' + key]; continue; }
-      const raw = band(c.lo, c.hi);
+      const raw = c.hi <= 500 && this.lowAnalyser ? lowBand(c.lo, c.hi) : band(c.lo, c.hi);
       c.v = attack(c.v, Math.min(1, (this.agc ? autoRange('c' + key, raw, this._peaks) : raw) * isoBand(c.lo, c.hi)));
     }
     // slow envelopes: energy (growth of big shapes), tone (color by brightness of the sound)
@@ -353,6 +393,10 @@ export class AudioEngine {
     this._eLong += (raw - this._eLong) * (1 - Math.exp(-dt / 8));
     if (this._eShort > this._eLong * 1.7 && this._eShort > 0.08 && t - this._lastDropT > 8) { this.drop = 1; this._lastDropT = t; }
 
+    this._spectrum(nyq, binHz, isoAt);
+    if (this.ear && t - this.ear.t < 0.5) { this._fromEar(t, dt, isoBand); return; }
+
+    // ---- without the listener (no audio worklet): the simple analysis
     // beat detection: linear bass power (unsmoothed) vs. its recent average
     this.beatAnalyser.getFloatFrequencyData(this.beatFreq);
     const bHz = nyq / this.beatFreq.length;
@@ -372,7 +416,10 @@ export class AudioEngine {
 
     // instrument parts: kick, snare / clap, hi-hat, bass line, melody, vocals
     this._parts(t, dt, nyq, isoAt);
+  }
 
+  _spectrum(nyq, binHz, isoAt) {
+    const n = this.freq.length;
     // log-frequency spectrum (for shaders + UI)
     const fMin = 30, fMax = Math.min(16000, nyq);
     for (let i = 0; i < SPECTRUM_BINS; i++) {
@@ -387,7 +434,49 @@ export class AudioEngine {
     for (let i = 0; i < SPECTRUM_BINS; i++) this.wave[i] = this.time[Math.floor(i * step)];
   }
 
-  // Instrument parts from one mixed signal (approximate, no AI stems): the spectrum is split into its harmonic
+  // what the listener heard since the last update -> parts (0..1), hits (counters), beats, tempo
+  _fromEar(t, dt, isoBand) {
+    const E = this.ear, ps = this.parts || (this.parts = {}), N = this.partHits || (this.partHits = {}), sens = (k) => this.partSens[k] ?? 1;
+    const S = this._es || (this._es = { pk: {}, fl: {}, lastKick: -9, bn: [0.45, 0.55], mn: [0.4, 0.6] });
+    const IS = { kick: [35, 130], snare: [200, 6000], hat: [6000, 15000], ohat: [5000, 15000], perc: [150, 5000], bassn: [35, 250], meln: [250, 6000], voxn: [250, 4000] };
+    const DEC = { kick: 0.16, snare: 0.18, hat: 0.08, ohat: 0.25, perc: 0.14, any: 0.14, bassn: 0.2, meln: 0.25, voxn: 0.3 };
+    for (const k in DEC) { ps[k] = (ps[k] || 0) * Math.exp(-dt / DEC[k]); N[k] ??= 0; }
+    let beat = false;
+    for (const k of E.hits) {
+      if (isoBand(...IS[k]) < 0.2) continue; // a band killed on the isolator is not heard
+      N[k]++; ps[k] = 1;
+      if (k === 'kick') { S.lastKick = t; beat = true; }
+      if (k === 'kick' || k === 'snare' || k === 'hat' || k === 'ohat' || k === 'perc') { N.any++; ps.any = 1; if (k !== 'hat' && k !== 'ohat' && t - S.lastKick > 4) beat = true; } // no kick in this part of the track: the other drums give the beat
+    }
+    E.hits.length = 0;
+    if (beat && t - this._lastBeatT > 0.1) this._fireBeat(t, false, true);
+    // levels: how loud the part is in the mix, opened up between its own quiet and loud moments
+    const lev = (k, i, iso, up, down) => {
+      const v = E.part[i] * isoBand(...iso) * (sens(k) > 1 ? 1 + (sens(k) - 1) : sens(k));
+      S.pk[k] = Math.max(v, (S.pk[k] ?? 0.4) * Math.pow(0.5, dt / 8), 0.25);
+      const f = S.fl[k] ?? v; S.fl[k] = v < f ? v : f + (v - f) * (1 - Math.exp(-dt / 6));
+      const lo = Math.min(S.fl[k], S.pk[k] * 0.6), x = Math.min(1, Math.max(0, (v - lo) / (S.pk[k] - lo))) * Math.min(1, Math.max(0, (v - 0.12) / 0.2)), p = ps[k] || 0;
+      ps[k] = p + (x - p) * (1 - Math.exp(-dt / (x > p ? up : down)));
+    };
+    lev('drums', 0, [40, 12000], 0.01, 0.12); lev('bassline', 1, [35, 250], 0.02, 0.15); lev('melody', 2, [250, 9000], 0.03, 0.2); lev('vocal', 3, [250, 6000], 0.03, 0.2); lev('fx', 4, [500, 14000], 0.05, 0.3);
+    // notes: 0..1 between the lowest and highest note of the last ~20 s; C..B as 0..1
+    const glide = (k, v, tau) => { ps[k] = (ps[k] ?? v) + (v - (ps[k] ?? v)) * (1 - Math.exp(-dt / tau)); };
+    const span = (note, R) => { const c = (R[0] + R[1]) / 2, r = 1 - Math.exp(-dt / 20); R[0] += (c - R[0]) * r; R[1] += (c - R[1]) * r; R[0] = Math.min(R[0], note); R[1] = Math.max(R[1], note); const w = Math.max(5, R[1] - R[0]), m = (R[0] + R[1]) / 2; return Math.min(1, Math.max(0, 0.5 + (note - m) / w)); };
+    if (E.bass) { if (S.bn[0] < 1) S.bn = [E.bass - 2, E.bass + 2]; glide('bassnote', span(E.bass, S.bn), 0.03); } else ps.bassnote ??= 0;
+    if (E.mel) { if (S.mn[0] < 1) S.mn = [E.mel - 3, E.mel + 3]; glide('leadnote', span(E.mel, S.mn), 0.03); }  else ps.leadnote ??= 0;
+    const nt = E.part[2] > 0.3 && E.mel ? E.mel : E.bass; ps.notecol = nt ? (((Math.round(nt) % 12) + 12) % 12) / 12 : ps.notecol ?? 0;
+    glide('width', Math.min(1, E.width * 1.4), 0.1); glide('build', E.build, 0.15);
+    // tempo and where the beats lie
+    if (E.beat) {
+      const b = E.beat; E.beat = null;
+      if (b.conf > 0.12) {
+        if (this.bpmSource === 'auto') this.bpm = b.bpm;
+        if (Math.abs(this.bpm / b.bpm - 1) < 0.02) { let e = (b.phase + (t - E.beatT) * this.bpm / 60 - this.phase) % 1; if (e > 0.5) e -= 1; if (e < -0.5) e += 1; if (this.bpmSource === 'auto' || Math.abs(e) < 0.25) this._phErr = Math.abs(e) < 0.02 ? 0 : e; } // (a tapped beat stays where it was tapped)
+      }
+    }
+  }
+
+  // Simple version, used only when the listener cannot run. Instrument parts from one mixed signal (approximate, no AI stems): the spectrum is split into its harmonic
   // part (steady tones: bass line, melody, voice; median over time) and its percussive part (short broadband hits:
   // drums; median over frequency). Drums are onsets in the percussive part of their range, the tonal parts are
   // levels of the harmonic part. Each is auto-ranged like the bands; the drums also count hits (for triggers).
@@ -482,7 +571,9 @@ export class AudioEngine {
   }
 
   // level 0..1 of any frequency range (auto-gained and smoothed like the bands); registers it on first use
-  bandLevel(lo, hi) {
+  // or of a part of the music (part = 'kick', 'bassline' …, see SOUND_PARTS)
+  bandLevel(lo, hi, part) {
+    if (part) return this.source ? this.parts?.[part] || 0 : 0;
     lo = Math.round(Math.max(10, Math.min(lo, hi - 5))); hi = Math.round(Math.max(hi, lo + 5));
     const key = lo + '-' + hi;
     let c = this._custom.get(key);

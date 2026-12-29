@@ -7,7 +7,7 @@ export const defaultSound = () => ({ on: true, lo: 45, hi: 110, gain: 1, thr: 0.
 
 export function bandAudio(audio, holder, sb, a, m, dt) {
   const st = holder._snd || (holder._snd = { kickT: 9, kickN: 0, prev: 0, arm: true, L: 0 });
-  const L = Math.min(1.5, audio.bandLevel(sb.lo, sb.hi) * (sb.gain ?? 1));
+  const L = Math.min(1.5, audio.bandLevel(sb.lo, sb.hi, sb.part) * (sb.gain ?? 1));
   st.kickT += dt;
   const thr = sb.thr ?? 0.55;
   let hit = false;

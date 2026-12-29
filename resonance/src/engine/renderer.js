@@ -117,11 +117,12 @@ void main(){
 // bump button: held = 100 %, released = fade out over bumpRelease seconds.
 // With audio react on (B.bumpAudio = 'beat' | 'bass' | 'mid' | 'high' | 'level') the music presses it too:
 // 'beat' fires a full hit on every detected beat, the bands push it up as loud as they are.
+const srcLevel = (m, src) => (src.startsWith('p_') ? m.parts?.[src.slice(2)] || 0 : Math.min(1, Math.max(0, (m[src] || 0) * 1.25)));
 function fxAudioLevel(fx, m, dt) {
   const src = fx.audio;
   let lvl = Math.max(0, fx.audioLevel - dt / Math.max(0.03, fx.audioRel));
   if (src === 'beat') { if (m.kick) lvl = 1; }
-  else lvl = Math.max(lvl, Math.min(1, Math.max(0, (m[src] || 0) * 1.25)));
+  else lvl = Math.max(lvl, srcLevel(m, src));
   fx.audioLevel = lvl;
   return lvl;
 }
@@ -135,8 +136,7 @@ function stepBump(B, m, dt) {
   if (src === 'beat') {
     if (m.kick) lvl = 1;                                    // m.kick: a beat was detected this frame
   } else {
-    const v = Math.min(1, Math.max(0, (m[src] || 0) * 1.25));
-    lvl = Math.max(lvl, v);
+    lvl = Math.max(lvl, srcLevel(m, src));
   }
   B.bumpLevel = lvl;
 }
@@ -266,7 +266,7 @@ export class Renderer {
       if (g < 0) continue;
       const prm = getParam(d.key);
       if (!prm?.band || Math.round(uP[i]) !== g || k >= 4) continue;
-      gb[k] = this.app.audio.bandLevel(prm.band.lo, prm.band.hi); uP[i] = 6 + k; k++;
+      gb[k] = this.app.audio.bandLevel(prm.band.lo, prm.band.hi, prm.band.part); uP[i] = 6 + k; k++;
     }
     return gb;
   }
@@ -276,7 +276,7 @@ export class Renderer {
       if (!d.options) continue;
       const g = d._gfx ?? (d._gfx = d.options.find(([, l]) => /^Graphic/.test(l))?.[0] ?? -1);
       const q = g >= 0 ? getParam(d.key) : null;
-      if (q?.band && Math.round(prm[d.key]) === g) prm[d.key + '_gfx'] = this.app.audio.bandLevel(q.band.lo, q.band.hi);
+      if (q?.band && Math.round(prm[d.key]) === g) prm[d.key + '_gfx'] = this.app.audio.bandLevel(q.band.lo, q.band.hi, q.band.part);
     }
   }
   genProgram(genId) { return this.getProgram('gen:' + genId, () => PRELUDE + GENERATOR_MAP[genId].frag); }

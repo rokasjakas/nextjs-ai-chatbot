@@ -4,7 +4,7 @@ import { Project, SCENE_SLOTS, PV_PRESETS } from '../engine/project.js';
 import { Deck, Layer, MAX_NODES, Effect, BLEND_MODES, TRANS_MODES, SOURCE_TYPES, DEFAULT_SHADER, clipLabel, AUTO_ADVANCE } from '../engine/layers.js';
 import { GENERATORS } from '../engine/generators.js';
 import { EFFECTS, EFFECT_MAP } from '../engine/effects.js';
-import { makeParams, animateAll, shownParam } from '../engine/params.js';
+import { makeParams, animateAll, shownParam, SOUND_PARTS } from '../engine/params.js';
 import { makeSlice, resampleSlice, makeMask } from '../engine/mapping.js';
 import { Midi } from '../engine/midi.js';
 import { isoKnob, h, select, field, paramControl, vFader, liveEl, updateLive, openPopover, closePopover, getPalettes, setPalettes, askFields, askText, askConfirm, askDelete } from './widgets.js';
@@ -33,7 +33,7 @@ const LAYER_SIZES = [[3840, 2160], [2560, 1440], [1920, 1080], [1280, 720], [960
 const RESOLUTIONS = [[1280, 720], [1920, 1080], [2560, 1440], [3840, 2160], [1080, 1920], [1920, 1200], [1024, 768]];
 
 // audio react for a bump button: ON / OFF toggle above it + what in the music presses it
-const BUMP_SRC = [['beat', 'Beat'], ['bass', 'Bass'], ['mid', 'Mid'], ['high', 'High'], ['level', 'Level']];
+const BUMP_SRC = [['beat', 'Beat'], ['bass', 'Bass'], ['mid', 'Mid'], ['high', 'High'], ['level', 'Level'], ...SOUND_PARTS.map(([k, l]) => ['p_' + k, l])];
 function bumpAudioCtl(B) {
   const btn = h('button', { class: 'small bump-aud', title: 'Audio react: the music presses this bump (ON / OFF)' });
   const sel = h('select', { class: 'bump-src', title: 'What in the music presses the bump' }, ...BUMP_SRC.map(([v, l]) => h('option', { value: v }, l)));
@@ -254,11 +254,11 @@ class App {
     // a drum hit (kick / snare / hat) since the last frame
     const ph = a.partHits || {}, lh = this._lastHits || (this._lastHits = {});
     const partHit = {};
-    for (const k of ['kick', 'snare', 'hat']) { partHit[k] = (ph[k] || 0) !== (lh[k] || 0); lh[k] = ph[k] || 0; }
+    for (const k of ['kick', 'snare', 'hat', 'ohat', 'perc', 'any', 'bassn', 'meln', 'voxn']) { partHit[k] = (ph[k] || 0) !== (lh[k] || 0); lh[k] = ph[k] || 0; }
     const dropHit = a.drop > (this.lastDrop || 0) + 0.5;
     this.lastDrop = a.drop;
     const m = { bass: a.bass, mid: a.mid, high: a.high, level: a.level, beat: a.beat, beats: this.beatInt + a.phase, random: this.random, clockBeat, kick,
-      energy: a.energy, tone: a.tone, drop: a.drop, dropHit, parts: a.parts, partHit, band: this._bandFn || (this._bandFn = (lo, hi) => this.audio.bandLevel(lo, hi)) };
+      energy: a.energy, tone: a.tone, drop: a.drop, dropHit, parts: a.parts, partHit, band: this._bandFn || (this._bandFn = (lo, hi, part) => this.audio.bandLevel(lo, hi, part)) };
     this.syncAudioParams();
     this.project.stepTransition(dt);
     this.pvStep(dt);
@@ -520,9 +520,10 @@ class App {
     // instrument parts (drums are hits, the rest levels): any parameter can follow one (Audio → Kick, Vocals…)
     this.partEls = {};
     for (const [k, lb, tip] of [['kick', 'KICK', 'Kick drum hits'], ['snare', 'SNR', 'Snare / clap hits'], ['hat', 'HAT', 'Hi-hat hits'],
-      ['bassline', 'BSL', 'Bass line (tonal bass)'], ['melody', 'MEL', 'Melody (tonal mids / highs)'], ['vocal', 'VOX', 'Vocals (approximate)']]) {
+      ['bassline', 'BSL', 'Bass line (tonal bass)'], ['melody', 'MEL', 'Melody (tonal mids / highs)'], ['vocal', 'VOX', 'Vocals']]) {
       const i = h('i', { style: 'background:#9fd6ff' });
-      bands.append(h('div', { class: 'b part', title: tip + ' — pick it as a parameter\'s audio source' }, h('div', { class: 'bar' }, i), lb));
+      bands.append(h('div', { class: 'b part', title: tip + ' — pick it as a parameter\'s audio source · right-click = sensitivity' }, h('div', { class: 'bar' }, i), lb));
+      bands.lastChild.addEventListener('contextmenu', (e) => { e.preventDefault(); this.partSensMenu(e.currentTarget, k, tip); });
       this.partEls[k] = i;
     }
     this.setupBandEditor();
@@ -531,6 +532,16 @@ class App {
     this.topMeters = ['bass', 'mid', 'high'].map((k) => { const i = h('i'); top.append(h('div', { class: 'm', title: k }, i)); return [k, i]; });
   }
 
+  // how easily the listener reports a part (drums: more hits / only the clear ones; the others: louder / quieter)
+  partSensMenu(el, k, tip) {
+    openPopover(el, (pop) => {
+      const val = h('span', { class: 'dim' }), a = this.audio, show = (v) => { val.textContent = Math.round(v * 100) + ' %'; };
+      const inp = h('input', { type: 'range', min: 0.3, max: 1.8, step: 0.01, value: a.partSens[k] ?? 1, oninput: (e) => { a.setPartSens(k, +e.target.value); show(+e.target.value); } });
+      show(a.partSens[k] ?? 1);
+      inp.ondblclick = () => { inp.value = 1; a.setPartSens(k, 1); show(1); };
+      pop.append(h('div', { style: 'font-weight:700' }, tip), h('div', { class: 'group' }, 'Sensitivity', inp, val), h('div', { class: 'hint' }, 'Double-click = normal. Saved on this computer.'));
+    });
+  }
   // ---- band ranges drawn over the spectrum; drag a band's edges (or the band itself) to change its Hz range
   specX(f, W) { return (Math.log(f / 30) / Math.log(16000 / 30)) * W; }
   specF(x, W) { return 30 * Math.pow(16000 / 30, Math.min(1, Math.max(0, x / W))); }

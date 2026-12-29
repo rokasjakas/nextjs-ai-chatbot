@@ -1,4 +1,12 @@
 // Parameters with audio/LFO modulation and MIDI mapping.
+// what the live listener (listen.js) takes out of the music: usable everywhere a sound can be chosen
+export const SOUND_PARTS = [
+  ['kick', 'Kick (drum hits)'], ['snare', 'Snare / Clap'], ['hat', 'Hi-hat'], ['ohat', 'Open hat / Cymbal'], ['perc', 'Percussion / Toms'],
+  ['any', 'Any drum hit'], ['drums', 'All drums (level)'],
+  ['bassline', 'Bass line'], ['bassn', 'Bass note hit'], ['bassnote', 'Bass note: low – high'],
+  ['melody', 'Melody / Synth'], ['meln', 'Synth note hit'], ['leadnote', 'Melody note: low – high'], ['notecol', 'Note C – B (for colours)'],
+  ['vocal', 'Vocals'], ['voxn', 'Voice starts'], ['fx', 'Noise / Effects'], ['build', 'Build-up (riser)'], ['width', 'Stereo width'],
+];
 export const MOD_SOURCES = [
   ['none', '—'],
   ['band', 'Graphic: pick on the spectrum…'],
@@ -10,12 +18,7 @@ export const MOD_SOURCES = [
   ['energy', 'Energy (slow)'],
   ['tone', 'Tone (bright sound)'],
   ['drop', 'Drop'],
-  ['p_kick', 'Kick (drum hits)'],
-  ['p_snare', 'Snare / Clap'],
-  ['p_hat', 'Hi-hat'],
-  ['p_bassline', 'Bass line'],
-  ['p_melody', 'Melody'],
-  ['p_vocal', 'Vocals'],
+  ...SOUND_PARTS.map(([k, l]) => ['p_' + k, l]),
   ['sine', 'LFO Sine'],
   ['saw', 'LFO Saw'],
   ['tri', 'LFO Tri'],
@@ -256,14 +259,13 @@ export function modSignal(src, m, rate = 1, mod = null) {
     case 'energy': return m.energy || 0;
     case 'tone': return m.tone || 0;
     case 'drop': return m.drop || 0;
-    case 'p_kick': case 'p_snare': case 'p_hat': case 'p_bassline': case 'p_melody': case 'p_vocal': return m.parts?.[src.slice(2)] || 0;
-    case 'band': return m.band && mod ? m.band(mod.lo ?? 40, mod.hi ?? 90) : 0;
+    case 'band': return m.band && mod ? m.band(mod.lo ?? 40, mod.hi ?? 90, mod.part) : 0;
     case 'sine': return 0.5 + 0.5 * Math.sin((m.beats / rate) * Math.PI * 2);
     case 'saw': return frac(m.beats / rate);
     case 'tri': { const p = frac(m.beats / rate); return p < 0.5 ? p * 2 : 2 - p * 2; }
     case 'square': return frac(m.beats / rate) < 0.5 ? 1 : 0;
     case 'random': return m.random;
-    default: return 0;
+    default: return src.startsWith('p_') ? m.parts?.[src.slice(2)] || 0 : 0;
   }
 }
 

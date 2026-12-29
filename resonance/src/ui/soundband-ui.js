@@ -3,6 +3,7 @@
 // right shows the range's level, the line on it is the hit threshold (a hit = the node's kick).
 import { h } from './widgets.js';
 import { SOUND_PRESETS, defaultSound } from '../engine/soundband.js';
+import { SOUND_PARTS } from '../engine/params.js';
 
 const F0 = 30, F1 = 16000;
 const xOfF = (f, W) => (Math.log(f / F0) / Math.log(F1 / F0)) * W;
@@ -17,12 +18,16 @@ export function spectrumPicker(o, app, { level, thr, hit } = {}) {
   const cv = h('canvas', { class: 'sb-cv', width: W * 2, height: H * 2, title: 'Drag across the spectrum to choose the part of the sound (drag an edge to adjust it)' });
   const meter = h('canvas', { class: 'sb-meter', width: 24, height: H * 2, title: thr ? 'Level of the chosen range · line = hit threshold (drag it)' : 'Level of the chosen range' });
   const info = h('div', { class: 'sb-info' });
-  const setInfo = () => { info.textContent = `${fmt(o.lo)} – ${fmt(o.hi)}`; };
+  // instead of a range: a part of the music the listener takes out (kick, bass line, voice …)
+  const partSel = h('select', { class: 'sb-part', title: 'Follow a part of the music instead of a frequency range', onchange: (e) => { if (e.target.value) o.part = e.target.value; else delete o.part; setInfo(); } },
+    h('option', { value: '' }, 'Frequency range (drag above)'), ...SOUND_PARTS.map(([k, l]) => h('option', { value: k }, l)));
+  const setInfo = () => { info.textContent = o.part ? 'Follows: ' + (SOUND_PARTS.find(([k]) => k === o.part)?.[1] || o.part) : `${fmt(o.lo)} – ${fmt(o.hi)}`; cv.style.opacity = o.part ? 0.4 : 1; if (partSel) partSel.value = o.part || ''; };
   setInfo();
   let drag = null;
   const px = (e) => { const r = cv.getBoundingClientRect(); return ((e.clientX - r.left) / r.width) * W; };
   cv.addEventListener('pointerdown', (e) => {
     e.preventDefault(); e.stopPropagation(); cv.setPointerCapture(e.pointerId);
+    delete o.part;
     const x = px(e), xl = xOfF(o.lo, W), xh = xOfF(o.hi, W);
     drag = Math.abs(x - xl) < 6 ? { edge: 'lo' } : Math.abs(x - xh) < 6 ? { edge: 'hi' } : { from: x };
   });
@@ -42,7 +47,7 @@ export function spectrumPicker(o, app, { level, thr, hit } = {}) {
     meter.addEventListener('pointermove', (e) => { if (mDrag) setThr(e); });
     meter.addEventListener('pointerup', () => { mDrag = false; });
   }
-  const presets = h('div', { class: 'sb-presets' }, ...SOUND_PRESETS.map(([n, lo, hi]) => h('button', { class: 'small', onclick: (e) => { e.stopPropagation(); o.lo = lo; o.hi = hi; setInfo(); } }, n)));
+  const presets = h('div', { class: 'sb-presets' }, ...SOUND_PRESETS.map(([n, lo, hi]) => h('button', { class: 'small', onclick: (e) => { e.stopPropagation(); delete o.part; o.lo = lo; o.hi = hi; setInfo(); } }, n)));
   const g = cv.getContext('2d'), gm = meter.getContext('2d');
   const loop = () => {
     if (!cv.isConnected) { if (!cv._seen && (cv._w = (cv._w || 0) + 1) < 300) requestAnimationFrame(loop); return; }
@@ -70,7 +75,7 @@ export function spectrumPicker(o, app, { level, thr, hit } = {}) {
     if (thr) { const ty = H - Math.min(1, (thr.thr ?? 0.55) / 1.5) * H; gm.fillStyle = '#fff'; gm.fillRect(0, ty, 12, 1.5); }
   };
   requestAnimationFrame(loop);
-  return h('div', { class: 'sb-pick' }, h('div', { class: 'sb-row' }, cv, meter), info, presets);
+  return h('div', { class: 'sb-pick' }, h('div', { class: 'sb-row' }, cv, meter), info, presets, partSel);
 }
 
 // node: anything with a .sound property (a patch node or a composition node); holder: where the renderer keeps

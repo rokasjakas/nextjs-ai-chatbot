@@ -94,7 +94,7 @@ export function paramControl(p, app, opts = {}) {
       const box = h('div', { class: 'gfx-box' });
       const showG = () => {
         const on = Math.round(p.value) === gOpt[0];
-        if (on && !box.firstChild) { p.band ||= { lo: 45, hi: 110 }; box.append(spectrumPicker(p.band, app, { level: () => (app?.audio ? app.audio.bandLevel(p.band.lo, p.band.hi) : 0) })); }
+        if (on && !box.firstChild) { p.band ||= { lo: 45, hi: 110 }; box.append(spectrumPicker(p.band, app, { level: () => (app?.audio ? app.audio.bandLevel(p.band.lo, p.band.hi, p.band.part) : 0) })); }
         if (!on) box.innerHTML = '';
       };
       sel.addEventListener('change', () => setTimeout(showG, 0));
@@ -440,7 +440,7 @@ export function openModPopover(anchor, p) {
     // Graphic: pick the part of the sound on the live spectrum
     p.mod.lo ??= 40; p.mod.hi ??= 90;
     const bandRow = h('div', { class: 'band-row', style: p.mod.src === 'band' ? '' : 'display:none' },
-      spectrumPicker(p.mod, app, { level: () => (app?.audio ? app.audio.bandLevel(p.mod.lo, p.mod.hi) : 0) }));
+      spectrumPicker(p.mod, app, { level: () => (app?.audio ? app.audio.bandLevel(p.mod.lo, p.mod.hi, p.mod.part) : 0) }));
     pop.classList.add('modpop');
     pop.append(
       h('div', { style: 'font-weight:700' }, 'Modulate: ' + p.label),

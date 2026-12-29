@@ -1,7 +1,8 @@
 // Node patch system (TouchDesigner / Notch style).
 // Image nodes render to their own texture (GPU); value nodes compute numbers each frame (CPU)
 // and can drive any numeric parameter of any node through a wire.
-import { makeParams, paramsToJSON, disposeParams, Param } from './params.js';
+import { makeParams, paramsToJSON, disposeParams, Param, SOUND_PARTS } from './params.js';
+const PARTS2 = SOUND_PARTS.filter(([k]) => !['kick', 'snare', 'hat', 'bassline', 'melody', 'vocal'].includes(k));
 import { PRELUDE, GENERATORS } from './generators.js';
 import { LOOK_PARAMS } from './look.js';
 import { EFFECTS, FX_PRELUDE } from './effects.js';
@@ -255,8 +256,11 @@ void main(){ vec4 o = vec4(0);
 
 // ------------------------------------------------------------ value nodes
 const TRIG = ['Tempo beat', 'Every 2 beats', 'Every bar (4)', 'Detected kick', 'Drop', 'Kick drum hit', 'Snare / Clap hit', 'Hi-hat hit'];
+const TRIG2 = [['ohat', 'Open hat / Cymbal hit'], ['perc', 'Percussion hit'], ['any', 'Any drum hit'], ['bassn', 'Bass note'], ['meln', 'Synth note'], ['voxn', 'Voice starts']];
+const TRIGS = () => { const d = OFF(OPT('trigger', 'Trigger', TRIG)), n = TRIG.length + 1; return { ...d, max: n + TRIG2.length - 1, options: [...d.options, ...TRIG2.map(([, l], i) => [n + i, l])] }; };
 function triggered(st, mode, ctx) {
-  if (mode >= TRIG.length) return false;   // Off
+  if (mode === TRIG.length) return false;   // Off
+  if (mode > TRIG.length) return !!ctx.partHit?.[TRIG2[mode - TRIG.length - 1][0]];
   if (mode === 3) return ctx.kick;
   if (mode === 4) return !!ctx.dropHit;
   if (mode >= 5) return !!ctx.partHit?.[['kick', 'snare', 'hat'][mode - 5]];
@@ -306,7 +310,7 @@ const VALUE_NODES = [
   },
   {
     type: 'random', label: 'Random (steps)', help: 'Jumps to a new random value on each trigger. Glide smooths the jump.',
-    params: [OFF(OPT('trigger', 'Trigger', TRIG)), P('glide', 'Glide (s)', 0, 2, 0.1), P('min', 'Min', 0, 1, 0), P('max', 'Max', 0, 1, 1)],
+    params: [TRIGS(), P('glide', 'Glide (s)', 0, 2, 0.1), P('min', 'Min', 0, 1, 0), P('max', 'Max', 0, 1, 1)],
     eval(st, v, ctx) {
       if (st.target === undefined) { st.target = Math.random(); st.v = st.target; }
       if (triggered(st, Math.round(v('trigger')), ctx)) st.target = Math.random();
@@ -317,7 +321,7 @@ const VALUE_NODES = [
   },
   {
     type: 'step', label: 'Step sequence (color jumps)', help: 'Jumps through a list of values on each trigger – e.g. wire into a Hue to switch colors on the beat (2 steps = A/B toggle).',
-    params: [OFF(OPT('trigger', 'Trigger', TRIG)), P('count', 'Steps', 2, 6, 4, { int: true }), P('glide', 'Glide (s)', 0, 1, 0),
+    params: [TRIGS(), P('count', 'Steps', 2, 6, 4, { int: true }), P('glide', 'Glide (s)', 0, 1, 0),
       P('s1', 'Step 1', 0, 1, 0.6), P('s2', 'Step 2', 0, 1, 0.5), P('s3', 'Step 3', 0, 1, 0.15), P('s4', 'Step 4', 0, 1, 0.0), P('s5', 'Step 5', 0, 1, 0.08)],
     eval(st, v, ctx) {
       const n = Math.round(v('count'));
@@ -331,11 +335,11 @@ const VALUE_NODES = [
   },
   {
     type: 'audio', label: 'Audio', help: 'Follows the music: a frequency band or the beat.',
-    params: [OPT('band', 'Band', ['Bass', 'Mid', 'High', 'Level', 'Beat', 'Energy (slow)', 'Tone (bright sound)', 'Drop', 'Kick (drum hits)', 'Snare / Clap', 'Hi-hat', 'Bass line', 'Melody', 'Vocals']), P('gain', 'Gain', 0, 4, 1), P('smooth', 'Smoothing', 0, 0.99, 0.3), P('min', 'Min', 0, 1, 0), P('max', 'Max', 0, 1, 1)],
+    params: [OPT('band', 'Band', ['Bass', 'Mid', 'High', 'Level', 'Beat', 'Energy (slow)', 'Tone (bright sound)', 'Drop', 'Kick (drum hits)', 'Snare / Clap', 'Hi-hat', 'Bass line', 'Melody', 'Vocals', ...PARTS2.map(([, l]) => l)]), P('gain', 'Gain', 0, 4, 1), P('smooth', 'Smoothing', 0, 0.99, 0.3), P('min', 'Min', 0, 1, 0), P('max', 'Max', 0, 1, 1)],
     eval(st, v, ctx) {
       const a = ctx.audio;
       const pt = a.parts || {};
-      const raw = [a.bass, a.mid, a.high, a.level, a.beat, a.energy, a.tone, a.drop, pt.kick, pt.snare, pt.hat, pt.bassline, pt.melody, pt.vocal][Math.round(v('band'))] || 0;
+      const raw = [a.bass, a.mid, a.high, a.level, a.beat, a.energy, a.tone, a.drop, pt.kick, pt.snare, pt.hat, pt.bassline, pt.melody, pt.vocal, ...PARTS2.map(([k]) => pt[k])][Math.round(v('band'))] || 0;
       const x = Math.min(1, raw * v('gain'));
       const k = Math.pow(v('smooth'), ctx.dt * 60);
       st.v = st.v === undefined ? x : st.v * k + x * (1 - k);
@@ -344,7 +348,7 @@ const VALUE_NODES = [
   },
   {
     type: 'envelope', label: 'Beat Envelope', help: 'A pulse on every trigger: rises over Attack, falls over Decay.',
-    params: [OFF(OPT('trigger', 'Trigger', TRIG)), P('attack', 'Attack (s)', 0, 1, 0.01), P('decay', 'Decay (s)', 0.01, 4, 0.4), P('min', 'Min', 0, 1, 0), P('max', 'Max', 0, 1, 1)],
+    params: [TRIGS(), P('attack', 'Attack (s)', 0, 1, 0.01), P('decay', 'Decay (s)', 0.01, 4, 0.4), P('min', 'Min', 0, 1, 0), P('max', 'Max', 0, 1, 1)],
     eval(st, v, ctx) {
       if (triggered(st, Math.round(v('trigger')), ctx)) st.age = 0;
       st.age = (st.age ?? 99) + ctx.dt;
