@@ -275,6 +275,11 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - „Mac“ versija kompiuteriams su M procesoriais (Resonance-Mac-….dmg). Pirmą kartą atidarant: System Settings → Privacy & Security → Open Anyway. Atnaujinimą programa pasiūlo atsisiųsti, pati neįsidiegia
 - Nustatymuose skiltis UPDATES: ką pridėjo, pagerino ir pataisė kiekvienas atnaujinimas
 - Composition lange virš gyvo vaizdo galima pasirinkti, ką rodyti: COMPOSITION (visas miksas prieš mapping), INPUT (kurią dalį ima kiekvienas mapping slice) arba OUTPUT (galutinis vaizdas). Projektorius ir NDI visada gauna OUTPUT
+- „Advanced Output“ puslapis (buvęs Mapping): kairėje ekranų, slices ir kaukių medis (tempiant keičiama tvarka), viduryje „Input Selection“ / „Output Transformation“ / „Both“, priartinimas ratuku, HAND, Undo / Redo (Ctrl+Z / Ctrl+Y), tinklelis, dešinėje pasirinkto ekrano, slice ar kaukės nustatymai. „Presets“ išsaugo visą išvesties schemą, „Input guide“ po slices padeda scenos planą
+- Iki 8 ekranų: kiekvienas turi savo dydį, slices, kaukes, spalvas, projektorių ar langą ir atskirą NDI išvestį
+- Efektas „Slice Tracer“: šviesa bėga slices kraštais, 13 judėjimo būdų (visi vienodai, banga, kiekvienas atskirai, atsitiktinai, po vieną, veidrodžiu, gyvatė per visus slices…), tempas pagal muziką arba laisvas
+- Efektai „Slice Chase“ ir „Slice Bump“: slices užsidega pagal muziką, raštą arba nupieštą „Step grid“; slice mygtukus galima priskirti MIDI / klavišams. Efektas „Water Reflection“: ežeras, šlapia gatvė, lietus, banguotas stiklas. Visi dedami ant node, sluoksnio, globaliai arba tik ant slices
+- Naujas testinis vaizdas: logotipas, pavadinimas, dydis, santykis, laikas, tinklelis ir bėgančios „scan“ linijos; prisitaiko prie bet kokio dydžio ir rodomas visai kompozicijai, kiekvienam slice arba kiekvienam ekranui
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

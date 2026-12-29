@@ -5,7 +5,7 @@ import { Deck, Layer, MAX_NODES, Effect, BLEND_MODES, TRANS_MODES, SOURCE_TYPES,
 import { GENERATORS } from '../engine/generators.js';
 import { EFFECTS, EFFECT_MAP } from '../engine/effects.js';
 import { makeParams, animateAll, shownParam, SOUND_PARTS } from '../engine/params.js';
-import { makeSlice, resampleSlice, makeMask } from '../engine/mapping.js';
+import { makeSlice, resampleSlice, makeMask, makeScreen, splitSlice, MAX_SCREENS } from '../engine/mapping.js';
 import { Midi } from '../engine/midi.js';
 import { isoKnob, h, select, field, paramControl, vFader, liveEl, updateLive, openPopover, closePopover, getPalettes, setPalettes, askFields, askText, askConfirm, askDelete } from './widgets.js';
 import { setupCollapse } from './collapse.js';
@@ -15,6 +15,7 @@ import { setupClaudeNotes, notesOnQuit } from './claude-notes.js';
 import { renderKnobs } from './knobs.js';
 import { ControlMap } from './control-map.js';
 import { MappingEditor } from './mapping-editor.js';
+import { AdvancedOutput } from './advanced-output.js';
 import { NodeEditor } from './node-editor.js';
 import { EmptyShow } from './empty-show.js';
 import { CompNodes } from './comp-nodes.js';
@@ -63,7 +64,6 @@ class App {
     this.project = (!this.fresh && this.loadAutosave()) || new Project();
     this.renderer = new Renderer($('gl'), this);
     this.renderer.setSize(this.project.resolution.w, this.project.resolution.h);
-    this.renderer.setOutputSize(this.project.outputRes?.w, this.project.outputRes?.h);
     perfInit(this.renderer.gl, native?.perfLog ? (txt) => native.perfLog(txt) : null, navigator.userAgent.match(/Electron\/[\d.]+|Chrome\/[\d.]+/g)?.join(' ') || '');
     native?.version?.().then((v) => (this.appVersion = v, perfEvent('info', 'Resonance ' + v, 0, true))).catch(() => {});
     // UI work that can block the page shows up in the performance log by name
@@ -93,6 +93,7 @@ class App {
 
     this.mapEditor = new MappingEditor(this, $('ov-input'), $('ov-output'));
     this.mapEditor.selectedId = this.project.mapping.slices[0]?.id;
+    this.advOut = new AdvancedOutput(this);
     this.onMappingSelect = () => { if (this.tab === 'map') this.renderInspector(); };
     this.compCtx = $('comp-preview').getContext('2d');
     this.nodeEditor = new NodeEditor(this);
@@ -150,6 +151,7 @@ class App {
       setTimeout(() => this.toast(this.fresh ? 'Resonance crashed several times and restarted with an empty show (open your show again).' : `Resonance crashed (${this.recovered}) and restarted - your show was restored from the autosave.`, 7000), 800);
     }
     window.resonanceGetStream = () => this.getOutputStream();
+    window.resonanceCrop = (id) => this.renderer.crop(id);
     this.setupPreviewCamera();
     document.addEventListener('fullscreenchange', () => setTimeout(() => this.layoutStage(), 50));
 
@@ -231,7 +233,7 @@ class App {
     requestAnimationFrame((t) => this.frame(t));
     // frame pacing: render at most fpsCap frames per second (0 = display rate, still capped at 250).
     // While the window is hidden and nothing is sent out (output window / NDI), drop to ~8 fps.
-    const idle = document.hidden && !(this.outWin && !this.outWin.closed) && !this.renderer.ndi.enabled;
+    const idle = document.hidden && !this.anyOutWin() && !this.renderer.ndi.enabled;
     const cap = idle ? 8 : this.fpsCap || 250;
     const interval = 1000 / cap;
     if (tms < this._nextT - 1.5) return;
@@ -269,12 +271,12 @@ class App {
 
     if (this.tab === 'map') {
       const c = $('comp-preview');
-      const dpr = window.devicePixelRatio || 1;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2560 / Math.max(1, c.clientWidth, c.clientHeight));
       const w = Math.max(1, Math.round(c.clientWidth * dpr)), hh = Math.max(1, Math.round(c.clientHeight * dpr));
       if (c.width !== w || c.height !== hh) { c.width = w; c.height = hh; }
       // ~30 fps is plenty for the mapping preview
       this._cpFrame = (this._cpFrame || 0) + 1;
-      this.renderer.compPreview = this._cpFrame % 2 ? null : { w, h: hh, draw: (src, sy, sw, sh) => this.compCtx.drawImage(src, 0, sy, sw, sh, 0, 0, w, hh) };
+      this.renderer.compPreview = this._cpFrame % 2 || !c.offsetParent ? null : { w, h: hh, draw: (src, sy, sw, sh) => this.compCtx.drawImage(src, 0, sy, sw, sh, 0, 0, w, hh) };
     } else this.renderer.compPreview = null;
     this.renderer.monView = this.monOn() ? this.monitorView() : null;
     // preview screen (next to the output, or floating in the node editor while editing in preview)
@@ -329,7 +331,7 @@ class App {
     if (!uiFrame) return;
     $('bpm').textContent = a.bpm.toFixed(1);
     this.drawAudio();
-    if (this.tab === 'map') this.mapEditor.draw();
+    if (this.tab === 'map') { this.mapEditor.draw(); this.advOut.step(); }
     if (this.tab === 'nodes') this.nodeEditor.update();
     if (this.tab === 'comp') this.compNodes.sync();
     if (this.tab === 'tc') this.tcPage.update();
@@ -684,13 +686,25 @@ class App {
       const st = await native.ndi.status();
       if (!st.available) { this.toast('NDI runtime not available: ' + (st.error || 'unknown')); return; }
       const nd = this.project.ndi;
-      const name = await native.ndi.start(nd.name);
+      if (!this.ndiScreens().length) { this.toast('No screen has NDI switched on (Advanced Output)'); return; }
+      let name = '';
+      for (const [sc, nm] of this.ndiScreens()) { const got = await native.ndi.start(nm, sc.id); name ||= got; }
       this.renderer.ndiConfigure({ enabled: true, w: nd.w, h: nd.h, fps: nd.fps });
+      this._ndiOn = new Set(this.ndiScreens().map(([sc]) => sc.id));
+      if (this._ndiOn.size > 1) name += ` +${this._ndiOn.size - 1}`;
       btn.classList.add('on');
       $('ndi-status').textContent = name;
     } catch (e) {
       this.toast('NDI start failed: ' + e.message);
     }
+  }
+  // the screens that go out over NDI and the names of their sources (the first one has the name from Settings)
+  ndiScreens() { return this.project.mapping.screens.map((sc, i) => [sc, this.project.ndi.name + (i ? ' ' + sc.name : '')]).filter(([sc]) => sc.ndi && sc.enabled); }
+  // screens added, removed, renamed or switched while NDI is running
+  async syncNdi() {
+    if (!native || !this.renderer.ndi.enabled) return;
+    const want = this.ndiScreens(), ids = new Set(want.map(([sc]) => sc.id)), old = this._ndiOn || new Set(); this._ndiOn = ids;
+    try { for (const id of old) if (!ids.has(id)) await native.ndi.stop(id); for (const [sc, nm] of want) await native.ndi.start(nm, sc.id); } catch (e) { this.toast('NDI: ' + e.message); }
   }
   async pollNdi() {
     if (!this.renderer.ndi.enabled) return;
@@ -703,24 +717,101 @@ class App {
     if (!this.outStream) this.outStream = $('gl').captureStream(this.fpsCap || 60);
     return this.outStream;
   }
+  // ---- output windows: one per screen
+  outWinOf(id) { const w = this.outWins?.get(id); return w && !w.closed ? w : null; }
+  anyOutWin() { if (this.outWins) for (const w of this.outWins.values()) if (!w.closed) return true; return false; }
   async outputMenu(anchor) {
-    const displays = native ? await native.displays() : [];
+    const displays = native ? await native.displays() : [], P = this.project.mapping, many = P.screens.length > 1;
     openPopover(anchor, (pop) => {
-      pop.append(h('div', { style: 'font-weight:700' }, 'Output window'));
-      if (displays.length) {
-        for (const d of displays) pop.append(h('button', { onclick: () => { closePopover(); this.openOutput(d.id, true); } }, 'Fullscreen on ' + d.label));
+      pop.append(h('div', { style: 'font-weight:700' }, many ? 'Output windows' : 'Output window'));
+      const go = (fn) => () => { closePopover(); fn(); };
+      if (many && P.screens.some((s) => s.enabled && s.out)) pop.append(h('button', { class: 'accent', title: 'Every screen where it was shown last', onclick: go(() => this.openAllOutputs(displays)) }, 'Open all screens'));
+      for (const sc of P.screens) {
+        if (many) pop.append(h('div', { class: 'dim', style: 'margin-top:4px' }, sc.name + (sc.enabled ? '' : ' (off)')));
+        for (const d of displays) pop.append(h('button', { class: sc.out?.display === d.id ? 'on' : '', onclick: go(() => this.openOutput(d.id, true, sc, d.label)) }, 'Fullscreen on ' + d.label));
+        pop.append(h('button', { onclick: go(() => this.openOutput(null, false, sc)) }, 'Open as window'));
+        if (this.outWinOf(sc.id)) pop.append(h('button', { class: 'danger', onclick: go(() => this.closeOutput(sc)) }, 'Close output'));
       }
-      pop.append(h('button', { onclick: () => { closePopover(); this.openOutput(null, false); } }, 'Open as window'));
-      if (this.outWin && !this.outWin.closed) pop.append(h('button', { class: 'danger', onclick: () => { closePopover(); this.outWin.close(); } }, 'Close output'));
-      pop.append(h('div', { class: 'hint' }, 'The output window shows the mapped result. NDI output works independently.' + (native ? '' : ' In the browser, double-click the window for fullscreen.')));
+      pop.append(h('div', { class: 'hint' }, 'The output window shows the mapped result. ' + (many ? 'Every screen has a window of its own. ' : 'More projectors: add screens in Advanced Output. ') + 'NDI output works independently.' + (native ? '' : ' In the browser, double-click the window for fullscreen.')));
     });
   }
-  openOutput(displayId, fullscreen) {
-    if (!this.outWin || this.outWin.closed) {
-      this.outWin = window.open('output.html', 'resonance-output', 'width=960,height=540');
-      if (!this.outWin) { this.toast('Popup blocked: allow popups for the output window'); return; }
-    } else this.outWin.focus();
-    if (native && displayId != null) setTimeout(() => native.placeOutput(displayId, fullscreen), 300);
+  openOutput(displayId, fullscreen, sc = this.project.mapping.screens[0], label = '') {
+    let w = this.outWinOf(sc.id);
+    if (!w) {
+      const n = (this.outWins ||= new Map()).size;
+      w = window.open('output.html?s=' + encodeURIComponent(sc.id), 'resonance-output-' + sc.id, `width=960,height=540,left=${60 + n * 40},top=${60 + n * 40}`);
+      if (!w) { this.toast('Popup blocked: allow popups for the output window'); return; }
+      this.outWins.set(sc.id, w);
+    } else w.focus();
+    sc.out = displayId != null ? { display: displayId, label } : { window: true };
+    if (native && displayId != null) setTimeout(() => native.placeOutput(displayId, fullscreen, sc.id), 300);
+    setTimeout(() => { if (this.tab === 'map') this.renderInspector(); }, 400);
+  }
+  closeOutput(sc) { this.outWinOf(sc.id)?.close(); this.outWins?.delete(sc.id); setTimeout(() => { if (this.tab === 'map') this.renderInspector(); }, 200); }
+  openAllOutputs(displays) {
+    for (const sc of this.project.mapping.screens) {
+      if (!sc.enabled || !sc.out) continue;
+      if (sc.out.window) { this.openOutput(null, false, sc); continue; }
+      const d = displays.find((x) => x.id === sc.out.display);
+      if (d) this.openOutput(d.id, true, sc, d.label); else this.toast(`${sc.name}: ${sc.out.label || 'its display'} is not connected`);
+    }
+  }
+
+  // ---- screens (Mapping)
+  // the canvas holds every screen: the monitor shows the part of the chosen one
+  onOutputs() { this.placeGl(); this.layoutStage?.(); }
+  placeGl() {
+    const c = this.renderer?.crop(this.project.mapping.screen.id), st = $('gl').style;
+    $('gl').style.visibility = c ? '' : 'hidden'; if (!c) return;
+    st.width = (c.W / c.w) * 100 + '%'; st.height = (c.H / c.h) * 100 + '%'; st.left = (-c.x / c.w) * 100 + '%'; st.top = (-c.y / c.h) * 100 + '%';
+  }
+  selectScreen(id) {
+    const mp = this.project.mapping; mp.cur = id;
+    this.mapEditor.selectedId = null; this.mapEditor.selMask = null; this.mapEditor.selPoint = -1; this.mapEditor.target = 'screen';
+    this.screenUI(); this.placeGl(); this.layoutStage(); if (this.tab === 'map') this.renderInspector();
+  }
+  screenUI() {
+    const mp = this.project.mapping, many = mp.screens.length > 1, lab = $('scr-label'), box = $('mon-screen');
+    lab.innerHTML = ''; box.innerHTML = '';
+    lab.append('OUTPUT (warp)'); if (!many) return;
+    for (const sc of mp.screens) lab.append(h('button', { class: sc === mp.screen ? 'on' : '', onclick: () => this.selectScreen(sc.id) }, sc.name));
+    box.append(select(mp.screens.map((sc) => [sc.id, sc.name]), mp.screen.id, (v) => this.selectScreen(v), { title: 'Which screen the monitor shows' }));
+  }
+  screensChanged() { this.project.mapping.version++; this.renderer.syncOutputs(); this.screenUI(); this.syncNdi(); this.renderInspector(); }
+  screenAdd(from) {
+    const mp = this.project.mapping, used = mp.screens.map((x) => x.id);
+    if (used.length >= MAX_SCREENS) { this.toast(`At most ${MAX_SCREENS} screens`); return; }
+    const j = from ? JSON.parse(JSON.stringify(from)) : { res: mp.screen.res };
+    delete j.id; delete j.out; if (from) { j.name = from.name + ' copy'; for (const s of j.slices) delete s.pad; }
+    const sc = makeScreen(j, used); mp.screens.push(sc); this.screensChanged(); this.selectScreen(sc.id);
+  }
+  async screenDelete(sc) {
+    const mp = this.project.mapping;
+    if (mp.screens.length < 2) { this.toast('The last screen cannot be deleted'); return; }
+    if (!(await askDelete(`Delete "${sc.name}"?`, 'Its slices and masks go with it.'))) return;
+    this.closeOutput(sc); mp.screens.splice(mp.screens.indexOf(sc), 1);
+    this.selectScreen(mp.screens[0].id); this.screensChanged();
+  }
+  // sizes in pixels: presets or Custom… (any width × height)
+  async askSize(title, cur) {
+    const r = await askFields(title + ' (pixels)', [{ label: 'Width', value: cur.w, type: 'number', min: 16, max: 16384, step: 1 }, { label: 'Height', value: cur.h, type: 'number', min: 16, max: 16384, step: 1 }]);
+    if (!r || !(+r[0] > 0) || !(+r[1] > 0)) return null;
+    return { w: Math.max(16, Math.min(16384, Math.round(+r[0]))), h: Math.max(16, Math.min(16384, Math.round(+r[1]))) };
+  }
+  sizeSel(cur, first, onPick) {
+    const opts = [...(first ? [first] : []), ...RESOLUTIONS.map(([w, hh]) => [`${w}x${hh}`, `${w} × ${hh}`]), ['custom', 'Custom…']];
+    const val = cur ? `${cur.w}x${cur.h}` : first ? first[0] : '';
+    if (cur && !opts.some((o) => o[0] === val)) opts.splice(first ? 1 : 0, 0, [val, `${cur.w} × ${cur.h}`]);
+    return select(opts, val, onPick);
+  }
+  // the size of a screen; done() draws the page it was chosen on again
+  screenSizeSel(sc, done) {
+    return this.sizeSel(sc.res, ['', 'Same as composition'], async (v) => {
+      if (v === 'custom') { const r = await this.askSize(sc.name + ' size', sc.res || this.project.resolution); if (r) sc.res = r; }
+      else if (!v) sc.res = null;
+      else { const [w, hh] = v.split('x').map(Number); sc.res = { w, h: hh }; }
+      this.project.mapping.version++; this.renderer.syncOutputs(); this.layoutStage(); done();
+    });
   }
 
   // ---------------------------------------------------- project I/O
@@ -908,14 +999,14 @@ class App {
     this.cmap.releaseAll();
     this.pvDrop();
     this.seqT = null;
-    this.renderer.releaseSet(this.project.layers, this.project.masterEffects);
+    this.renderer.releaseSet(this.project.layers, this.project.masterEffects); this.renderer.releaseSet([], this.project.mapping.effects);
     this.project.dispose();
     this.project = p;
     this.tc.pause(); this.tc.active = null; this.tc.state.clear(); this.tc.setSource(p.timecode.source);
     if (this.tab === 'tc') this.tcPage.build();
     this.renderer.setSize(p.resolution.w, p.resolution.h);
-    this.renderer.setOutputSize(p.outputRes?.w, p.outputRes?.h);
-    this.layoutStage?.();
+    this.renderer.syncOutputs(p.mapping);
+    this.layoutStage?.(); this.syncNdi();
     this.selectedUid = p.layers[0]?.uid || null;
     if (p.pvWork) { const w = p.pvWork; p.pvWork = null; this.pvEnter(w, true); }
     this.pvUI();
@@ -945,7 +1036,6 @@ class App {
         this.renderInspector();
       };
     }
-    $('chk-test').onchange = (e) => { this.project.mapping.testPattern = e.target.checked; };
   }
   // sequence mode: the layer open in the node editor is not the live one. It plays here only (its nodes and the
   // corner picture), the output keeps showing the live layer.
@@ -1011,6 +1101,9 @@ class App {
       const a = fit === 'fit-output' && !this.monOn() ? oar : ar;
       let fw = pw, fh = pw / a;
       if (fh > ph) { fh = ph; fw = ph * a; }
+      // Advanced Output: zoomed and moved
+      const v = this.tab === 'map' && this.advOut?.z[fit === 'fit-input' ? 'in' : 'out']; if (v) { this.advOut.scaled(fit === 'fit-input' ? 'in' : 'out', fw); fw *= v.z; fh *= v.z; }
+      $(fit).style.transform = v && (v.x || v.y) ? `translate(${v.x}px, ${v.y}px)` : '';
       $(fit).style.width = Math.floor(fw) + 'px';
       $(fit).style.height = Math.floor(fh) + 'px';
     }
@@ -1252,7 +1345,7 @@ class App {
     if (document.activeElement !== $('pv-fade')) $('pv-fade').value = P.pvFade;
     this.cmap.bind($('pv-live'), this.cmap.action('pvLive', 'Take preview LIVE', () => this.pvGo()));
     this.cmap.bind($('pv-prev'), this.cmap.action('pvPrev', 'Edit in PREVIEW', () => this.pvEnter()));
-    this.monUI();
+    this.monUI(); this.screenUI(); this.placeGl();
     const box = $('pv-presets');
     box.innerHTML = '';
     for (let i = 0; i < PV_PRESETS; i++) {
@@ -2100,34 +2193,15 @@ class App {
   // ------------------------------------------------------- settings
   async openSettings() {
     const p = this.project;
-    // sizes in pixels: presets or Custom… (any width × height)
-    const askSize = async (title, cur) => {
-      const r = await askFields(title + ' (pixels)', [{ label: 'Width', value: cur.w, type: 'number', min: 16, max: 16384, step: 1 }, { label: 'Height', value: cur.h, type: 'number', min: 16, max: 16384, step: 1 }]);
-      if (!r || !(+r[0] > 0) || !(+r[1] > 0)) return null;
-      return { w: Math.max(16, Math.min(16384, Math.round(+r[0]))), h: Math.max(16, Math.min(16384, Math.round(+r[1]))) };
-    };
-    const sizeSel = (cur, first, onPick) => {
-      const opts = [...(first ? [first] : []), ...RESOLUTIONS.map(([w, hh]) => [`${w}x${hh}`, `${w} × ${hh}`]), ['custom', 'Custom…']];
-      const val = cur ? `${cur.w}x${cur.h}` : first ? first[0] : '';
-      if (cur && !opts.some((o) => o[0] === val)) opts.splice(first ? 1 : 0, 0, [val, `${cur.w} × ${cur.h}`]);
-      return select(opts, val, onPick);
-    };
-    const resSel = sizeSel(p.resolution, null, async (v) => {
+    const resSel = this.sizeSel(p.resolution, null, async (v) => {
       let r;
-      if (v === 'custom') { r = await askSize('Composition size', p.resolution); if (!r) { this.openSettings(); return; } }
+      if (v === 'custom') { r = await this.askSize('Composition size', p.resolution); if (!r) { this.openSettings(); return; } }
       else { const [w, hh] = v.split('x').map(Number); r = { w, h: hh }; }
       p.resolution = r;
       this.renderer.setSize(r.w, r.h);
       this.layoutStage(); this.openSettings();
     });
-    const outSel = sizeSel(p.outputRes, ['', 'Same as composition'], async (v) => {
-      if (v === 'custom') { const r = await askSize('Output size', p.outRes); if (!r) { this.openSettings(); return; } p.outputRes = r; }
-      else if (!v) p.outputRes = null;
-      else { const [w, hh] = v.split('x').map(Number); p.outputRes = { w, h: hh }; }
-      this.renderer.setOutputSize(p.outputRes?.w, p.outputRes?.h);
-      p.mapping.version = (p.mapping.version || 0) + 1;
-      this.layoutStage(); this.openSettings();
-    });
+    const outSel = this.screenSizeSel(p.mapping.screen, () => this.openSettings());
     const nd = p.ndi;
     const apply = () => { if (this.renderer.ndi.enabled) this.renderer.ndiConfigure({ w: nd.w, h: nd.h, fps: nd.fps }); };
     const ndiRes = select(RESOLUTIONS.map(([w, hh]) => [`${w}x${hh}`, `${w} × ${hh}`]), `${nd.w}x${nd.h}`, (v) => { [nd.w, nd.h] = v.split('x').map(Number); apply(); });
@@ -2167,7 +2241,7 @@ class App {
     this.openModal('Settings', [
       h('div', { class: 'grid2 settings-grid' },
         h('div', { class: 'sec-body' }, h('b', {}, 'Composition / output'), field('Composition size', resSel), h('div', { class: 'hint' }, 'Pixel size of the composition: every layer, effect and the mapping input (left view of Mapping).'),
-          field('Output size', outSel), h('div', { class: 'hint' }, 'Pixel size of the advanced output after mapping: the right view of Mapping, the output window and the projector. E.g. a 3840 × 1080 output for two projectors from a 1920 × 1080 composition.'),
+          field('Output size' + (p.mapping.screens.length > 1 ? ' · ' + p.mapping.screen.name : ''), outSel), h('div', { class: 'hint' }, 'Pixel size of the advanced output after mapping: the right view of Mapping, the output window and the projector. E.g. a 3840 × 1080 output for two projectors from a 1920 × 1080 composition. More screens: Advanced Output.'),
           field('Frame rate limit', capSel), h('div', { class: 'hint' }, 'Frames above this are never rendered: less GPU/CPU load, cooler laptop, smoother UI.'),
           field('Render quality', qSel), h('div', { class: 'hint' }, 'Internal resolution of layers and nodes. 150% / 200% render bigger and scale down: smooth, anti-aliased lines and particles (needs a strong GPU). Lower = faster; the output stays at full resolution.'), gpuHint),
         h('div', { class: 'sec-body' }, h('b', {}, 'Audio in / out'), field('Audio in', inSel), field('Audio out', audOut), listen,
@@ -2190,9 +2264,14 @@ class App {
 
   // -------------------------------------------------------- mapping
   // slice actions (buttons, right-click on the list or on a slice in the editor)
+  // a copy in the same place (Ctrl + drag moves it away)
+  sliceClone(s) {
+    const mp = this.project.mapping, c = makeSlice({ ...JSON.parse(JSON.stringify(s)), name: s.name + ' copy', pad: null });
+    mp.slices.splice(mp.slices.indexOf(s) + 1, 0, c); mp.version++; this.mapEditor.select(c.id); return c;
+  }
   sliceChanged() { this.project.mapping.version++; this.renderInspector(); }
   sliceDuplicate(s) {
-    const mp = this.project.mapping, c = makeSlice({ ...JSON.parse(JSON.stringify(s)), name: s.name + ' copy' });
+    const mp = this.project.mapping, c = makeSlice({ ...JSON.parse(JSON.stringify(s)), name: s.name + ' copy', pad: null });
     c.points = c.points.map((p) => [p[0] + 0.03, p[1] + 0.03]);
     mp.slices.splice(mp.slices.indexOf(s) + 1, 0, c); this.mapEditor.select(c.id); this.sliceChanged();
   }
@@ -2201,9 +2280,9 @@ class App {
     const c = this._sliceClip; if (!c) return;
     const mp = this.project.mapping;
     if (target) {   // paste the settings onto this slice (shape, crop, edges, colour…), keep its name
-      const keep = { id: target.id, name: target.name };
+      const keep = { id: target.id, name: target.name, pad: target.pad };
       Object.assign(target, JSON.parse(JSON.stringify(c)), keep);
-    } else { const n = makeSlice({ ...JSON.parse(JSON.stringify(c)), name: c.name + ' (pasted)' }); mp.slices.push(n); this.mapEditor.select(n.id); }
+    } else { const n = makeSlice({ ...JSON.parse(JSON.stringify(c)), name: c.name + ' (pasted)', pad: null }); mp.slices.push(n); this.mapEditor.select(n.id); }
     this.sliceChanged();
   }
   sliceDelete(s) {
@@ -2211,6 +2290,11 @@ class App {
     if (i < 0) return;
     if (mp.slices.length <= 1) { this.toast('The last slice cannot be deleted'); return; }
     mp.slices.splice(i, 1); this.mapEditor.select(mp.slices[Math.max(0, i - 1)].id); this.sliceChanged();
+  }
+  async sliceSplit(s) {
+    const r = await askFields(`Split "${s.name}" into parts`, [{ label: 'Across', value: 4, type: 'number', min: 1, max: 16, step: 1 }, { label: 'Down', value: 1, type: 'number', min: 1, max: 16, step: 1 }]);
+    if (!r) return; const c = Math.max(1, Math.min(16, Math.round(+r[0]) || 1)), n = Math.max(1, Math.min(16, Math.round(+r[1]) || 1)); if (c * n < 2) return;
+    const mp = this.project.mapping, parts = splitSlice(s, c, n); mp.slices.splice(mp.slices.indexOf(s), 1, ...parts); this.mapEditor.select(parts[0].id); this.sliceChanged();
   }
   sliceMenu(e, s) {
     e.preventDefault();
@@ -2225,11 +2309,45 @@ class App {
           s ? item('Copy', () => this.sliceCopy(s)) : null,
           this._sliceClip ? item('Paste as new slice', () => this.slicePaste(null)) : null,
           s && this._sliceClip ? item('Paste settings onto this slice', () => this.slicePaste(s)) : null,
+          s ? item('Split into parts…', () => this.sliceSplit(s)) : null,
           s ? item('Rename…', async () => { const n = await askText('Rename slice', s.name); if (n) { s.name = n; this.sliceChanged(); } }) : null,
+          s ? item('Input: whole composition', () => { s.input = { x: 0, y: 0, w: 1, h: 1 }; this.sliceChanged(); }) : null,
+          s ? item('Input: same place as the output', () => { const xs = s.points.map((p) => p[0]), ys = s.points.map((p) => p[1]), c = (v) => Math.max(0, Math.min(1, v)), x = c(Math.min(...xs)), y = c(Math.min(...ys)); s.input = { x, y, w: Math.max(0.01, c(Math.max(...xs)) - x), h: Math.max(0.01, c(Math.max(...ys)) - y) }; this.sliceChanged(); }) : null,
+          s ? item('Output: same place as the input', () => { const I = s.input; s.points = makeSlice({ cols: s.cols, rows: s.rows, out: { x0: I.x, y0: I.y, x1: I.x + I.w, y1: I.y + I.h } }).points; this.sliceChanged(); }) : null,
           s ? item(s.enabled ? 'Disable' : 'Enable', () => { s.enabled = !s.enabled; this.sliceChanged(); }) : null,
           item('+ New slice', () => { const mp = this.project.mapping, n = makeSlice({ name: 'Slice ' + (mp.slices.length + 1), out: { x0: 0.3, y0: 0.3, x1: 0.7, y1: 0.7 }, input: { x: 0.25, y: 0.25, w: 0.5, h: 0.5 } }); mp.slices.push(n); this.mapEditor.select(n.id); this.sliceChanged(); }),
           s ? item('Delete', () => this.sliceDelete(s), 'danger') : null));
     });
+  }
+
+  // step grids A-D: which slice plays on which step in Slice Chase / Slice Bump
+  stepsSection(sec) {
+    const mp = this.project.mapping, g = this._stepG || 0, sl = mp.slices, tabs = h('div', { class: 'group seg' }), rows = h('div', {});
+    ['A', 'B', 'C', 'D'].forEach((l, i) => tabs.append(h('button', { class: i === g ? 'on' : '', onclick: () => { this._stepG = i; this.renderInspector(); } }, l)));
+    const cells = Array.from({ length: 16 }, () => []);
+    let paint = null;
+    for (const s of sl) {
+      const pad = h('button', { class: 'pad', title: 'Hold: the slice plays now (needs Slice Chase or Slice Bump on). MIDI MAP / KEY MAP: give it a pad or a key' }, '●'), t = this.cmap.pad(s), up = () => { t.up(); pad.classList.remove('on'); };
+      pad.onpointerdown = (e) => { if (e.button) return; pad.setPointerCapture(e.pointerId); t.down(); pad.classList.add('on'); }; pad.onpointerup = pad.onpointercancel = up;
+      this.cmap.bind(pad, t);
+      const row = h('div', { class: 'step-row' }, h('span', { class: 'n', title: s.name }, s.name), pad);
+      for (let k = 0; k < 16; k++) {
+        const c = h('i', { class: (s.steps[g] >> k) & 1 ? 'on' : '' });
+        const put = (v) => { s.steps[g] = v ? s.steps[g] | (1 << k) : s.steps[g] & ~(1 << k); c.classList.toggle('on', v); };
+        c.onpointerdown = (e) => { e.preventDefault(); paint = !((s.steps[g] >> k) & 1); put(paint); window.addEventListener('pointerup', () => { paint = null; }, { once: true }); };
+        c.onpointerenter = () => { if (paint !== null) put(paint); };
+        row.append(c); cells[k].push(c);
+      }
+      rows.append(row);
+    }
+    // the step that plays now
+    let was = -1;
+    liveEl(rows, () => { const n = this.stepNow?.[g], k = n && performance.now() - n.t < 200 ? n.c : -1; if (k === was) return; if (was >= 0) for (const c of cells[was]) c.classList.remove('now'); if (k >= 0) for (const c of cells[k]) c.classList.add('now'); was = k; });
+    const fill = (label, fn) => h('button', { onclick: () => { sl.forEach((s, i) => { let b = 0; for (let k = 0; k < 16; k++) if (fn(i, k)) b |= 1 << k; s.steps[g] = b; }); this.renderInspector(); } }, label);
+    const n = sl.length;
+    return sec('STEP GRID', tabs, rows,
+      h('div', { class: 'group', style: 'flex-wrap:wrap' }, fill('One by one', (i, k) => k % n === i), fill('Odd / even', (i, k) => k % 2 === i % 2), fill('Every 4th', (i, k) => k % 4 === 0), fill('Random', () => Math.random() < 0.35), fill('Clear', () => false)),
+      h('div', { class: 'hint' }, 'Draw which slice plays on which of the 16 steps, then choose Pattern → Step grid A–D in Slice Chase or Slice Bump. Different layers can use different grids.'));
   }
 
   renderMappingInspector(box) {
@@ -2238,41 +2356,15 @@ class App {
     const sec = (title, ...body) => h('div', { class: 'sec' }, h('div', { class: 'sec-head' }, title), h('div', { class: 'sec-body' }, ...body));
     const changed = (structural) => { mp.version++; if (structural) this.renderInspector(); };
 
-    const list = h('div', {});
-    mp.slices.forEach((s) => {
-      const en = h('input', { type: 'checkbox', checked: s.enabled, onclick: (e) => e.stopPropagation(), onchange: (e) => { s.enabled = e.target.checked; changed(); } });
-      const item = h('div', { class: 'slice-item' + (s.id === ed.selectedId ? ' sel' : '') }, en, h('span', { style: 'flex:1' }, s.name), h('span', { class: 'dim' }, `${s.cols}×${s.rows}`));
-      item.onclick = () => { ed.select(s.id); this.renderInspector(); };
-      item.oncontextmenu = (e) => this.sliceMenu(e, s);
-      list.append(item);
-    });
-    const addBtn = h('button', { onclick: () => { const s = makeSlice({ name: 'Slice ' + (mp.slices.length + 1), out: { x0: 0.3, y0: 0.3, x1: 0.7, y1: 0.7 }, input: { x: 0.25, y: 0.25, w: 0.5, h: 0.5 } }); mp.slices.push(s); ed.select(s.id); changed(true); } }, '+ Slice');
-    box.append(sec('SLICES', list, h('div', { class: 'group' }, addBtn,
-      h('button', { onclick: () => { if (ed.slice) this.sliceDuplicate(ed.slice); } }, 'Duplicate'),
-      h('button', { onclick: () => { if (ed.slice) this.sliceCopy(ed.slice); } }, 'Copy'),
-      h('button', { onclick: () => this.slicePaste(null) }, 'Paste'),
-      h('button', { class: 'danger', onclick: () => { if (ed.slice) this.sliceDelete(ed.slice); } }, 'Delete')),
-      h('div', { class: 'hint' }, 'Each slice crops a region of the composition (left view) and warps it onto the output (right view). Use several slices for multiple surfaces / projectors; soft edges blend overlaps. Right-click a slice (here or in the views): duplicate, copy / paste, rename, delete.')));
-
-    // grid & snapping
-    const G = ed.grid, gch = () => { ed.saveGrid(); mp.version++; };
-    const gchk = (label, key) => h('label', { class: 'group' }, h('input', { type: 'checkbox', checked: !!G[key], onchange: (e) => { G[key] = e.target.checked; gch(); } }), label);
-    box.append(sec('GRID & SNAPPING',
-      h('div', { class: 'group' }, gchk('Show grid', 'show'), gchk('Snap to grid', 'snapGrid')),
-      gchk('Snap to points, edges and centre', 'snapPts'),
-      field('Grid size (px)', h('div', { class: 'group' },
-        select([8, 10, 16, 20, 25, 32, 40, 50, 64, 80, 100, 128, 160, 200].map((n) => [String(n), String(n)]), String(G.size), (v) => { G.size = +v; gch(); }))),
-      field('Snap distance (screen px)', h('input', { type: 'number', min: 2, max: 40, step: 1, value: G.tol, onchange: (e) => { G.tol = Math.min(40, Math.max(2, +e.target.value || 10)); gch(); } })),
-      h('div', { class: 'hint' }, 'While dragging, points / slices / masks / input crops snap to the grid and to other points, edges and the centre (a cyan guide shows the snap). Hold Alt to drag without snapping, Shift for fine movement.')));
-
-    const s = ed.slice;
-    if (!s) return;
+    this.advOut.tree();
+    const s = ed.target === 'screen' || ed.target === 'mask' ? null : ed.slice;
     const num = (obj, key, min, max, step, structural = false) => h('input', { type: 'number', min, max, step, value: +obj[key].toFixed(4), onchange: (e) => { obj[key] = Math.min(max, Math.max(min, +e.target.value)); changed(structural); } });
     const range = (label, obj, key, min, max, step) => {
       const out = h('span', { class: 'dim', style: 'width:34px;flex:0 0 auto' }, (+obj[key]).toFixed(2));
       return field(label, h('div', { class: 'group' }, h('input', { type: 'range', min, max, step, value: obj[key], style: 'flex:1', oninput: (e) => { obj[key] = +e.target.value; out.textContent = (+e.target.value).toFixed(2); changed(); } }), out));
     };
-    box.append(sec('SELECTED SLICE',
+    if (ed.target === 'screen' || (!s && ed.target !== 'mask')) box.append(this.advOut.screenProps(sec, range));
+    if (s) box.append(sec('SLICE · ' + s.name,
       field('Name', h('input', { type: 'text', value: s.name, onchange: (e) => { s.name = e.target.value; this.renderInspector(); } })),
       field('Warp grid', h('div', { class: 'group' },
         select([2, 3, 4, 5, 6, 8].map((n) => [String(n), String(n)]), String(s.cols), (v) => { resampleSlice(s, +v, s.rows); changed(true); }), '×',
@@ -2329,25 +2421,15 @@ class App {
         : h('button', { onclick: () => { s.mask = { points: rectPts(s.input), invert: false, feather: 0 }; ed.target = 'smask'; changed(true); } }, '+ Polygon mask'),
       h('div', { class: 'hint' }, 'A polygon on the left view: only what is inside it reaches the slice (inverted: everything except it). Drag the orange points, double-click an edge = new point, Delete = remove the chosen point.'),
     ));
-    // output masks (over everything, like Resolume's masks on the output)
-    const masks = (mp.masks ||= []);
-    const mlist = h('div', {});
-    masks.forEach((m) => {
-      const en = h('input', { type: 'checkbox', checked: m.enabled, onclick: (e) => e.stopPropagation(), onchange: (e) => { m.enabled = e.target.checked; changed(); } });
-      const item = h('div', { class: 'slice-item' + (ed.target === 'mask' && m.id === ed.selMask ? ' sel' : '') }, en, h('span', { style: 'flex:1' }, m.name), h('span', { class: 'dim' }, m.points.length + ' pts' + (m.invert ? ' · inv' : '')));
-      item.onclick = () => { ed.selectMask(m.id); this.renderInspector(); };
-      mlist.append(item);
-    });
     const mk = ed.target === 'mask' ? ed.mask : null;
-    box.append(sec('OUTPUT MASKS', mlist,
-      h('div', { class: 'group' },
-        h('button', { onclick: () => { const m = makeMask({ name: 'Mask ' + (masks.length + 1) }); masks.push(m); ed.selectMask(m.id); changed(true); } }, '+ Mask'),
-        mk ? h('button', { class: 'danger', onclick: () => { mp.masks = masks.filter((x) => x !== mk); ed.selectMask(null); changed(true); } }, 'Delete') : null),
+    if (mk) box.append(sec('MASK · ' + mk.name,
       mk ? h('div', {},
         field('Name', h('input', { type: 'text', value: mk.name, onchange: (e) => { mk.name = e.target.value; this.renderInspector(); } })),
         h('label', { class: 'group' }, h('input', { type: 'checkbox', checked: !!mk.invert, onchange: (e) => { mk.invert = e.target.checked; changed(true); } }), 'Invert (black outside the shape)'),
         range('Soft edge', mk, 'feather', 0, 0.2, 0.002)) : null,
       h('div', { class: 'hint' }, 'Black polygons over the finished output: hide doors, windows, a stage truss... Drag the red points on the right view, double-click an edge = new point, Delete = remove the chosen point, arrows nudge (Shift = 10 px).')));
+    box.append(sec('SLICE EFFECTS', ...this.effectsEditor(mp.effects, () => this.renderInspector(), 'Effects on what the slices of all screens take, after the global effects. Slice Chase, Slice Bump and Slice Tracer make the slices play to the music; they can also be added to a node, a layer or the global effects.')));
+    box.append(this.stepsSection(sec));
   }
 }
 

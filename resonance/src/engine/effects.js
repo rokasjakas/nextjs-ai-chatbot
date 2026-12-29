@@ -3,6 +3,9 @@ import { NEON_ECHO } from './fx-neon.js';
 import { BLOCK_BURST } from './fx-blocks.js';
 import { COMIC_HITS } from './fx-comic.js';
 import { BG_REMOVE } from './fx-bgremove.js';
+import { SLICE_CHASE, SLICE_BUMP } from './fx-slices.js';
+import { WATER } from './fx-water.js';
+import { SLICE_TRACER } from './fx-tracer.js';
 // Layer effects. Each effect samples uTex (layer so far). Feedback effects also get uPrev (own history).
 export const FX_PRELUDE = `#version 300 es
 precision highp float;
@@ -158,5 +161,5 @@ export const EFFECTS = [
   },
 ];
 
-EFFECTS.push(...EXTRA_EFFECTS, BG_REMOVE, NEON_ECHO, COMIC_HITS, BLOCK_BURST);
+EFFECTS.push(...EXTRA_EFFECTS, BG_REMOVE, NEON_ECHO, COMIC_HITS, BLOCK_BURST, SLICE_CHASE, SLICE_BUMP, SLICE_TRACER, WATER);
 export const EFFECT_MAP = Object.fromEntries(EFFECTS.map((e) => [e.id, e]));

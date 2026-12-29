@@ -42,6 +42,7 @@
 
   <main id="main">
     <aside id="left" class="panel">
+      <div id="ao-left" class="map-only"></div>
       <div class="panel-head">
         <span>LAYERS</span>
         <button id="btn-add-layer" title="Add layer">+ Layer</button>
@@ -57,11 +58,9 @@
       <div class="tabs">
         <button data-tab="comp" class="tab active">Composition</button>
         <button data-tab="nodes" class="tab">Nodes</button>
-        <button data-tab="map" class="tab">Mapping</button>
+        <button data-tab="map" class="tab">Advanced Output</button>
         <button data-tab="tc" class="tab">Timecode</button>
         <div class="spacer"></div>
-        <label class="chk map-only"><input type="checkbox" id="chk-test" /> Test pattern</label>
-        <span class="dim map-only">Drag points. Shift = fine. Arrow keys nudge. Double-click mesh to select.</span>
         <div class="pv-bar">
           <button id="pv-show" class="toggle" title="Show / hide the preview screen next to the output">PREVIEW SCREEN</button>
           <span class="pv-sep"></span>
@@ -73,6 +72,7 @@
           <select id="pv-fps" title="Frames per second of the preview (the output always runs at full speed)"><option value="0">full fps</option><option value="30">30 fps</option><option value="15">15 fps</option></select>
         </div>
       </div>
+      <div id="ao-bar" class="map-only"></div>
       <div id="stage">
         <div id="comp-nodes" class="comp-only"></div>
         <div id="tc-editor" class="tc-only"></div>
@@ -88,7 +88,7 @@
           </div>
         </div>
         <div class="pane map-only" id="pane-input">
-          <div class="pane-label">INPUT (composition crop)</div>
+          <div class="pane-label" id="in-label">INPUT</div>
           <div class="fit" id="fit-input"><canvas id="comp-preview"></canvas><canvas class="overlay" id="ov-input"></canvas></div>
         </div>
         <div class="pane comp-only" id="pane-preview">
@@ -102,9 +102,9 @@
         <div id="pv-split" class="comp-only" title="Drag: make the preview / output bigger or smaller"></div>
         <div class="pane" id="pane-output">
           <span class="ne-live">LIVE OUTPUT</span>
-          <div class="pane-label map-only">OUTPUT (warp)</div>
-          <div class="pv-head pv-outhead comp-only"><span class="pv-tag live">LIVE</span><span class="spacer"></span><span id="mon-tabs"></span></div>
-          <div class="fit" id="fit-output"><canvas id="gl"></canvas><canvas id="mon-canvas"></canvas><canvas class="overlay" id="ov-output"></canvas></div>
+          <div class="pane-label map-only" id="scr-label"></div>
+          <div class="pv-head pv-outhead comp-only"><span class="pv-tag live">LIVE</span><span id="mon-screen"></span><span class="spacer"></span><span id="mon-tabs"></span></div>
+          <div class="fit" id="fit-output"><div id="gl-crop"><canvas id="gl"></canvas></div><canvas id="mon-canvas"></canvas><canvas class="overlay" id="ov-output"></canvas></div>
         </div>
       </div>
       <div id="bottom-strip">

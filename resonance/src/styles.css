@@ -690,6 +690,20 @@ body.mode-comp .pv-outhead { display: flex; }
 #mon-canvas { display: none; background: #000; }
 body.mode-comp.mon-on #mon-canvas { display: block; }
 #pane-output:fullscreen #mon-canvas, #pane-output:fullscreen .pv-outhead { display: none; }
+#gl-crop { position: absolute; inset: 0; overflow: hidden; }
+#gl-crop canvas { inset: auto; left: 0; top: 0; max-width: none; }
+#scr-label { display: flex; gap: 3px; z-index: 4; }
+#scr-label button { height: 15px; padding: 0 7px; font-size: 9px; border-radius: 3px; }
+#scr-label button.on, .seg button.on { background: #fff; color: #000; }
+#mon-screen select { height: 18px; max-width: 74px; font-size: 10px; padding: 0 2px; }
+.step-row { display: grid; grid-template-columns: 74px 26px repeat(16, 1fr); gap: 2px; align-items: center; margin-bottom: 2px; font-size: 10px; }
+.step-row .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); }
+.step-row .pad { height: 18px; padding: 0; font-size: 9px; border-radius: 3px; }
+.step-row .pad.on { background: #fff; color: #000; }
+.step-row i { height: 18px; border-radius: 2px; background: #222; cursor: pointer; touch-action: none; }
+.step-row i:nth-child(4n+3) { background: #2e2e2e; }
+.step-row i.on { background: var(--accent2); }
+.step-row i.now { box-shadow: 0 0 0 1px #fff; }
 #mon-tabs { display: flex; gap: 3px; flex: none; }
 #mon-tabs button { height: 18px; padding: 0 8px; font-size: 10px; border-radius: 3px; letter-spacing: .06em; }
 #mon-tabs button.on { background: #fff; color: #000; }
@@ -846,3 +860,40 @@ input[type=range] { min-width: 0; }
 .ne-witem.danger { color: #ff8a8a; }
 @keyframes neflash { 0% { box-shadow: 0 0 0 4px #fff; } 100% { box-shadow: 0 0 0 0 transparent; } }
 .ne-node.flash { animation: neflash .8s ease-out; }
+
+/* Advanced Output: tree of screens and slices (left), Input Selection / Output Transformation (middle), properties (right) */
+body.mode-map #left > .panel-head, body.mode-map #left > .seq-bar, body.mode-map #left > #layers { display: none; }
+#ao-left { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.ao-top { display: flex; gap: 6px; padding: 8px; border-bottom: 1px solid var(--line); }
+.ao-top button:first-child { flex: 1; text-align: left; }
+#ao-tree { flex: 1; min-height: 0; padding: 0; }
+.ao-row { display: flex; align-items: center; gap: 7px; padding: 5px 8px; border-bottom: 1px solid #101010; background: #1c1c1c; cursor: pointer; min-height: 27px; }
+.ao-row.child { padding-left: 34px; background: #171717; }
+.ao-row .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ao-row .sub { display: block; font-size: 10px; opacity: .65; }
+.ao-row:hover { background: #242424; }
+.ao-row.sel { background: #ededed; color: #111; }
+.ao-row.cur { box-shadow: inset 3px 0 0 #ededed; }
+.ao-row.off { opacity: .45; }
+.ao-row.drop { box-shadow: inset 0 2px 0 #33e0ff; }
+.ao-row .tw { width: 12px; text-align: center; font-size: 9px; }
+.ao-row input { margin: 0; }
+.ao-hint { border-top: 1px solid var(--line); padding: 10px; font-size: 11px; line-height: 1.45; color: var(--dim); }
+.ao-hint b { display: block; color: var(--text); margin-bottom: 4px; }
+#ao-bar { display: flex; align-items: stretch; height: 34px; background: #1f1f1f; border-bottom: 1px solid var(--line); }
+#ao-bar button, #ao-bar select { border: 0; border-right: 1px solid #101010; border-radius: 0; background: transparent; padding: 0 12px; min-width: 36px; }
+#ao-bar button:hover { background: #2b2b2b; }
+#ao-bar button.on { background: #ededed; color: #111; }
+#ao-bar button:disabled { opacity: .3; }
+#ao-bar .ao-size { align-self: center; padding: 0 12px; color: var(--dim); font-size: 11px; white-space: nowrap; }
+#ao-bar .ao-tab { padding: 0 18px; }
+body.mode-map #stage { background: #0c0c0c; }
+body.mode-map .pane { overflow: hidden; }
+body.mode-map .pane .fit { flex: none; }
+body.mode-map.ao-in #pane-input, body.mode-map.ao-out #pane-output { flex: 1; }
+/* the picture that is not shown stays in place, only invisible: the output window streams the canvas in it */
+body.mode-map.ao-in #pane-output { position: absolute; inset: 0; opacity: 0; pointer-events: none; z-index: -1; }
+body.mode-map.ao-out #pane-input { display: none; }
+body.mode-map.ao-in .pane-label, body.mode-map.ao-out .pane-label { display: none !important; }
+body.ao-hand .overlay { cursor: grab !important; }
+#ao-tree input { accent-color: #cfcfcf; }

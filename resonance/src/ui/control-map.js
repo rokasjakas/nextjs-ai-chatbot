@@ -66,6 +66,11 @@ export class ControlMap {
   deck(D) {
     return this.t(D, 'sel', () => ({ global: true, get label() { return 'Select layer ' + D.name; }, mk: 'selMidi', kk: 'selKey', down: () => this.app.selectDeck(D) }));
   }
+  // the pad of a mapping slice: held = the slice plays in Slice Chase / Slice Bump
+  pad(s) {
+    const app = this.app, held = (app.padHeld ||= new Set());
+    return this.t(s.pad, 'pad', () => ({ global: true, get label() { return 'Slice ' + s.name; }, mk: 'midi', kk: 'kbd', down: () => { held.add(s.id); }, up: () => { held.delete(s.id); } }));
+  }
   // take a layer live (sequence mode)
   go(D) {
     return this.t(D, 'go', () => ({ global: true, get label() { return 'GO: ' + D.name; }, mk: 'goMidi', kk: 'goKey', down: () => this.app.seqGo(D.tid) }));
@@ -89,6 +94,8 @@ export class ControlMap {
     for (let i = 0; i < SCENE_SLOTS; i++) yield this.action('scene' + i, 'Scene ' + (i + 1), () => app.recallScene(i));
     for (let i = 0; i < 16; i++) yield this.knob(i);
     for (let i = 0; i < 4; i++) { yield this.action('knobGroup' + i, 'Knobs: ' + ['Layer Effects 1', 'Layer Effects 2', 'Global Effects 1', 'Global Effects 2'][i], () => { app.project.knobs.group = i; app.renderKnobs(); }); yield this.action('knobPage' + i, 'Knobs: page ' + (i + 1), () => { const k = app.project.knobs; k.pages[k.group] = i; app.renderKnobs(); }); }
+    for (const sc of app.project.mapping.screens) for (const s of sc.slices) yield this.pad(s);
+    for (const [k, l] of [['comp', 'COMPOSITION'], ['input', 'INPUT'], ['output', 'OUTPUT']]) yield this.action('mon_' + k, 'Monitor: ' + l, () => app.setMonitor(k));
     yield this.action('seqNext', 'Next layer', () => app.seqNext());
     yield this.action('pvLive', 'Take preview LIVE', () => app.pvGo());
     yield this.action('pvPrev', 'Edit in PREVIEW', () => app.pvEnter());

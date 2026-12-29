@@ -27,7 +27,7 @@ function registerAppProtocol() {
 const MAC = process.platform === 'darwin';
 let mainWin = null;
 let allowClose = false; // the window X asks the renderer first (Save & Quit / Cancel)
-let outputWin = null;
+const outputWins = new Map(); // screen id -> its output window
 
 // ---------------------------------------------------------------- NDI ----
 let ndi = null;
@@ -38,24 +38,26 @@ try {
   ndiError = String(e && e.message ? e.message : e);
 }
 
-let ndiSender = null;
-let ndiSenderName = '';
+const ndiSenders = new Map(); // screen id -> { s, name }
 const ndiReceivers = new Map(); // id -> { receiver, running }
 
-async function ndiStartSender(name) {
+async function ndiStartSender(name, id = 'scr1') {
   if (!ndi) throw new Error('NDI module not available: ' + ndiError);
-  if (ndiSender && ndiSenderName === name) return ndiSender.sourcename ? ndiSender.sourcename() : name;
-  await ndiStopSender();
-  ndiSender = await ndi.send({ name, clockVideo: false, clockAudio: false });
-  ndiSenderName = name;
-  return ndiSender.sourcename ? ndiSender.sourcename() : name;
+  let e = ndiSenders.get(id);
+  if (!e || e.name !== name) {
+    await ndiStopSender(id);
+    e = { s: await ndi.send({ name, clockVideo: false, clockAudio: false }), name };
+    ndiSenders.set(id, e);
+  }
+  return e.s.sourcename ? e.s.sourcename() : name;
 }
 
-async function ndiStopSender() {
-  if (ndiSender) {
-    const s = ndiSender;
-    ndiSender = null;
-    try { await s.destroy(); } catch (_) {}
+// one sender, or all of them (no id)
+async function ndiStopSender(id) {
+  for (const [k, e] of [...ndiSenders]) {
+    if (id && k !== id) continue;
+    ndiSenders.delete(k);
+    try { await e.s.destroy(); } catch (_) {}
   }
 }
 
@@ -63,17 +65,18 @@ ipcMain.handle('ndi:status', () => ({
   available: !!ndi,
   error: ndiError,
   version: ndi && ndi.version ? ndi.version() : null,
-  sending: !!ndiSender,
-  connections: ndiSender && ndiSender.connections ? ndiSender.connections() : 0,
+  sending: ndiSenders.size > 0,
+  connections: [...ndiSenders.values()].reduce((n, e) => n + (e.s.connections ? e.s.connections() : 0), 0),
 }));
-ipcMain.handle('ndi:start', (_e, name) => ndiStartSender(name || 'Resonance'));
-ipcMain.handle('ndi:stop', () => ndiStopSender());
+ipcMain.handle('ndi:start', (_e, name, id) => ndiStartSender(name || 'Resonance', id));
+ipcMain.handle('ndi:stop', (_e, id) => ndiStopSender(id));
 
 // Video frames from renderer. Renderer waits for 'ndi:ack' before sending another (back-pressure).
 ipcMain.on('ndi:frame', async (e, f) => {
   try {
-    if (ndiSender) {
-      await ndiSender.video({
+    const snd = ndiSenders.get(f.id || 'scr1');
+    if (snd) {
+      await snd.s.video({
         xres: f.w,
         yres: f.h,
         frameRateN: Math.round(f.fps * 1000),
@@ -88,7 +91,7 @@ ipcMain.on('ndi:frame', async (e, f) => {
   } catch (err) {
     console.error('NDI send error', err);
   }
-  if (!e.sender.isDestroyed()) e.sender.send('ndi:ack');
+  if (!e.sender.isDestroyed()) e.sender.send('ndi:ack', f.id);
 });
 
 ipcMain.handle('ndi:find', async () => {
@@ -153,7 +156,8 @@ ipcMain.handle('displays:list', () =>
   }))
 );
 
-ipcMain.handle('output:place', (_e, { displayId, fullscreen }) => {
+ipcMain.handle('output:place', (_e, { displayId, fullscreen, id }) => {
+  const outputWin = outputWins.get(id || 'scr1');
   if (!outputWin || outputWin.isDestroyed()) return false;
   const d = screen.getAllDisplays().find((x) => x.id === displayId) || screen.getPrimaryDisplay();
   // Mac: the simple full screen, on the same desktop (the normal one slides to a space of its own)
@@ -390,9 +394,9 @@ function createMain() {
     },
   });
 
-  // Output window is opened by the renderer with window.open('output.html', 'resonance-output')
+  // Output windows are opened by the renderer, one per screen: window.open('output.html?s=<screen id>')
   mainWin.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.endsWith('output.html')) {
+    if (/\/output\.html(\?|$)/.test(url)) {
       return {
         action: 'allow',
         overrideBrowserWindowOptions: {
@@ -407,9 +411,10 @@ function createMain() {
     shell.openExternal(url);
     return { action: 'deny' };
   });
-  mainWin.webContents.on('did-create-window', (win) => {
-    outputWin = win;
-    win.on('closed', () => { outputWin = null; });
+  mainWin.webContents.on('did-create-window', (win, details) => {
+    const id = new URL(details.url).searchParams.get('s') || 'scr1';
+    outputWins.set(id, win);
+    win.on('closed', () => { if (outputWins.get(id) === win) outputWins.delete(id); });
   });
 
   mainWin.once('ready-to-show', () => mainWin.show());
@@ -437,7 +442,7 @@ function createMain() {
   });
   mainWin.on('closed', () => {
     mainWin = null;
-    if (outputWin && !outputWin.isDestroyed()) outputWin.close();
+    for (const w of outputWins.values()) if (!w.isDestroyed()) w.close();
   });
 }
 

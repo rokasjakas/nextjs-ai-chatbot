@@ -1,8 +1,8 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
-let ackResolve = null;
-ipcRenderer.on('ndi:ack', () => {
-  if (ackResolve) { const r = ackResolve; ackResolve = null; r(); }
+const acks = new Map(); // screen id -> resolve of the frame that is being sent
+ipcRenderer.on('ndi:ack', (_e, id) => {
+  const r = acks.get(id); if (r) { acks.delete(id); r(); }
 });
 
 const inFrameHandlers = new Set();
@@ -22,13 +22,13 @@ contextBridge.exposeInMainWorld('resonanceNative', {
   pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch (_) { return null; } },
   ndi: {
     status: () => ipcRenderer.invoke('ndi:status'),
-    start: (name) => ipcRenderer.invoke('ndi:start', name),
-    stop: () => ipcRenderer.invoke('ndi:stop'),
+    start: (name, id) => ipcRenderer.invoke('ndi:start', name, id),
+    stop: (id) => ipcRenderer.invoke('ndi:stop', id),
     // resolves when main has handed the frame to NDI
-    sendFrame: (w, h, fps, data) =>
+    sendFrame: (w, h, fps, data, id) =>
       new Promise((resolve) => {
-        ackResolve = resolve;
-        ipcRenderer.send('ndi:frame', { w, h, fps, data });
+        acks.set(id, resolve);
+        ipcRenderer.send('ndi:frame', { w, h, fps, data, id });
       }),
     find: () => ipcRenderer.invoke('ndi:find'),
     receiveStart: (id, source) => ipcRenderer.invoke('ndi:recv-start', { id, source }),
@@ -36,7 +36,7 @@ contextBridge.exposeInMainWorld('resonanceNative', {
     onFrame: (fn) => { inFrameHandlers.add(fn); return () => inFrameHandlers.delete(fn); },
   },
   displays: () => ipcRenderer.invoke('displays:list'),
-  placeOutput: (displayId, fullscreen) => ipcRenderer.invoke('output:place', { displayId, fullscreen }),
+  placeOutput: (displayId, fullscreen, id) => ipcRenderer.invoke('output:place', { displayId, fullscreen, id }),
   saveJSON: (name, json) => ipcRenderer.invoke('file:save-json', { name, json }),
   openJSON: () => ipcRenderer.invoke('file:open-json'),
   version: () => ipcRenderer.invoke('app:version'),

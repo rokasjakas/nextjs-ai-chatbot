@@ -3,7 +3,7 @@ import { newTimecode, timecodeJSON } from './timecode.js';
 import { Deck, Effect } from './layers.js';
 import { EFFECT_MAP } from './effects.js';
 import { makeParams, paramsToJSON } from './params.js';
-import { makeSlice, sliceToJSON, makeMask, maskToJSON } from './mapping.js';
+import { Mapping } from './mapping.js';
 import { PATCH_PRESETS } from './nodes.js';
 
 const preset = (name) => ({ type: 'patch', name, params: {}, patch: JSON.parse(JSON.stringify(PATCH_PRESETS[name])) });
@@ -49,7 +49,7 @@ export class Project {
     this.layers = []; // Decks (top-level layers), [0] = top
     this.masterEffects = []; // global effects on the whole composition
     this.master = makeParams(MASTER_PARAMS);
-    this.mapping = { slices: [makeSlice({ name: 'Full frame' })], masks: [], testPattern: false, version: 1 };
+    this.mapping = new Mapping();
     this.scenes = new Array(SCENE_SLOTS).fill(null);
     this.sceneFade = 1.5;
     // preview / live: while editing in preview, pvLive holds the set that is on the output and layers /
@@ -66,7 +66,6 @@ export class Project {
     this.pvPresets = new Array(PV_PRESETS).fill(null);
     this.pvWork = null; // preview work found in a saved show (the app opens it in preview again)
     this.resolution = { w: 1920, h: 1080 };
-    this.outputRes = null; // advanced output size in pixels (null = the composition size)
     this.ndi = { name: 'Resonance', w: 1920, h: 1080, fps: 30 };
     this.audio = { gain: 1, smoothing: 0.6, agc: true, sens: { bass: 1, mid: 1, high: 1 }, iso: { bass: 0, mid: 0, high: 0 }, ranges: { bass: [20, 150], mid: [150, 2000], high: [2000, 12000] } };
     this.controls = {}; // MIDI / keyboard mappings of buttons (scenes, tap...): id -> {midi, kbd}
@@ -104,6 +103,9 @@ export class Project {
   // the layers + global effects being worked on, as saved data (preview presets, copies)
   setJSON(layers = this.layers, mfx = this.masterEffects) { return { layers: layers.map((l) => l.toJSON()), masterEffects: mfx.map((e) => e.toJSON()) }; }
 
+  // size of the chosen screen in pixels (null = the composition size)
+  get outputRes() { return this.mapping.screen.res; }
+  set outputRes(v) { this.mapping.screen.res = v; }
   get outRes() { return this.outputRes || this.resolution; }
 
   toJSON() {
@@ -111,7 +113,7 @@ export class Project {
       app: 'resonance',
       format: 1,
       resolution: this.resolution,
-      outputRes: this.outputRes || undefined,
+      outputRes: this.mapping.screens[0].res || undefined,
       ndi: this.ndi,
       audio: this.audio,
       master: paramsToJSON(this.master),
@@ -123,7 +125,7 @@ export class Project {
       seqOn: this.seqOn,
       seqLive: this.seqLive || undefined,
       pvFade: this.pvFade,
-      mapping: { slices: this.mapping.slices.map(sliceToJSON), masks: (this.mapping.masks || []).map(maskToJSON), testPattern: false },
+      mapping: this.mapping.toJSON(),
       scenes: this.scenes,
       sceneFade: this.sceneFade,
       controls: this.controls,
@@ -136,15 +138,14 @@ export class Project {
     const p = new Project();
     if (!j || j.app !== 'resonance') throw new Error('Not a Resonance project');
     p.resolution = j.resolution || p.resolution;
-    p.outputRes = j.outputRes && j.outputRes.w > 0 && j.outputRes.h > 0 ? { w: j.outputRes.w, h: j.outputRes.h } : null;
+    p.mapping = new Mapping(j.mapping || {}, j.outputRes);
+    p.mapping.effects = (j.mapping?.effects || []).filter((e) => EFFECT_MAP[e.fxId]).map((e) => new Effect(e.fxId, e));
     p.ndi = { ...p.ndi, ...(j.ndi || {}) };
     p.audio = { ...p.audio, ...(j.audio || {}) };
     p.audio.ranges = { ...new Project().audio.ranges, ...(p.audio.ranges || {}) };
     p.master = makeParams(MASTER_PARAMS, j.master || {});
     p.layers = (j.layers || []).map((l) => new Deck(l));
     p.masterEffects = (j.masterEffects || []).filter((e) => EFFECT_MAP[e.fxId]).map((e) => new Effect(e.fxId, e));
-    if (j.mapping && j.mapping.slices && j.mapping.slices.length) p.mapping.slices = j.mapping.slices.map((s) => makeSlice(s));
-    if (j.mapping && Array.isArray(j.mapping.masks)) p.mapping.masks = j.mapping.masks.map((m) => makeMask(m));
     p.scenes = (j.scenes || []).concat(new Array(SCENE_SLOTS).fill(null)).slice(0, SCENE_SLOTS);
     p.sceneFade = j.sceneFade ?? 1.5;
     p.pvPresets = (j.pvPresets || []).concat(new Array(PV_PRESETS).fill(null)).slice(0, PV_PRESETS);
@@ -159,14 +160,14 @@ export class Project {
   }
 
   dispose() {
-    this.layers.forEach((l) => l.dispose()); this.masterEffects.forEach((e) => e.dispose());
+    this.layers.forEach((l) => l.dispose()); this.masterEffects.forEach((e) => e.dispose()); this.mapping.effects.forEach((e) => e.dispose());
     if (this.pvLive) { this.pvLive.layers.forEach((l) => l.dispose()); this.pvLive.masterEffects.forEach((e) => e.dispose()); this.pvLive = null; }
   }
 
   // every effect the knobs can reach: layer effects + node effects (kind 'layer') or global effects ('global')
   // (layer effects: only those of the layer that is open, every layer has its own knobs)
   *knobEffects(kind, D = this.focusDeck) {
-    if (kind === 'global') { for (const fx of this.masterEffects) yield { fx, where: 'Global' }; return; }
+    if (kind === 'global') { for (const fx of this.masterEffects) yield { fx, where: 'Global' }; for (const fx of this.mapping.effects) yield { fx, where: 'Slices' }; return; }
     if (D) {
       for (const fx of D.effects) yield { fx, where: D.name };
       for (const ch of D.channels) for (const fx of ch.effects) yield { fx, where: D.name + ' › ' + ch.name };

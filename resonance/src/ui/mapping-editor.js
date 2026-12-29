@@ -98,7 +98,7 @@ export class MappingEditor {
   changed(structural = false) { this.mapping.version++; if (structural) this.app.onMappingSelect?.(); }
 
   sizeCanvas(c) {
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = Math.min(window.devicePixelRatio || 1, 4096 / Math.max(1, c.clientWidth, c.clientHeight));   // (zoomed in far: not sharper than 4096 px)
     const w = Math.round(c.clientWidth * dpr), hh = Math.round(c.clientHeight * dpr);
     if (c.width !== w || c.height !== hh) { c.width = w; c.height = hh; }
     return dpr;
@@ -168,14 +168,16 @@ export class MappingEditor {
           const R = s.input;
           const corners = [[R.x, R.y], [R.x + R.w, R.y], [R.x + R.w, R.y + R.h], [R.x, R.y + R.h]];
           const ci = corners.findIndex((p) => Math.abs(p[0] - x) < tol && Math.abs(p[1] - y) < tolY);
-          if (ci >= 0) { if (s.id !== this.selectedId) this.select(s.id); this.drag = { kind: 'corner', s, ci, r0: { ...R } }; break; }
+          if (ci >= 0) { if (s.id !== this.selectedId || this.target === 'mask' || this.target === 'screen') this.select(s.id); this.drag = { kind: 'corner', s, ci, r0: { ...R } }; break; }
         }
         if (!this.drag) {
           const hit = [...this.mapping.slices].reverse().find((s) => x >= s.input.x && x <= s.input.x + s.input.w && y >= s.input.y && y <= s.input.y + s.input.h);
-          if (hit) { if (hit.id !== this.selectedId) this.select(hit.id); this.drag = { kind: 'rect', s: hit, x0: x, y0: y, r0: { ...hit.input }, mpts: hit.mask ? hit.mask.points.map((p) => [...p]) : null }; }
+          if (hit) { if (hit.id !== this.selectedId || this.target === 'mask' || this.target === 'screen') this.select(hit.id); this.drag = { kind: 'rect', s: hit, x0: x, y0: y, r0: { ...hit.input }, mpts: hit.mask ? hit.mask.points.map((p) => [...p]) : null }; }
         }
         }
       }
+      // Ctrl + drag: a copy of the slice is moved, the slice stays
+      if (this.drag && (this.drag.kind === 'move' || this.drag.kind === 'rect') && (e.ctrlKey || e.metaKey)) this.drag.s = this.app.sliceClone(this.drag.s);
       if (this.drag) {
         c.setPointerCapture(e.pointerId); this.drag.fine = e.shiftKey;
         this.drag.view = kind; this.drag.tol = [this.grid.tol / r.width, this.grid.tol / r.height];
@@ -220,6 +222,7 @@ export class MappingEditor {
   onKey(e) {
     if (!document.body.classList.contains('mode-map')) return;
     if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) return;
+    if ((e.ctrlKey || e.metaKey) && this.app.advOut.key(e)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
     // Delete: remove the chosen mask point (a polygon keeps at least 3)
     const mpts = this.target === 'mask' ? this.mask?.points : this.target === 'smask' ? this.slice?.mask?.points : null;
     if ((e.key === 'Delete' || e.key === 'Backspace') && mpts && this.selMPoint >= 0 && mpts.length > 3) { e.preventDefault(); mpts.splice(this.selMPoint, 1); this.selMPoint = -1; this.changed(true); return; }
@@ -232,8 +235,9 @@ export class MappingEditor {
       this.changed();
       return;
     }
-    const s = this.slice;
-    if (!s) return;
+    const s = this.target === 'screen' ? null : this.slice;
+    if (!s) { if (/^Delete$/.test(e.key)) this.app.advOut.remove(); return; }
+    if (e.key === 'Delete') { e.preventDefault(); this.app.advOut.remove(); return; }
     const map = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
     const v = map[e.key];
     if (!v) return;
@@ -303,7 +307,7 @@ export class MappingEditor {
     g.clearRect(0, 0, W, H);
     this.drawGrid(g, W, H, dpr, 'out');
     for (const s of this.mapping.slices) {
-      const sel = s.id === this.selectedId;
+      const sel = s.id === this.selectedId && this.target !== 'screen' && this.target !== 'mask';
       g.lineWidth = (sel ? 1.5 : 1) * dpr;
       g.strokeStyle = sel ? '#ffffff' : s.enabled ? '#9a9a9aaa' : '#555a';
       // interior grid
@@ -366,15 +370,19 @@ export class MappingEditor {
     const g = c.getContext('2d');
     const W = c.width, H = c.height;
     g.clearRect(0, 0, W, H);
+    const sc = this.mapping.screen, gi = this.app.advOut?.guide(sc);
+    if (gi) { g.globalAlpha = sc.guideOp; g.drawImage(gi, 0, 0, W, H); g.globalAlpha = 1; }
     this.drawGrid(g, W, H, dpr, 'in');
     for (const s of this.mapping.slices) {
-      const sel = s.id === this.selectedId;
+      const sel = s.id === this.selectedId && this.target !== 'screen' && this.target !== 'mask';
       const R = s.input;
       g.lineWidth = (sel ? 1.5 : 1) * dpr;
       g.strokeStyle = sel ? '#ffffff' : '#9a9a9aaa';
       g.fillStyle = sel ? '#ffffff18' : '#9a9a9a10';
       g.fillRect(R.x * W, R.y * H, R.w * W, R.h * H);
+      if (!sel) g.setLineDash([5 * dpr, 4 * dpr]);
       g.strokeRect(R.x * W, R.y * H, R.w * W, R.h * H);
+      g.setLineDash([]);
       g.fillStyle = sel ? '#ffffff' : '#d0d0d0';
       g.font = `${11 * dpr}px 'Share Tech', Segoe UI, sans-serif`;
       g.fillText(s.name, R.x * W + 6 * dpr, R.y * H + 14 * dpr);

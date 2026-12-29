@@ -29,8 +29,64 @@ export function makeSlice(opts = {}) {
   if (opts.enabled !== undefined) s.enabled = opts.enabled;
   for (const k of ['flipH', 'flipV', 'rot', 'contrast']) if (opts[k] !== undefined) s[k] = opts[k];
   if (Array.isArray(opts.rgb)) s.rgb = [...opts.rgb];
+  s.steps = [0, 1, 2, 3].map((i) => (opts.steps?.[i] | 0) & 0xffff); // step grids A-D of Slice Chase / Slice Bump (a bit per step)
+  s.pad = { midi: opts.pad?.midi || null, kbd: opts.pad?.kbd || null }; // MIDI / key of the slice's pad
   if (opts.mask && opts.mask.points) s.mask = JSON.parse(JSON.stringify(opts.mask));
   return s;
+}
+
+// cut a slice into cols x rows slices that together show the same picture in the same place
+export function splitSlice(sl, cols, rows) {
+  const out = [], src = (s, t) => { let a = s, b = t; for (let r = 0; r < ((sl.rot || 0) & 3); r++) [a, b] = [b, 1 - a]; if (sl.flipH) a = 1 - a; if (sl.flipV) b = 1 - b; return [sl.input.x + sl.input.w * a, sl.input.y + sl.input.h * b]; };
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+    const s0 = i / cols, s1 = (i + 1) / cols, t0 = j / rows, t1 = (j + 1) / rows, p = src(s0, t0), q = src(s1, t1), pts = [];
+    for (let y = 0; y < sl.rows; y++) for (let x = 0; x < sl.cols; x++) pts.push(evalSlice(sl, s0 + ((s1 - s0) * x) / (sl.cols - 1), t0 + ((t1 - t0) * y) / (sl.rows - 1)));
+    out.push(makeSlice({ ...JSON.parse(JSON.stringify(sl)), name: sl.name + ' ' + (out.length + 1), pad: null, steps: null, points: pts,
+      input: { x: Math.min(p[0], q[0]), y: Math.min(p[1], q[1]), w: Math.abs(q[0] - p[0]), h: Math.abs(q[1] - p[1]) },
+      feather: { l: i ? 0 : sl.feather.l, r: i < cols - 1 ? 0 : sl.feather.r, t: j ? 0 : sl.feather.t, b: j < rows - 1 ? 0 : sl.feather.b } }));
+  }
+  return out;
+}
+
+// ---- screens: every screen is an output of its own (projector, LED wall, NDI) with its size, slices and masks
+export const MAX_SCREENS = 8;
+export function makeScreen(o = {}, used = []) {
+  let n = 1; while (used.includes('scr' + n)) n++;
+  return {
+    id: o.id && !used.includes(o.id) ? o.id : 'scr' + n, name: o.name || 'Screen ' + n, enabled: o.enabled ?? true,
+    res: o.res && o.res.w > 0 && o.res.h > 0 ? { w: o.res.w, h: o.res.h } : null,   // null = the composition size
+    ndi: o.ndi ?? true, out: o.out ? { ...o.out } : null,                            // out: where its window goes { display, label } | { window: true }
+    opacity: o.opacity ?? 1, brightness: o.brightness ?? 1, contrast: o.contrast ?? 1, rgb: Array.isArray(o.rgb) ? [...o.rgb] : [1, 1, 1],   // of the whole screen
+    guide: o.guide || null, guideOp: o.guideOp ?? 0.5,                              // a picture (plan of the stage) under the slices in the editor only
+    slices: o.slices?.length ? o.slices.map((s) => makeSlice(s)) : [makeSlice({ name: 'Full frame' })],
+    masks: (o.masks || []).map((m) => makeMask(m)),
+  };
+}
+export class Mapping {
+  constructor(j = {}, outputRes = null) {
+    this.testPattern = false; this.version = 1;
+    this.effects = [];   // effects on what the slices take (after the global effects)
+    this.screens = [];
+    // shows from before several screens: one screen with their slices, masks and output size
+    const L = j.screens?.length ? j.screens.slice(0, MAX_SCREENS) : [{ res: outputRes, slices: j.slices, masks: j.masks }];
+    for (const s of L) this.screens.push(makeScreen(s, this.screens.map((x) => x.id)));
+    this.cur = this.screens[0].id;
+  }
+  get screen() { return this.screens.find((s) => s.id === this.cur) || this.screens[0]; }
+  get slices() { return this.screen.slices; }
+  set slices(v) { this.screen.slices = v; }
+  get masks() { return this.screen.masks; }
+  set masks(v) { this.screen.masks = v; }
+  toJSON() {
+    const screens = this.screens.map((s) => ({ ...JSON.parse(JSON.stringify(s)), slices: s.slices.map(sliceToJSON), masks: s.masks.map(maskToJSON) }));
+    return { screens, slices: screens[0].slices, masks: screens[0].masks, effects: this.effects.map((e) => e.toJSON()), testPattern: false };   // (slices / masks: for older versions of the app)
+  }
+}
+
+// about how many pixels of the screen (W x H) a slice covers: [width, height]
+export function sliceSize(sl, W, H) {
+  const p = (s, t) => { const q = evalSlice(sl, s, t); return [q[0] * W, q[1] * H]; }, d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]), a = p(0, 0), b = p(1, 0), c = p(0, 1), e = p(1, 1);
+  return [Math.max(16, Math.round((d(a, b) + d(c, e)) / 2)), Math.max(16, Math.round((d(a, c) + d(b, e)) / 2))];
 }
 
 // change the warp grid resolution while preserving current shape

@@ -5,15 +5,30 @@
   <title>Resonance Output</title>
   <style>
     html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
-    video { width: 100%; height: 100%; object-fit: contain; display: block; }
+    #box { position: absolute; overflow: hidden; }
+    video { position: absolute; max-width: none; object-fit: fill; display: block; }
     #msg { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; color: #555; font: 14px 'Segoe UI', sans-serif; }
   </style>
 </head>
 <body>
-  <video id="v" autoplay muted playsinline></video>
+  <div id="box"><video id="v" autoplay muted playsinline></video></div>
   <div id="msg">Waiting for Resonance…</div>
   <script>
-    const v = document.getElementById('v');
+    const v = document.getElementById('v'), box = document.getElementById('box');
+    // the stream holds every screen side by side: this window shows the part of its own screen, fitted into the window
+    const id = new URLSearchParams(location.search).get('s') || 'scr1';
+    let last = '';
+    function place() {
+      let c = null;
+      try { c = window.opener && window.opener.resonanceCrop && window.opener.resonanceCrop(id); } catch (e) { /* the app is reloading: keep the picture */ return; }
+      if (!c) { box.style.display = 'none'; last = ''; return; }
+      const k = Math.min(innerWidth / c.w, innerHeight / c.h), key = [c.x, c.y, c.w, c.h, c.W, c.H, k].join();
+      if (key === last) return; last = key;
+      const w = c.w * k, h = c.h * k;
+      box.style.cssText = `display:block;width:${w}px;height:${h}px;left:${(innerWidth - w) / 2}px;top:${(innerHeight - h) / 2}px`;
+      v.style.cssText = `width:${c.W * k}px;height:${c.H * k}px;left:${-c.x * k}px;top:${-c.y * k}px`;
+    }
+    addEventListener('resize', place); v.addEventListener('resize', place); setInterval(place, 200); place();
     function attach() {
       try {
         const s = window.opener && window.opener.resonanceGetStream && window.opener.resonanceGetStream();

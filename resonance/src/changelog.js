@@ -1,6 +1,15 @@
 // What every update did: shown in Settings → UPDATES. The newest version comes first; add one entry per release.
 // a = added, c = changed / improved, f = fixed
 export const CHANGELOG = [
+  { v: '0.8.0', d: '2026-12-29',
+    a: ['Advanced Output page (was Mapping): a tree of screens with their slices and masks, Input Selection / Output Transformation / Both, zoom, hand, undo and redo, output presets, a guide picture under the slices',
+      'Up to 8 screens: each has its own size, slices, masks, colour, display or window, and NDI output',
+      'Slice Tracer effect: light runs round the edges of the slices, 13 movements (all the same, wave, each on its own, random, one at a time, mirrored, snake through all slices ...)',
+      'Slice Chase and Slice Bump effects: slices play to the music in patterns or from a drawn step grid; slice pads can be MIDI / key mapped',
+      'Water Reflection effect: lake, wet street, rain, rippled glass',
+      'All of them can be added to a node, a layer, the global effects or the slices',
+      'New test pattern: logo, name, size, ratio, running time, grid and scan lines, laid out for every size; for the composition, every slice or every screen'],
+    f: ['An error when the quality changed while Neon Echo or a similar effect was on'] },
   { v: '0.7.0', d: '2026-12-29',
     a: ['Composition page: the live monitor can show COMPOSITION (the mix before the mapping), INPUT (what every mapping slice takes of it) or OUTPUT (the finished output). The buttons can be MIDI / key mapped; the real output never changes'] },
   { v: '0.6.99', d: '2026-12-29',

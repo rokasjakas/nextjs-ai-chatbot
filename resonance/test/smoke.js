@@ -18,12 +18,27 @@ app.whenReady().then(async () => {
   const info = await js(`(async () => { const R = app.renderer; return { gpu: R.gpu, software: !!R.gpuSoftware, size: R.w + 'x' + R.h, float: !!R.gl.getExtension('EXT_color_buffer_float'), ndi: await window.resonanceNative.ndi?.status?.().catch((e) => e.message), gens: (await import('./engine/generators.js')).GENERATORS.map((g) => g.id) }; })()`);
   say(JSON.stringify({ ...info, gens: info.gens.length }));
   const bad = [];
-  for (const id of info.gens) {
+  // two screens, each with a window of its own that shows only its part of the output
+  try {
+    await js(`(async () => { const mp = app.project.mapping; mp.testPattern = true; app.screenAdd(); mp.screen.res = { w: 600, h: 900 }; mp.slices[0].rgb = [1, 0, 0]; app.screensChanged(); for (const s of mp.screens) app.openOutput(null, false, s); })()`);
+    await wait(5000);
+    const wins = BrowserWindow.getAllWindows().filter((w) => /output\.html/.test(w.webContents.getURL())), seen = [];
+    for (const w of wins) {
+      const id = new URL(w.webContents.getURL()).searchParams.get('s'), im = await w.webContents.capturePage(), d = im.toBitmap(); let r = 0, b = 0; for (let i = 0; i < d.length; i += 4) { b += d[i]; r += d[i + 2]; }
+      fs.writeFileSync(path.join(OUT, 'window-' + id + '.png'), im.toPNG());
+      seen.push([id, r, b, await w.webContents.executeJavaScript('document.getElementById("box").offsetWidth + "x" + document.getElementById("box").offsetHeight')]);
+    }
+    say('output windows', JSON.stringify(seen));
+    if (seen.length !== 2 || !seen.some((x) => x[0] === 'scr1' && x[1] && x[2]) || !seen.some((x) => x[0] === 'scr2' && x[1] > 5 * x[2])) bad.push('output windows: ' + JSON.stringify(seen));
+    for (const w of wins) w.close();
+    await js(`(() => { const mp = app.project.mapping; mp.screens.length = 1; mp.testPattern = false; app.selectScreen(mp.screens[0].id); app.screensChanged(); })()`);
+  } catch (e) { bad.push('output windows: ' + e.message); }
+  for (const id of info.gens.slice(0, +process.env.SMOKE_GENS || undefined)) {
     const r = await Promise.race([wait(25000).then(() => ({ err: 'no answer in 25 s' })), js(`(async () => {
       const { Deck } = await import('./engine/layers.js'); const R = app.renderer, gl = R.gl, t0 = performance.now();
       const D = new Deck({ name: 'S', channels: [{ name: 'g', clips: [], effects: [] }] }); app.project.layers.length = 0; app.project.layers.push(D); app.selectedUid = D.uid;
       D.channels[0].setSource({ type: 'generator', genId: ${JSON.stringify(id)}, params: {} }); app.selectNode(D, D.channels[0]); app.renderAll();
-      let lit = 0; for (let i = 0; i < 24 && !(lit > 0.0005 && i > 3); i++) { await new Promise((q) => setTimeout(q, 250)); const w = R.w, h = R.h, d = new Uint8Array(w * h * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, R.out.fb); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, d); let n = 0; for (let k = 0; k < d.length; k += 16) if (d[k] + d[k + 1] + d[k + 2] > 24) n++; lit = n / d.length * 16; }
+      let lit = 0; for (let i = 0; i < 24 && !(lit > 0.0005 && i > 3); i++) { await new Promise((q) => setTimeout(q, 250)); const w = R.w, h = R.h, d = new Uint8Array(w * h * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, [...R.outs.values()][0].fbo.fb); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, d); let n = 0; for (let k = 0; k < d.length; k += 16) if (d[k] + d[k + 1] + d[k + 2] > 24) n++; lit = n / d.length * 16; }
       return { lit: +lit.toFixed(4), err: D.channels[0].error || null, ms: Math.round(performance.now() - t0) }; })()`).catch((e) => ({ err: e.message }))]);
     if (r.err) bad.push(id + ': ' + String(r.err).slice(0, 500));
     say(id, JSON.stringify(r));

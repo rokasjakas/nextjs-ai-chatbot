@@ -1,13 +1,14 @@
 // Renderer: layers -> effects -> blend composite -> mapping slices -> canvas + NDI readback.
 import { Program, FBO, createQuad, createTexture, FULLSCREEN_VS, deferCompile, pending } from './gl.js';
 import { perfEvent, pBegin, pEnd } from './perf.js';
-import { PRELUDE, GENERATOR_MAP, TEST_PATTERN, genHSB, genHSBList } from './generators.js';
+import { PRELUDE, GENERATOR_MAP, genHSB, genHSBList } from './generators.js';
 import { FX_PRELUDE } from './effects.js';
 import { lookActive, lookProgram, lookUniforms } from './look.js';
 import { SPECTRUM_BINS } from './audio.js';
 import { bandAudio } from './soundband.js';
 import { parseShaderParams } from './layers.js';
-import { buildSliceMesh, polyUniform, MAX_POLY } from './mapping.js';
+import { buildSliceMesh, polyUniform, MAX_POLY, sliceSize } from './mapping.js';
+import { TestCard } from './test-card.js';
 import { Swarm } from './particles.js';
 import { DigitalFace } from './dface.js';
 import { FaceShatter } from './face.js';
@@ -102,14 +103,14 @@ void main(){ vUv = aUv; vSt = aSt; gl_Position = vec4(aPos,0.0,1.0); }`;
 const MAP_FS = `#version 300 es
 precision highp float; in vec2 vUv; in vec2 vSt; out vec4 fragColor;
 uniform sampler2D uTex; uniform vec4 uFeather; uniform float uGamma, uBright, uContrast; uniform vec3 uRGB;
-uniform vec2 uPoly[32]; uniform int uPolyN; uniform float uPolyInv, uPolyFeather, uAspect;
+uniform vec2 uPoly[32]; uniform int uPolyN; uniform float uPolyInv, uPolyFeather, uAspect, uCard;
 float edge(float x, float w){ return w <= 0.0 ? 1.0 : clamp(x/w, 0.0, 1.0); }
 ${POLY_GLSL}
 void main(){
   float f = edge(vSt.x,uFeather.x)*edge(1.0-vSt.x,uFeather.y)*edge(1.0-vSt.y,uFeather.w)*edge(vSt.y,uFeather.z);
   f = pow(f*f*(3.0-2.0*f), uGamma*0.5);
   if(uPolyN >= 3) f *= polyMask(vUv);
-  vec3 c = texture(uTex, vUv).rgb;
+  vec3 c = texture(uTex, uCard > 0.5 ? vec2(vSt.x, 1.0 - vSt.y) : vUv).rgb;
   c = max((c - 0.5)*uContrast + 0.5, 0.0) * uRGB * uBright * f;
   float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233)))*43758.5453) - 0.5;
   fragColor = vec4(max(c + n/255.0, 0.0), 1.0); }`; // dither: 8-bit output without banding
@@ -173,7 +174,6 @@ export class Renderer {
     this.compP = new Program(gl, FULLSCREEN_VS, COMPOSITE_FS, 'composite');
     this.mapP = new Program(gl, MAP_VS, MAP_FS, 'map');
     this.maskP = new Program(gl, FULLSCREEN_VS, MASK_FS, 'mask');
-    this.testP = new Program(gl, FULLSCREEN_VS, TEST_PATTERN, 'test');
     this.xfadeP = new Program(gl, FULLSCREEN_VS, XFADE_FS, 'xfade');
     this.pvQ = 0.5; this.pvFps = 30; // preview pixel size (of the composition) and frame rate (0 = every frame)
     this.setHist = new WeakMap(); // global effects array -> its feedback history (live and preview sets each have one)
@@ -205,28 +205,47 @@ export class Renderer {
   }
 
   // composition size (layers, effects, mapping input). The output (after mapping: the canvas, the output window)
-  // can have its own size: setOutputSize(); null = the same as the composition.
+  // can have its own size per screen (screen.res; null = the same as the composition): syncOutputs().
   setSize(w, h) {
     if (w === this.w && h === this.h) return;
     this.w = w; this.h = h;
     const gl = this.gl;
     if (!this.accA) {
-      this.accA = new FBO(gl, w, h, this.hq); this.accB = new FBO(gl, w, h, this.hq); this.test = new FBO(gl, w, h, 'rgba8');
+      this.accA = new FBO(gl, w, h, this.hq); this.accB = new FBO(gl, w, h, this.hq);
       this.accC = new FBO(gl, w, h, this.hq); this.accD = new FBO(gl, w, h, this.hq); this.xf = new FBO(gl, w, h, this.hq);
     }
-    else { for (const f of [this.accA, this.accB, this.test, this.accC, this.accD, this.xf]) f.resize(w, h); }
-    this.setOutputSize(this._outReq?.w, this._outReq?.h);
+    else { for (const f of [this.accA, this.accB, this.accC, this.accD, this.xf]) f.resize(w, h); }
+    this.syncOutputs();
     this.resizeWork();
   }
-  setOutputSize(ow, oh) {
-    this._outReq = ow && oh ? { w: ow, h: oh } : null;
-    ow = ow || this.w; oh = oh || this.h;
-    if (this.out && ow === this.ow && oh === this.oh) return;
-    this.ow = ow; this.oh = oh;
-    if (!this.out) this.out = new FBO(this.gl, ow, oh, 'rgba8'); else this.out.resize(ow, oh);
-    // the canvas shows the output; it is also the scratch area for the previews, so never smaller than they need
-    this.canvas.width = ow; this.canvas.height = oh;
+  // the screens' pictures share the canvas, side by side (a gap between them): one stream serves every output window,
+  // each shows its own part. One screen = the whole canvas.
+  syncOutputs(mp = this.app.project?.mapping) {
+    if (!mp) return;
+    const gl = this.gl, max = this._maxSide ||= Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), 16384);
+    const size = (sc) => sc.res || { w: this.w, h: this.h };
+    const key = mp.screens.map((sc) => sc.id + ':' + size(sc).w + 'x' + size(sc).h).join('|');
+    if (key === this._outKey) return;
+    this._outKey = key; this.outs ||= new Map();
+    const many = mp.screens.length > 1, even = (v) => (many ? v + (v & 1) : v), wrap = Math.min(max, Math.max(8192, ...mp.screens.map((sc) => size(sc).w)));
+    let x = 0, y = 0, row = 0, W = 0, H = 0; const live = new Set();
+    for (const sc of mp.screens) {
+      const { w, h } = size(sc);
+      if (x && x + w > wrap) { x = 0; y += row + 8; row = 0; }
+      let o = this.outs.get(sc.id); if (!o) { o = { fbo: new FBO(gl, w, h, 'rgba8') }; this.outs.set(sc.id, o); }
+      o.fbo.resize(w, h); live.add(sc.id);
+      o.over = y + h > max;   // does not fit on the graphics card any more: stays black
+      if (o.over) { o.x = o.y = 0; o.w = w; o.h = h; continue; }
+      Object.assign(o, { x, y, w, h }); x += even(w) + 8; row = Math.max(row, even(h)); W = Math.max(W, x - 8); H = Math.max(H, y + row);
+    }
+    for (const [id, o] of this.outs) if (!live.has(id)) { o.fbo.dispose(); this.outs.delete(id); }
+    // the canvas shows the output; it is also the scratch area for the previews
+    if (this.canvas.width !== W) this.canvas.width = W;
+    if (this.canvas.height !== H) this.canvas.height = H;
+    this.app.onOutputs?.();
   }
+  // where a screen is on the canvas, in pixels from its top left corner
+  crop(id) { const o = this.outs?.get(id); return o && !o.over ? { x: o.x, y: o.y, w: o.w, h: o.h, W: this.canvas.width, H: this.canvas.height } : null; }
   get cw() { return this.canvas.width; }
   get ch() { return this.canvas.height; }
 
@@ -244,7 +263,7 @@ export class Renderer {
     this.sw = w; this.sh = h;
     for (const st of this.layerState.values()) {
       st.a.resize(w, h); st.b.resize(w, h);
-      for (const f of st.hist.values()) f.resize(w, h);
+      for (const f of st.hist.values()) f.resize?.(w, h);
       if (st.nodes) for (const ns of st.nodes.values()) { ns.fbo.resize(w, h); ns.hist?.resize(w, h); }
     }
   }
@@ -417,6 +436,7 @@ export class Renderer {
   render(state, a, m, dt, now) {
     const gl = this.gl;
     const { layers, master } = state;
+    this.syncOutputs(state.mapping);
     gl.disable(gl.BLEND);
     this._dt = dt;
 
@@ -512,53 +532,80 @@ export class Renderer {
     // 4. mapping
     const mk0 = pBegin('output mapping');
     let source = acc.tex;
-    if (state.mapping.testPattern) {
-      this.test.bind();
-      this.testP.use().f2('uRes', this.w, this.h).f1('uTime', now);
-      this.quad.draw();
-      source = this.test.tex;
+    // effects on the slices: on a copy, the composition itself stays as it is
+    const sfx = state.mapping.effects;
+    if (sfx.some((e) => e.enabled)) {
+      if (!this.accS) { this.accS = new FBO(gl, this.w, this.h, this.hq); this.accT = new FBO(gl, this.w, this.h, this.hq); }
+      this.accS.resize(this.w, this.h); this.accT.resize(this.w, this.h);
+      let hm = this.setHist.get(sfx); if (!hm) { hm = new Map(); this.setHist.set(sfx, hm); }
+      gl.disable(gl.BLEND);
+      this.drawCopyAlpha(acc.tex, this.accS);
+      const sw0 = this.sw, sh0 = this.sh; this.sw = this.w; this.sh = this.h; this._fxTop = true;
+      try { source = this.applyEffects(sfx, hm, this.accS, this.accT, a, m, now, this._uPs ||= new Float32Array(24))[0].tex; }
+      finally { this.sw = sw0; this.sh = sh0; this._fxTop = false; }
     }
+    const test = state.mapping.testPattern === true ? 'comp' : state.mapping.testPattern || '';
+    if (test) {
+      this.card ||= new TestCard(gl); this.card.begin(now);
+      if (test === 'comp') source = this.card.draw(this.quad, this.w, this.h, 'COMPOSITION');
+    } else if (this.card?.cards.size) this.card.dispose();
     this.updateMeshes(state.mapping);
-    this.out.clear(0, 0, 0, 1);
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE);
     const mb = master.brightness.evaluate(m) * master.fade.evaluate(m);
-    this.mapP.use().tex('uTex', 0, source);
-    for (const sl of state.mapping.slices) {
-      if (!sl.enabled) continue;
-      const mesh = this.meshes.get(sl.id);
-      if (!mesh) continue;
-      const rgb = sl.rgb || [1, 1, 1], mk = sl.mask && sl.mask.points && sl.mask.points.length >= 3 ? sl.mask : null;
-      this.mapP.f4('uFeather', sl.feather.l, sl.feather.r, sl.feather.t, sl.feather.b).f1('uGamma', sl.gamma).f1('uBright', sl.brightness * mb)
-        .f1('uContrast', sl.contrast ?? 1).f3('uRGB', rgb[0], rgb[1], rgb[2]).f1('uAspect', this.w / this.h)
-        .i1('uPolyN', mk ? Math.min(MAX_POLY, mk.points.length) : 0);
-      if (mk) this.mapP.v2('uPoly', polyUniform(mk.points)).f1('uPolyInv', mk.invert ? 1 : 0).f1('uPolyFeather', mk.feather || 0);
-      gl.bindVertexArray(mesh.vao);
-      gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
-    }
-    gl.bindVertexArray(null);
-    // output masks: black out (or keep only) polygons of the finished output
-    const masks = (state.mapping.masks || []).filter((k) => k.enabled && k.points.length >= 3);
-    if (masks.length) {
-      gl.blendFunc(gl.ZERO, gl.SRC_COLOR);
-      this.maskP.use().f2('uRes', this.ow, this.oh).f1('uAspect', this.ow / this.oh);
-      for (const k of masks) {
-        this.maskP.i1('uPolyN', Math.min(MAX_POLY, k.points.length)).v2('uPoly', polyUniform(k.points)).f1('uPolyInv', k.invert ? 1 : 0).f1('uPolyFeather', k.feather || 0);
-        this.quad.draw();
+    for (const sc of state.mapping.screens) {
+      const o = this.outs.get(sc.id);
+      if (o.over) continue;
+      if (test === 'slice') for (const sl of sc.slices) if (sl.enabled) (this._cardOf ||= new Map()).set(sl.id, this.card.draw(this.quad, ...sliceSize(sl, o.w, o.h), sl.name));
+      const whole = test === 'screen' && sc.enabled ? this.card.draw(this.quad, o.w, o.h, sc.name) : null;
+      o.fbo.clear(0, 0, 0, 1);
+      if (!sc.enabled) continue;
+      if (whole) { gl.disable(gl.BLEND); this.copyP.use().tex('uTex', 0, whole).f1('uFlip', 0); this.quad.draw(); continue; }
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE);
+      this.mapP.use().tex('uTex', 0, source);
+      for (const sl of sc.slices) {
+        if (!sl.enabled) continue;
+        const mesh = this.meshes.get(sl.id);
+        if (!mesh) continue;
+        if (test === 'slice') this.mapP.tex('uTex', 0, this._cardOf.get(sl.id));
+        this.mapP.f1('uCard', test === 'slice' ? 1 : 0);
+        const rgb = sl.rgb || [1, 1, 1], mk = sl.mask && sl.mask.points && sl.mask.points.length >= 3 ? sl.mask : null;
+        this.mapP.f4('uFeather', sl.feather.l, sl.feather.r, sl.feather.t, sl.feather.b).f1('uGamma', sl.gamma).f1('uBright', sl.brightness * mb * sc.brightness * sc.opacity)
+          .f1('uContrast', (sl.contrast ?? 1) * sc.contrast).f3('uRGB', rgb[0] * sc.rgb[0], rgb[1] * sc.rgb[1], rgb[2] * sc.rgb[2]).f1('uAspect', this.w / this.h)
+          .i1('uPolyN', mk ? Math.min(MAX_POLY, mk.points.length) : 0);
+        if (mk) this.mapP.v2('uPoly', polyUniform(mk.points)).f1('uPolyInv', mk.invert ? 1 : 0).f1('uPolyFeather', mk.feather || 0);
+        gl.bindVertexArray(mesh.vao);
+        gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
       }
+      gl.bindVertexArray(null);
+      // output masks: black out (or keep only) polygons of the finished output
+      const masks = sc.masks.filter((k) => k.enabled && k.points.length >= 3);
+      if (masks.length) {
+        gl.blendFunc(gl.ZERO, gl.SRC_COLOR);
+        this.maskP.use().f2('uRes', o.w, o.h).f1('uAspect', o.w / o.h);
+        for (const k of masks) {
+          this.maskP.i1('uPolyN', Math.min(MAX_POLY, k.points.length)).v2('uPoly', polyUniform(k.points)).f1('uPolyInv', k.invert ? 1 : 0).f1('uPolyFeather', k.feather || 0);
+          this.quad.draw();
+        }
+      }
+      gl.disable(gl.BLEND);
     }
-    gl.disable(gl.BLEND);
 
-    // 5. present
+    if (test) this.card.end();
+
+    // 5. present: every screen on its part of the canvas
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, this.ow, this.oh);
-    this.copyP.use().tex('uTex', 0, this.out.tex).f1('uFlip', 0);
-    this.quad.draw();
+    if (state.mapping.screens.length > 1) { gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); }
+    for (const o of this.outs.values()) {
+      if (o.over) continue;
+      gl.viewport(o.x, this.ch - o.y - o.h, o.w, o.h);
+      this.copyP.use().tex('uTex', 0, o.fbo.tex).f1('uFlip', 0);
+      this.quad.draw();
+    }
 
     pEnd(mk0);
     // 6. NDI
     const nk = pBegin('NDI send');
-    this.ndiStep(now);
+    if (this.ndi.enabled) state.mapping.screens.forEach((sc, i) => { if (sc.ndi && sc.enabled) this.ndiStep(now, sc.id, i); });
     pEnd(nk);
   }
 
@@ -663,7 +710,8 @@ export class Renderer {
       const empty = !dActive || !any;
       if (empty && !coming) continue;
       // layer effects
-      if (!empty) [dacc, dnext] = this.applyEffects(D.effects, ds.hist, dacc, dnext, a, m, now, uP);
+      this._fxPremul = true;   // (a layer's picture is premultiplied, a node's is not)
+      try { if (!empty) [dacc, dnext] = this.applyEffects(D.effects, ds.hist, dacc, dnext, a, m, now, uP); } finally { this._fxPremul = false; }
       if (!empty) ds.out = dacc; // this layer alone (its preview in the layer list)
       // layer onto the composition (full resolution; a layer with another aspect is fitted inside)
       this.sw = baseW; this.sh = baseH;
@@ -682,7 +730,8 @@ export class Renderer {
       this.sw = A.w; this.sh = A.h; // the composition size of this set (the preview can be smaller)
       let hm = this.setHist.get(mfx);
       if (!hm) { hm = new Map(); this.setHist.set(mfx, hm); }
-      [acc, accNext] = this.applyEffects(mfx, hm, acc, accNext, a, m, now, uP);
+      this._fxTop = true;
+      try { [acc, accNext] = this.applyEffects(mfx, hm, acc, accNext, a, m, now, uP); } finally { this._fxTop = false; }
       this.sw = baseW; this.sh = baseH;
     }
     return acc;
@@ -1299,7 +1348,7 @@ precision highp float; in vec2 vUv; out vec4 fragColor; uniform sampler2D uTex; 
     this.meshVersion = mapping.version;
     const gl = this.gl;
     const live = new Set();
-    for (const sl of mapping.slices) {
+    for (const sc of mapping.screens) for (const sl of sc.slices) {
       live.add(sl.id);
       let mesh = this.meshes.get(sl.id);
       if (!mesh) {
@@ -1323,8 +1372,13 @@ precision highp float; in vec2 vUv; out vec4 fragColor; uniform sampler2D uTex; 
   // ------------------------------------------------- NDI async readback
   ndiConfigure(opts) { Object.assign(this.ndi, opts); }
 
-  ndiStep(now) {
-    const n = this.ndi;
+  // one sender per screen: the first one has the size set in Settings, the others their own size
+  ndiStep(now, id, index) {
+    const o = this.outs.get(id); if (!o || o.over) return;
+    const all = this.ndiS ||= new Map();
+    for (const [k, v] of all) if (!this.outs.has(k)) { v.fbo?.dispose(); if (v.pbo) this.gl.deleteBuffer(v.pbo); all.delete(k); }
+    let n = all.get(id); if (!n) { n = { fbo: null, pbo: null, fence: null, busy: false, last: 0, buf: null, sent: 0 }; all.set(id, n); }
+    n.enabled = this.ndi.enabled; n.fps = this.ndi.fps; n.w = index ? o.w : this.ndi.w; n.h = index ? o.h : this.ndi.h;
     const native = window.resonanceNative;
     if (!n.enabled || !native) return;
     const gl = this.gl;
@@ -1346,7 +1400,7 @@ precision highp float; in vec2 vUv; out vec4 fragColor; uniform sampler2D uTex; 
       const { w, h } = n.pending;
       n.pending = null;
       n.busy = true;
-      native.ndi.sendFrame(w, h, n.fps, n.buf).then(() => { n.busy = false; n.sent++; });
+      native.ndi.sendFrame(w, h, n.fps, n.buf, id).then(() => { n.busy = false; n.sent++; });
     }
     // 3. start the next readback when due
     if (n.fence || now - n.last < 1 / n.fps - 0.004) return;
@@ -1354,7 +1408,7 @@ precision highp float; in vec2 vUv; out vec4 fragColor; uniform sampler2D uTex; 
     const w = n.w, h = n.h;
     if (!n.fbo) n.fbo = new FBO(gl, w, h, 'rgba8'); else n.fbo.resize(w, h);
     n.fbo.bind();
-    this.copyP.use().tex('uTex', 0, this.out.tex).f1('uFlip', 1); // top row first for NDI
+    this.copyP.use().tex('uTex', 0, o.fbo.tex).f1('uFlip', 1); // top row first for NDI
     this.quad.draw();
     if (!n.pbo) n.pbo = gl.createBuffer();
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, n.pbo);
