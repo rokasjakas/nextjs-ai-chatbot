@@ -1,4 +1,4 @@
-// Video generators, batch 6: glowing glass capsules stacked into an oval; molten two-colour glitch with changing scenes.
+// Video generators, batch 6: glowing glass capsules stacked into an oval; molten two-colour glitch with changing scenes; neon droplets.
 import { SND, VLIB } from './gen-video.js';
 const P = (key, label, min, max, value, extra = {}) => ({ key, label, min, max, value, ...extra });
 const OPT = (key, label, options, value = 0, sec) => ({ key, label, min: 0, max: options.length - 1, value, int: true, options: options.map((o, i) => [i, o]), ...(typeof sec === 'string' ? { sec } : sec || {}) });
@@ -123,5 +123,73 @@ void main(){
   c += c*0.35*exp(-age*7.0);                                                                                          // a new scene comes in a little brighter
   if(hash1(floor(uBeats*4.0)*1.3 + 0.1) < uP[21]*0.35) c *= 0.06;
   fragColor = vec4(clamp(c*uP[17], 0.0, 1.0), 1.0); }`,
+  },
+  {
+    id: 'v_droplets', name: 'Neon Droplets (rings that change colour)',
+    params: [
+      P('count', 'Droplets', 5, 90, 58, { int: true }), P('size', 'Droplet size', 0.3, 3, 1), P('vary', 'Different sizes', 0, 1, 0.6),
+      OPT('place', 'Where they gather', ['Left side and bottom', 'Everywhere', 'Rain down the glass', 'Circle', 'Row: bass left, highs right'], 0),
+      P('speed', 'Speed', 0, 4, 1), P('merge', 'Melt together', 0, 1, 0.5), P('wob', 'Uneven shape', 0, 2, 1),
+      P('stretch', 'Stretch towards the sides', 0, 3, 1), P('beams', 'Light beams at the sides', 0, 2, 1), P('dust', 'Small sparks', 0, 2, 0.4),
+      OPT('cyc', 'Colours go round', ['By time (speed below)', 'Every 4 beats', 'Every 8 beats', 'Every 16 beats', 'A step on every kick', 'Stay on one colour'], 2), P('cspeed', 'Colour speed', 0, 4, 1), P('phase', 'Colour (start)', 0, 1, 0), P('mix', 'Droplets differ in colour', 0, 1, 0.3),
+      P('open', 'Open into rings', 0, 2, 1), P('line', 'Ring thickness', 0.2, 3, 1), P('glow', 'Glow', 0, 3, 1), P('sat', 'Colour amount', 0, 1, 0.92), P('bright', 'Brightness', 0, 2, 1),
+      OPT('band', 'Reacts to', SND, 5, { sec: 'Sound' }), P('react', 'Droplets swell with the sound', 0, 2, 0.7, { sec: 'Sound' }), P('spec', 'Each follows its own frequency', 0, 2, 0.8, { sec: 'Sound' }), P('breact', 'Beams with the sound', 0, 2, 1, { sec: 'Sound' }),
+    ],
+    frag: VLIB + `
+void main(){
+  vec2 p = centered(); float asp = uRes.x/uRes.y, px = PX(), t = uTime*uP[4], snd = bandSel(uP[19]);
+  int place = int(uP[3] + 0.5), cyc = int(uP[10] + 0.5);
+  float ph = cyc == 0 ? uTime*0.28*uP[11] : cyc == 1 ? uBeats/4.0 : cyc == 2 ? uBeats/8.0 : cyc == 3 ? uBeats/16.0 : cyc == 4 ? (uKickN - uKick)*0.13 : 0.0; ph += uP[12];
+  // droplets are never quite round
+  vec2 q = p + (vec2(noise(p*8.0 + vec2(0, t*0.3)), noise(p*8.0 + vec2(9.0, -t*0.3))) - 0.5)*0.03*uP[6] + (vec2(noise(p*17.0 + 3.0), noise(p*17.0 + 21.0)) - 0.5)*0.012*uP[6];
+  float F = 0.0, G = 0.0, H = 0.0, W = 1e-4, halo = 0.0, B = 0.0; int N = int(uP[0] + 0.5);
+  for(int i = 0; i < 90; i++){
+    if(i >= N) break;
+    float id = float(i), T = 0.10 + 0.13*hash1(id*1.7 + 0.3), a = t*T + hash1(id*3.1)*9.0, k = floor(a), f = a - k;
+    vec4 h = vec4(hash1(id*7.13 + k*3.77), hash1(id*2.91 + k*5.13 + 0.7), hash1(id*5.37 + k*1.91 + 0.2), hash1(id*9.71 + k*2.33 + 0.5));
+    vec2 c; float grp = hash1(id*6.6 + 0.9), sz = 1.0;
+    if(place == 0){
+      if(grp < 0.34){ c = vec2(-0.78 + 0.2*h.x*h.x, h.y*1.5 - 0.85); sz = 1.35; }                         // the column on the left
+      else if(grp < 0.62){ c = vec2(-0.8 + 1.45*h.x*h.x, -0.62 - 0.17*h.y); sz = 1.35 - 0.4*h.x; }        // the row at the bottom
+      else { c = vec2(h.x*1.35 - 0.62, h.y*1.45 - 0.72); c.y = mix(c.y, -0.7, 0.55*clamp(c.x + 0.2, 0.0, 1.0)); sz = 0.8; }
+      c.x *= asp; c += vec2(0.07*(h.z - 0.5), 0.16*(h.w - 0.5))*(f - 0.5)*2.0;
+    }
+    else if(place == 1) c = vec2((h.x*2.0 - 1.0)*asp*0.95, h.y*1.9 - 0.95) + (vec2(h.z, h.w) - 0.5)*0.4*(f - 0.5);
+    else if(place == 2){ float fall = f*f*(3.0 - 2.0*f); c = vec2((h.x*2.0 - 1.0)*asp*0.95 + sin(f*9.0 + h.w*6.0)*0.015, 1.05 - 2.2*(0.35*h.y + 0.75*fall)); }
+    else if(place == 3){ float an = h.x*TAU + (f - 0.5)*0.6; c = vec2(cos(an), sin(an))*(0.62 + 0.16*(h.y - 0.5)); }
+    else { float u = (id + 0.5)/float(N); c = vec2((u*2.0 - 1.0)*asp*0.92, -0.75 + spec(u*0.75)*1.4 + (h.y - 0.5)*0.12); sz = 1.3; }
+    float life = smoothstep(0.0, 0.22, f)*smoothstep(1.0, 0.8, f), big = mix(0.6, 0.18 + 1.25*h.z*h.z*h.z + 0.35*h.z, uP[2]);
+    float r = 0.056*uP[1]*sz*big*(1.0 + snd*uP[20]*0.45*(0.4 + h.w))*(1.0 + spec(0.02 + 0.6*grp)*uP[21]*0.7);
+    vec2 d = q - c; float side = smoothstep(0.35, 0.95, abs(c.x)/asp); if(dot(d, d) > 0.35) continue;
+    d.x /= 1.0 + side*uP[7]*0.8*step(d.x*c.x, 0.0) + side*uP[7]*0.35;
+    float an = (h.w - 0.5)*1.6*(1.0 - side); d = rot(an)*d; d.x *= 0.72 + 0.5*h.y;                              // slightly oval, each its own way
+    float s = 1.0/max(r, 1e-3), e = dot(d, d)*s*s, amp = life*(0.72 + 0.75*smoothstep(0.15, 0.9, big*sz));
+    float g = amp*exp(-e*mix(2.3, 1.2, uP[5])); vec2 o = d - vec2(cos(h.w*TAU), sin(h.w*TAU))*r*0.32*h.x; float gi = amp*exp(-dot(o, o)*s*s*mix(2.3, 1.2, uP[5]));
+    F += g; G += gi; W += g; H += g*(h.y - 0.5); halo += life*exp(-sqrt(e)*1.7)*min(1.0, r*16.0);
+  }
+  // beams: a droplet at the side, pulled out to the edge of the picture
+  for(int i = 0; i < 7; i++){
+    float id = float(i) + 50.0, a = t*(0.35 + 0.3*hash1(id)) + hash1(id*2.2)*5.0, k = floor(a), f = a - k; vec4 h = vec4(hash1(id*3.3 + k*1.7), hash1(id*5.9 + k*2.9), hash1(id*8.1 + k*4.3), hash1(id*1.3 + k*6.1));
+    if(h.x > 0.5*uP[8]*(0.75 + snd*uP[22]*0.9)) continue;
+    float sg = h.y < 0.4 ? -1.0 : 1.0, y = place == 0 ? -0.72 + 1.0*h.z*h.z*1.1 : h.z*1.7 - 0.85, x0 = asp*(0.68 + 0.2*h.w), r = mix(0.007, 0.045, h.w*h.w)*uP[1];
+    float grow = smoothstep(0.0, 0.1, f), life = smoothstep(1.0, 0.65, f)*grow, xs = p.x*sg; vec2 d = vec2(min(xs - mix(asp, x0, grow), 0.0), mix(p.y, q.y, 0.12) - y); float e = dot(d, d)/(r*r), g = 1.35*life*exp(-e);
+    F += g; G += 1.35*life*exp(-dot(d + vec2(0, r*0.25), d + vec2(0, r*0.25))/(r*r)); W += g; H += g*(h.w - 0.5); halo += life*exp(-abs(d.y)/r*0.9 + min(d.x, 0.0)/r)*0.8; B += g;
+  }
+  H = H/W*uP[13]*0.35; float c = fract(ph + H), w = max(fwidth(F), 1e-4);
+  // the round of colours: blue and full, green and open, yellow and red thin rings, back to blue
+  float open = smoothstep(0.16, 0.42, c)*smoothstep(1.0, 0.86, c), thin = smoothstep(0.35, 0.8, c)*smoothstep(1.0, 0.9, c);
+  float soft = mix(0.22, 0.03, smoothstep(0.05, 0.4, c)*smoothstep(1.0, 0.88, c)), out_ = smoothstep(0.42 - soft, 0.42 + soft + w, F);
+  float th = mix(1.75, mix(0.86, 0.6, thin), open*min(uP[14], 1.0)) - max(uP[14] - 1.0, 0.0)*0.12; th = 0.42 + (th - 0.42)*mix(1.0, uP[15], open);
+  float hole = smoothstep(th - 0.02, th + 0.05 + w, G)*open*min(uP[14]*1.5, 1.0), body = out_*(1.0 - hole);
+  float ring2 = smoothstep(0.10 + w, 0.0, abs(G - th - 0.38))*thin*hole*0.55;                                     // thin rings show a second one inside
+  float hue = 0.69 - c - 0.17*smoothstep(0.5, 1.35, F)*(1.0 - open*0.6);
+  vec3 col = hsv(fract(hue), uP[17], 1.0), deep = hsv(fract(0.69 - c - 0.07), uP[17], 1.0), sum;
+  float shade = 0.5 + 0.45*smoothstep(0.42, 0.95, F); sum = col*body*shade + deep*ring2 + mix(col, vec3(1), 0.55)*body*smoothstep(0.95, 1.7, F)*0.45;
+  sum += deep*min(halo, 1.6)*0.16*uP[16]*(1.0 - 0.5*body) + deep*exp(-abs(F - 0.42)*9.0)*step(0.02, F)*0.16*uP[16];
+  // small sparks: short dashes that blink for a moment
+  vec2 cell = floor(vec2(p.x, p.y)*vec2(16.0, 26.0)), fr = fract(vec2(p.x, p.y)*vec2(16.0, 26.0)); float tk = floor(t*4.0 + hash(cell)*4.0), hh = hash(cell + tk*1.37);
+  if(hh < 0.022*uP[9]){ vec2 at = vec2(0.3 + 0.4*hash(cell + 3.0), 0.3 + 0.4*hash(cell + 5.0)), d = abs(fr - at)/vec2(16.0, 26.0); sum += hsv(fract(deep.r*0.3 + hash(cell + 8.0)*0.25 + 0.2), 0.7, 0.55)*smoothstep(px*1.5, 0.0, d.y - 0.0012)*smoothstep(px*1.5, 0.0, d.x - 0.003 - 0.009*hash(cell + 6.0)); }
+  sum *= uP[18]*(1.0 + snd*0.25); sum += (hash(gl_FragCoord.xy + fract(uTime)) - 0.5)/255.0;
+  fragColor = vec4(clamp(sum, 0.0, 1.0), 1.0); }`,
   },
 ];
