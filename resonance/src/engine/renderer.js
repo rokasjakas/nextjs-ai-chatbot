@@ -38,6 +38,21 @@ void main(){ vec2 uv = vUv; float r = uMediaAspect/uCompAspect;
   if(uv.x<0.0||uv.x>1.0||uv.y<0.0||uv.y>1.0){ fragColor = vec4(0); return; }
   fragColor = texture(uTex, uv); }`;
 
+// a patch node inside slices (straight alpha, nothing outside of them)
+const PLACE_FS = `#version 300 es
+precision highp float; in vec2 vUv; out vec4 fragColor;
+uniform sampler2D uTex; uniform int uN, uGroup, uFill; uniform vec4 uArea[64], uAll; uniform vec2 uPx; uniform float uAsp, uPic;
+void main(){
+  int hit = -1;
+  for(int i = 0; i < 64; i++){ if(i >= uN) break; vec4 r = uArea[i];
+    if(all(greaterThanEqual(vUv, r.xy)) && all(lessThan(vUv, r.zw))){ hit = i; break; }
+    if(hit < 0 && all(greaterThanEqual(vUv, r.xy - uPx)) && all(lessThan(vUv, r.zw + uPx))) hit = i; }
+  if(hit < 0){ fragColor = vec4(0); return; }
+  vec4 r = uGroup > 0 ? uAll : uArea[hit];
+  vec2 q = clamp((vUv - r.xy)/(r.zw - r.xy), 0.0, 1.0) - 0.5; float asp = uAsp*(r.z - r.x)/(r.w - r.y);
+  vec2 e = uFill == 2 ? vec2(1) : ((uPic < asp) != (uFill == 1) ? vec2(uPic/asp, 1.0) : vec2(1.0, asp/uPic));
+  q = q/e + 0.5;
+  fragColor = any(lessThan(q, vec2(0))) || any(greaterThan(q, vec2(1))) ? vec4(0) : texture(uTex, q); }`;
 const COMPOSITE_FS = `#version 300 es
 precision highp float; in vec2 vUv; out vec4 fragColor;
 uniform sampler2D uBase, uLayer; uniform float uOpacity, uAspect, uLAsp, uPremul, uKey, uTrans; uniform int uMode, uTMode; uniform vec4 uXf;
@@ -340,7 +355,7 @@ export class Renderer {
     if (st) {
       st.a.dispose(); st.b.dispose();
       for (const f of st.hist.values()) f.dispose();
-      if (st.nodes) for (const ns of st.nodes.values()) { ns.fbo.dispose(); ns.hist?.dispose(); ns.ring?.dispose(); ns.stage?.dispose(); ns.ovl?.dispose(); ns.foam?.dispose(); ns.swarm?.dispose(); ns.face?.dispose(); ns.dface?.dispose(); ns.fluid?.dispose(); ns.body?.dispose(); ns.hand?.dispose(); disposeCustom(ns); this.stopCamera(ns); }
+      if (st.nodes) for (const ns of st.nodes.values()) { ns.fbo.dispose(); ns.pic?.dispose(); ns.hist?.dispose(); ns.ring?.dispose(); ns.stage?.dispose(); ns.ovl?.dispose(); ns.foam?.dispose(); ns.swarm?.dispose(); ns.face?.dispose(); ns.dface?.dispose(); ns.fluid?.dispose(); ns.body?.dispose(); ns.hand?.dispose(); disposeCustom(ns); this.stopCamera(ns); }
       if (st.tex) this.gl.deleteTexture(st.tex);
       if (st.swarm) st.swarm.dispose();
       if (st.face) st.face.dispose();
@@ -734,6 +749,8 @@ export class Renderer {
         if (ar && !L.res) { this.sw = ar.w; this.sh = ar.h; }
         const nAsp = L.res ? L.res.w / L.res.h : ar ? ar.w / ar.h : 0;
         const pk = pBegin(chanLabel(D, L));
+        // (for the patch nodes with slices of their own; k = how much a stretched show squeezes the picture)
+        this._fitIn = { off: !!ar, ca: squeezed ? 1 : A.w / A.h, la: squeezed ? 1 : lw === this.sw && lh === this.sh ? lw / lh : this.sw / this.sh, k: squeezed ? (A.w / A.h) / (lw / lh) : 1 };
         const src = this.renderChannel(L, a, m, dt, now, gspeed, dActive && L.visible && op > 0.001 && !(ar && !ar.rects.length), uP);
         pEnd(pk);
         this.sw = lw; this.sh = lh;
@@ -1170,88 +1187,13 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
       const inputs = n.inputNames;
       let ns = st.nodes.get(n.id);
       if (!ns) { ns = { fbo: new FBO(gl, this.sw, this.sh), hist: null }; st.nodes.set(n.id, ns); }
-      ns.fbo.resize(this.sw, this.sh); ns.hist?.resize(this.sw, this.sh);
-      const fl = n.fader !== null && P.faders[n.fader] ? P.faders[n.fader].live : 1;
-      if (fl <= 0.001) { ns.fbo.clear(0, 0, 0, 0); continue; } // fader down: the node costs nothing
-      // the node listens to its own part of the sound
-      let a = a0, m = m0;
-      if (n.sound?.on) [a, m] = bandAudio(this.app.audio, ns, n.sound, a0, m0, this._dt || 1 / 60);
-      if (def.particles) {
-        const prm = {};
-        for (const d of def.params) prm[d.key] = P.paramValue(n, d.key, m);
-        this.gfxPrm(def.params, (k) => n.params[k], prm);
-        const err = this.particleStep(def.genId, ns, prm, 1, ns.fbo, a, this._dt || 1 / 60, layer.time, n.params, m);
-        if (err) (layer.nodeErrors ||= {})[n.id] = err;
-        else { this.applyColors(ns.fbo, n.params, m, this._colDone); this.applyLook(ns.fbo, (k) => n.params[k] && P.paramValue(n, k, m), layer.time, a); }
-        if (n.params.bgAlpha?.value >= 0.5) this.keyBlackFbo(ns.fbo);
-        if (fl < 0.999) this.scaleFbo(ns.fbo, fl);
-        continue;
-      }
-      let p;
-      try { p = this.getProgram('node:' + def.type, () => def.fs); } catch (e) { (layer.nodeErrors ||= {})[n.id] = e.message; continue; }
-      if (!p) continue;
-      uP.fill(0);
-      def.params.forEach((d, i) => { if (i < 24) uP[i] = P.paramValue(n, d.key, m); });
-      const gbN = this.gfxSubst(def.params, (k) => n.params[k], uP);
-      let camTex = null;
-      if (def.camera) {
-        camTex = this.cameraFrame(ns, Math.round(uP[0]) - 1, layer, n.id);
-        uP[15] = ns.cam?.aspect || 0;
-      }
-      uC.fill(0);
-      def.colors.forEach(([k], i) => { const c = hexToRgb(n.colors[k]); uC[i * 3] = c[0]; uC[i * 3 + 1] = c[1]; uC[i * 3 + 2] = c[2]; });
-      ns.fbo.bind();
-      gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-      const col = def.fx ? genHSB(n.params, m, this._hsb || (this._hsb = [1, 1])) : [1, 1];
-      p.use().f2('uRes', this.sw, this.sh).f1('uTime', layer.time).fv('uP', uP).fv('uGB', gbN).f2('uCol', col[0], col[1]).v3('uC', uC).tex('uSpec', 8, this.specTex).tex('uWave', 9, this.waveTex);
-      this.setAudioUniforms(p, a);
-      p.i1('uCount', inputs.length);
-      // bind every input slot (unused ones to black) so no stale texture is ever sampled
-      const slots = def.fx ? 1 : def.multi ? 8 : inputs.length;
-      let in0 = this.blackTex;
-      for (let i = 0; i < slots; i++) {
-        const l = i < inputs.length && P.linkTo(n.id, 'in' + i);
-        const src = l && st.nodes.get(l.from);
-        const t = src ? src.fbo.tex : this.blackTex;
-        if (i === 0) in0 = t;
-        if (def.fx) p.tex('uTex', 0, t); else p.tex('uIn' + i, i, t);
-      }
-      if (def.camera) p.tex('uIn0', 0, camTex || this.blackTex);
-      if (def.feedback) {
-        if (!ns.hist) ns.hist = new FBO(gl, this.sw, this.sh);
-        p.tex('uPrev', 10, ns.hist.tex);
-      } else if (def.fx) p.tex('uPrev', 10, this.blackTex);
-      if (def.overlay) {
-        if (!ns.ovl) ns.ovl = new CanvasLayer(gl);
-        const tx = {}; for (const t of def.texts || []) tx[t.key] = t.value;
-        ns.ovl.draw(def, this.sw, this.sh, uP, tx, layer.time, a);
-        ns.fbo.bind(); p.use(); p.tex('uOvl', 12, ns.ovl.tex);
-      }
-      if (def.frames) {
-        if (!ns.ring) ns.ring = new FrameRing(gl, this.sw, this.sh);
-        ns.ring.resize(this.sw, this.sh);
-        ns.ring.push(in0, (t, tg) => this.drawCopyAlpha(t, tg));
-        ns.fbo.bind(); p.use();
-        ns.ring.bind(p, 11);
-      }
-      if (def.stage) {
-        if (!ns.stage) ns.stage = def.stage(gl);
-        ns.stage.run(this, in0, uP, a, this._dt || 1 / 60, col);
-        ns.fbo.bind(); p.use().tex('uTex', 0, in0).tex('uPrev', 10, this.blackTex); ns.stage.bind(p);
-      }
-      if (def.ownCol) p.v2('uCK', this.colorK(def.params, (k) => n.params[k], m));
-      this.quad.draw();
-      if (def.genFrag) { this.applyGenColors(ns.fbo, n.params, m, def.ownCol); this.applyLook(ns.fbo, (k) => n.params[k] && P.paramValue(n, k, m), layer.time, a); if (n.params.bgAlpha?.value >= 0.5) this.keyBlackFbo(ns.fbo); }
-      if (def.feedback) this.drawCopyAlpha(ns.fbo.tex, ns.hist);
-      if (def.fx) {   // effect node opacity: mix the untouched input back in
-        const w = Math.max(0, Math.min(1, P.paramValue(n, 'fxOpacity', m)));
-        if (w < 0.999) {
-          gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, 1 - w); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
-          this.drawCopyAlpha(in0, ns.fbo);
-          gl.disable(gl.BLEND);
-        }
-      }
-      if (fl < 0.999) this.scaleFbo(ns.fbo, fl);
+      // a node put into slices: a source is drawn at the size of the slice (or the group), a node with inputs as usual; then it is placed into them
+      const ar = n.fit && !this._fitIn.off ? fitAreas(n.fit, this.app.project?.mapping, this._fitIn.ca, this._fitIn.la, this.sw, this.sh) : null;
+      const W = this.sw, H = this.sh, off = ar && !ar.rects.length;
+      if (!ar) { ns.pic?.dispose(); ns.pic = null; }
+      else { ns.pic ||= new FBO(gl, W, H); ns.pic.resize(W, H); if (off) { ns.pic.clear(0, 0, 0, 0); continue; } if (!inputs.length || def.camera) { this.sw = ar.w; this.sh = ar.h; } }
+      try { this.patchNode(layer, st, n, ns, inputs, a0, m0, uP, uC); if (ar) this.placeNode(ns, ar, W, H); }
+      finally { this.sw = W; this.sh = H; }
     }
     if (pk) { pEnd(pk); pk = null; }
     // blend mode per Output input = blend of the patch fader of the node feeding it (or of a node further up)
@@ -1272,7 +1214,7 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
     if (!outP) {
       const l = P.linkTo(out.id, 'in' + oneIn);
       const src = l && st.nodes.get(l.from);
-      if (src) this.drawCopyAlpha(src.fbo.tex, st.a);
+      if (src) this.drawCopyAlpha((src.pic || src.fbo).tex, st.a);
       else st.a.clear(0, 0, 0, 0);
     } else {
       // several inputs into Output: layer them (first = bottom)
@@ -1285,13 +1227,108 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
       for (let i = 0; i < 8; i++) {
         const l = i < out.inputCount && P.linkTo(out.id, 'in' + i);
         const src = l && st.nodes.get(l.from);
-        p.tex('uIn' + i, i, src ? src.fbo.tex : this.blackTex);
+        p.tex('uIn' + i, i, src ? (src.pic || src.fbo).tex : this.blackTex);
       }
       this.quad.draw();
     }
-    for (const [id, ns] of st.nodes) if (!P.nodes.has(id)) { ns.fbo.dispose(); ns.hist?.dispose(); ns.ring?.dispose(); ns.stage?.dispose(); ns.ovl?.dispose(); ns.foam?.dispose(); ns.swarm?.dispose(); ns.face?.dispose(); ns.dface?.dispose(); ns.fluid?.dispose(); ns.body?.dispose(); ns.hand?.dispose(); disposeCustom(ns); this.stopCamera(ns); st.nodes.delete(id); }
+    for (const [id, ns] of st.nodes) if (!P.nodes.has(id)) { ns.fbo.dispose(); ns.pic?.dispose(); ns.hist?.dispose(); ns.ring?.dispose(); ns.stage?.dispose(); ns.ovl?.dispose(); ns.foam?.dispose(); ns.swarm?.dispose(); ns.face?.dispose(); ns.dface?.dispose(); ns.fluid?.dispose(); ns.body?.dispose(); ns.hand?.dispose(); disposeCustom(ns); this.stopCamera(ns); st.nodes.delete(id); }
     if (layer.patchPreviews) this.drawPatchPreviews(layer, st, layer.patchPreviews);
     else if (layer.compPreviews) this.drawPatchPreviews(layer, st, layer.compPreviews);
+  }
+
+  // the picture of a patch node: inside its slices (ns.pic) or as it was drawn
+  placeNode(ns, ar, W, H) {
+    const p = this.getProgram('node:place', () => PLACE_FS), v = this._areaV || (this._areaV = new Float32Array(MAX_AREAS * 4)); ar.rects.forEach((r, i) => v.set(r, i * 4));
+    this.gl.disable(this.gl.BLEND); ns.pic.bind();
+    p.use().tex('uTex', 0, ns.fbo.tex).i1('uN', ar.rects.length).i1('uGroup', ar.group ? 1 : 0).i1('uFill', ar.size).f4('uAll', ...ar.all).f2('uPx', 0.51 / W, 0.51 / H).f1('uAsp', W / H * this._fitIn.k).f1('uPic', this.sw / this.sh * (this.sw === W && this.sh === H ? this._fitIn.k : 1));
+    const l = p.u('uArea[0]') || p.u('uArea'); if (l) this.gl.uniform4fv(l, v);
+    this.quad.draw();
+  }
+  // one image node of a patch, into ns.fbo
+  patchNode(layer, st, n, ns, inputs, a0, m0, uP, uC) {
+    const gl = this.gl, P = layer.patch, def = n.def;
+    ns.fbo.resize(this.sw, this.sh); ns.hist?.resize(this.sw, this.sh);
+    const fl = n.fader !== null && P.faders[n.fader] ? P.faders[n.fader].live : 1;
+    if (fl <= 0.001) { ns.fbo.clear(0, 0, 0, 0); return; } // fader down: the node costs nothing
+    // the node listens to its own part of the sound
+    let a = a0, m = m0;
+    if (n.sound?.on) [a, m] = bandAudio(this.app.audio, ns, n.sound, a0, m0, this._dt || 1 / 60);
+    if (def.particles) {
+      const prm = {};
+      for (const d of def.params) prm[d.key] = P.paramValue(n, d.key, m);
+      this.gfxPrm(def.params, (k) => n.params[k], prm);
+      const err = this.particleStep(def.genId, ns, prm, 1, ns.fbo, a, this._dt || 1 / 60, layer.time, n.params, m);
+      if (err) (layer.nodeErrors ||= {})[n.id] = err;
+      else { this.applyColors(ns.fbo, n.params, m, this._colDone); this.applyLook(ns.fbo, (k) => n.params[k] && P.paramValue(n, k, m), layer.time, a); }
+      if (n.params.bgAlpha?.value >= 0.5) this.keyBlackFbo(ns.fbo);
+      if (fl < 0.999) this.scaleFbo(ns.fbo, fl);
+      return;
+    }
+    let p;
+    try { p = this.getProgram('node:' + def.type, () => def.fs); } catch (e) { (layer.nodeErrors ||= {})[n.id] = e.message; return; }
+    if (!p) return;
+    uP.fill(0);
+    def.params.forEach((d, i) => { if (i < 24) uP[i] = P.paramValue(n, d.key, m); });
+    const gbN = this.gfxSubst(def.params, (k) => n.params[k], uP);
+    let camTex = null;
+    if (def.camera) {
+      camTex = this.cameraFrame(ns, Math.round(uP[0]) - 1, layer, n.id);
+      uP[15] = ns.cam?.aspect || 0;
+    }
+    uC.fill(0);
+    def.colors.forEach(([k], i) => { const c = hexToRgb(n.colors[k]); uC[i * 3] = c[0]; uC[i * 3 + 1] = c[1]; uC[i * 3 + 2] = c[2]; });
+    ns.fbo.bind();
+    gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    const col = def.fx ? genHSB(n.params, m, this._hsb || (this._hsb = [1, 1])) : [1, 1];
+    p.use().f2('uRes', this.sw, this.sh).f1('uTime', layer.time).fv('uP', uP).fv('uGB', gbN).f2('uCol', col[0], col[1]).v3('uC', uC).tex('uSpec', 8, this.specTex).tex('uWave', 9, this.waveTex);
+    this.setAudioUniforms(p, a);
+    p.i1('uCount', inputs.length);
+    // bind every input slot (unused ones to black) so no stale texture is ever sampled
+    const slots = def.fx ? 1 : def.multi ? 8 : inputs.length;
+    let in0 = this.blackTex;
+    for (let i = 0; i < slots; i++) {
+      const l = i < inputs.length && P.linkTo(n.id, 'in' + i);
+      const src = l && st.nodes.get(l.from);
+      const t = src ? (src.pic || src.fbo).tex : this.blackTex;
+      if (i === 0) in0 = t;
+      if (def.fx) p.tex('uTex', 0, t); else p.tex('uIn' + i, i, t);
+    }
+    if (def.camera) p.tex('uIn0', 0, camTex || this.blackTex);
+    if (def.feedback) {
+      if (!ns.hist) ns.hist = new FBO(gl, this.sw, this.sh);
+      p.tex('uPrev', 10, ns.hist.tex);
+    } else if (def.fx) p.tex('uPrev', 10, this.blackTex);
+    if (def.overlay) {
+      if (!ns.ovl) ns.ovl = new CanvasLayer(gl);
+      const tx = {}; for (const t of def.texts || []) tx[t.key] = t.value;
+      ns.ovl.draw(def, this.sw, this.sh, uP, tx, layer.time, a);
+      ns.fbo.bind(); p.use(); p.tex('uOvl', 12, ns.ovl.tex);
+    }
+    if (def.frames) {
+      if (!ns.ring) ns.ring = new FrameRing(gl, this.sw, this.sh);
+      ns.ring.resize(this.sw, this.sh);
+      ns.ring.push(in0, (t, tg) => this.drawCopyAlpha(t, tg));
+      ns.fbo.bind(); p.use();
+      ns.ring.bind(p, 11);
+    }
+    if (def.stage) {
+      if (!ns.stage) ns.stage = def.stage(gl);
+      ns.stage.run(this, in0, uP, a, this._dt || 1 / 60, col);
+      ns.fbo.bind(); p.use().tex('uTex', 0, in0).tex('uPrev', 10, this.blackTex); ns.stage.bind(p);
+    }
+    if (def.ownCol) p.v2('uCK', this.colorK(def.params, (k) => n.params[k], m));
+    this.quad.draw();
+    if (def.genFrag) { this.applyGenColors(ns.fbo, n.params, m, def.ownCol); this.applyLook(ns.fbo, (k) => n.params[k] && P.paramValue(n, k, m), layer.time, a); if (n.params.bgAlpha?.value >= 0.5) this.keyBlackFbo(ns.fbo); }
+    if (def.feedback) this.drawCopyAlpha(ns.fbo.tex, ns.hist);
+    if (def.fx) {   // effect node opacity: mix the untouched input back in
+      const w = Math.max(0, Math.min(1, P.paramValue(n, 'fxOpacity', m)));
+      if (w < 0.999) {
+        gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, 1 - w); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
+        this.drawCopyAlpha(in0, ns.fbo);
+        gl.disable(gl.BLEND);
+      }
+    }
+    if (fl < 0.999) this.scaleFbo(ns.fbo, fl);
   }
 
   // camera node: open the n-th video input once, then upload its newest frame every render
@@ -1351,7 +1388,7 @@ void main(){ vec4 c = texture(uTex, vUv); float mx = max(c.r, max(c.g, c.b)); fr
     for (let k = 0; k < max; k++) {
       const [id, cv] = list[k];
       const node = layer.patch.nodes.get(id);
-      const tex = node && node.type === 'output' ? st.a.tex : st.nodes.get(id)?.fbo.tex;
+      const tex = node && node.type === 'output' ? st.a.tex : (st.nodes.get(id)?.pic || st.nodes.get(id)?.fbo)?.tex;
       if (!tex) continue;
       const cx = (k % cols) * pw, cy = Math.floor(k / cols) * ph;
       gl.viewport(cx, cy, pw, ph);

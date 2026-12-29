@@ -5,6 +5,7 @@ import { makeParams, paramsToJSON, disposeParams, Param, SOUND_PARTS } from './p
 const PARTS2 = SOUND_PARTS.filter(([k]) => !['kick', 'snare', 'hat', 'bassline', 'melody', 'vocal'].includes(k));
 import { PRELUDE, GENERATORS } from './generators.js';
 import { LOOK_PARAMS } from './look.js';
+import { fitFrom } from './slice-fit.js';
 import { EFFECTS, FX_PRELUDE } from './effects.js';
 
 const P = (key, label, min, max, value, extra = {}) => ({ key, label, min, max, value, ...extra });
@@ -415,6 +416,7 @@ export class PatchNode {
     this.out = 0;
     this.fader = Number.isInteger(saved.fader) ? saved.fader : null; // which of the patch's 8 faders scales this node
     this.sound = saved.sound ? { ...saved.sound } : null;              // own part of the sound (soundband.js)
+    this.fit = def.kind === 'image' && def.type !== 'output' ? fitFrom(saved.fit) : null;   // the slices it is drawn in (slice-fit.js)
   }
   get label() { return this.def.label; }
   // input names (multi-input nodes can grow)
@@ -428,6 +430,7 @@ export class PatchNode {
     if (this.def.multi) j.inputs = this.inputCount;
     if (this.fader !== null) j.fader = this.fader;
     if (this.sound) j.sound = { ...this.sound };
+    if (this.fit) j.fit = JSON.parse(JSON.stringify(this.fit));
     return j;
   }
   dispose() { disposeParams(this.params); }

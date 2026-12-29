@@ -64,7 +64,7 @@ export function openPopover(anchor, build) {
   if (y + ph > window.innerHeight - 8) y = r.top - ph - 4;
   popover.style.left = x + 'px';
   popover.style.top = Math.max(8, y) + 'px';
-  const onDown = (e) => { if (!popover.contains(e.target) && e.target !== anchor) closePopover(); };
+  const onDown = (e) => { if (!popover.contains(e.target) && e.target !== anchor && !e.target.closest?.('.dd-menu')) closePopover(); };
   setTimeout(() => document.addEventListener('pointerdown', onDown), 0);
   popCleanup = () => document.removeEventListener('pointerdown', onDown);
 }

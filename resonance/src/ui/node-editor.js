@@ -240,6 +240,27 @@ export class NodeEditor {
     this.sync(true);
   }
 
+  // the gear of a node: which slices it is drawn in. On Output = the whole patch.
+  gearEl(n) {
+    if (n.def.kind !== 'image') return null;
+    const own = n.type === 'output' ? this.layer : n;
+    const b = h('button', { class: 'ne-gear' + (own.fit ? ' on' : ''), title: 'Slices: draw this node inside a slice, in several, or over a group of them' }, '⚙');
+    b.addEventListener('pointerdown', (e) => e.stopPropagation()); b.addEventListener('dblclick', (e) => e.stopPropagation());
+    b.onclick = (e) => { e.stopPropagation(); this.select(n.id); this.openGear(b, n, own); };
+    return b;
+  }
+  openGear(b, n, own) {
+    openPopover(b, (pop) => {
+      pop.classList.add('ne-gearpop');
+      const draw = () => { pop.replaceChildren(h('div', { style: 'font-weight:700' }, n.type === 'output' ? 'Output · the whole patch' : n.label + ' · slices'), ...this.fitBody(own, draw)); b.classList.toggle('on', !!own.fit); };
+      draw();
+    });
+  }
+  fitBody(own, re) {
+    const twice = own !== this.layer && own.fit && this.layer.fit?.ids.length;
+    return [...this.app.fitSection(own, re, own !== this.layer), twice ? h('div', { class: 'hint warn' }, 'The whole patch is already put into slices (gear on Output): that one counts, this one waits until it is set to "Whole layer".') : null].filter(Boolean);
+  }
+
   // ------------------------------------------------------------ node DOM
   nodeEl(n) {
     const def = n.def;
@@ -247,7 +268,7 @@ export class NodeEditor {
     const bars = [];
     const outPort = def.type === 'output' ? null : h('span', { class: 'ne-port out ' + def.kind, title: def.kind === 'image' ? 'Image output: drag to an image input' : 'Value output: drag to any parameter' });
     const fb = n.fader !== null && this.patch.faders[n.fader] ? h('span', { class: 'ne-fbadge', title: 'Scaled by fader ' + (n.fader + 1) }, 'F' + (n.fader + 1) + ' ' + this.patch.faders[n.fader].name) : null;
-    const head = h('div', { class: 'ne-head' }, h('span', { class: 'ne-title' }, def.label), fb, outPort);
+    const head = h('div', { class: 'ne-head' }, h('span', { class: 'ne-title' }, def.label), fb, this.gearEl(n), outPort);
     const el = h('div', { class: `ne-node kind-${def.kind}${def.type === 'output' ? ' is-output' : ''}${this.selected === n.id ? ' sel' : ''}`, 'data-id': n.id, style: '--cc:' + catColor(def) });
     el.append(head);
     if (n.inputNames.length) {
@@ -277,7 +298,8 @@ export class NodeEditor {
     }
     let prev = null, val = null;
     if (def.kind === 'image') {
-      prev = h('canvas', { class: 'ne-prev', width: 192, height: 108 });
+      const R = this.app.project.resolution, ph = Math.max(20, Math.min(340, Math.round(192 * R.h / R.w)));
+      prev = h('canvas', { class: 'ne-prev', width: 192, height: ph, style: `aspect-ratio:192/${ph}` });
       el.append(prev);
     } else {
       val = { i: h('i'), t: h('span') };
@@ -764,7 +786,7 @@ export class NodeEditor {
 
   duplicate(n) {
     const j = n.toJSON();
-    const c = this.patch.addNode(n.type, n.x + 30, n.y + 30, { params: j.params, colors: j.colors });
+    const c = this.patch.addNode(n.type, n.x + 30, n.y + 30, { params: j.params, colors: j.colors, fit: j.fit });
     this.build();
     this.select(c.id);
   }
@@ -844,5 +866,6 @@ export class NodeEditor {
     }
     const pb = def.params.length ? this.app.paramPresetButton('node:' + n.type, def.label, n.params, () => this.app.renderInspector()) : null;
     box.append(sec(['NODE', h('span', { class: 'dim', style: 'flex:1' }, '· ' + def.label), pb], ...body));
+    if (def.kind === 'image') { const own = def.type === 'output' ? this.layer : n; box.append(sec('SLICES', ...this.fitBody(own, () => { this.els.get(n.id)?.el.querySelector('.ne-gear')?.classList.toggle('on', !!own.fit); this.app.renderInspector(); }))); }
   }
 }

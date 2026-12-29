@@ -288,6 +288,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - NODE SLICES: node galima įdėti į vieną slice, tą patį vaizdą į kelis slice arba vieną vaizdą per visą slice grupę
 - Pakeitus kompozicijos dydį į kitą formą (pvz. iš 1920×1080 į 512×512) galima pasirinkti: visas vaizdas, ištempti arba perpiešti (Settings → Fit the show)
 - Išvesties ekrano dydis nepriklauso nuo kompozicijos: kompozicija gali būti 5000×500, o ekranas 1920×1080, vaizdas išdėliojamas slicais. Slice mygtukai „Right proportions“ ir „1:1 pixels“ padeda jį neištemptą
+- Nodes puslapyje ant kiekvieno vaizdo node yra krumpliaratis ⚙: node galima priskirti vienam slice, keliems arba jų grupei. Krumpliaratis ant Output tai pritaiko visam patch
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

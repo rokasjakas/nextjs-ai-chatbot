@@ -72,7 +72,7 @@ export class AdvancedOutput {
     if (!this.sizeEl) return; const r = this.app.project.resolution, o = this.app.project.outRes, sc = this.mp.screen;
     this.sizeEl.textContent = (this.view !== 'out' ? `Composition ${r.w}×${r.h}` : '') + (this.view === 'both' ? ' · ' : '') + (this.view !== 'in' ? `${sc.name} ${o.w}×${o.h}` : '');
     this.undoB.disabled = this.undoList.length < 2; this.redoB.disabled = !this.redoList.length;
-    $('in-label').textContent = 'INPUT SELECTION';
+    $('in-label').textContent = `INPUT SELECTION · ${r.w} × ${r.h} (= composition)`;
   }
   gridMenu(a) {
     const G = this.ed.grid, save = () => { this.ed.saveGrid(); this.bar(); };

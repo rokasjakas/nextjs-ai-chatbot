@@ -1,6 +1,9 @@
 // What every update did: shown in Settings → UPDATES. The newest version comes first; add one entry per release.
 // a = added, c = changed / improved, f = fixed
 export const CHANGELOG = [
+  { v: '0.8.9', d: '2026-12-29',
+    a: ['Nodes page: a gear on every picture node (also under SLICES on the right) draws just that node inside a slice, the same in several slices, or over a group of them. The gear on Output does it for the whole patch'],
+    c: ['Node previews have the shape of the composition'] },
   { v: '0.8.8', d: '2026-12-29',
     a: ['Advanced Output: "Right proportions" and "1:1 pixels" put a slice on the output without stretching it (buttons of the slice and its right-click menu)'],
     c: ['The output size no longer follows the composition: every screen has a size of its own, so a 5000 × 500 composition can go to a 1920 × 1080 output through slices. Changing the composition leaves screens and slices as they are'] },

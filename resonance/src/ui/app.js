@@ -2235,7 +2235,7 @@ class App {
       }
       p.resolution = r;
       this.renderer.setSize(r.w, r.h);
-      this.layoutStage(); this.openSettings();
+      this.layoutStage(); this.advOut?.refresh(); if (this.tab === 'nodes') this.nodeEditor.sync(true); this.renderInspector(); this.openSettings();
     });
     const outSel = this.screenSizeSel(p.mapping.screen, () => this.openSettings());
     // (a show that was changed to another shape before 0.8.7 does not know its old size: 1920 × 1080 is the usual one)
@@ -2371,12 +2371,12 @@ class App {
   // a slice cut into parts: nodes that were in it are in all its parts
   fitReplace(s, parts) {
     const P = this.project;
-    for (const D of new Set([...P.layers, ...(P.pvLive?.layers || [])])) for (const c of D.channels) if (c.fit?.ids.includes(s.tid)) {
+    for (const D of new Set([...P.layers, ...(P.pvLive?.layers || [])])) for (const c of D.channels.flatMap((x) => [x, ...(x.patch ? x.patch.nodes.values() : [])])) if (c.fit?.ids.includes(s.tid)) {
       c.fit.ids = c.fit.ids.flatMap((id) => (id === s.tid ? parts.map((x) => x.tid) : [id])); if (c.fit.main === s.tid) c.fit.main = parts[0].tid;
     }
   }
   // NODE SLICES: the node inside one slice, the same in several, or over a group of them
-  fitSection(l, re) {
+  fitSection(l, re, patchNode = false) {
     const mp = this.project.mapping, f = l.fit, many = mp.screens.length > 1, all = mp.screens.flatMap((sc) => sc.slices.map((s) => ({ s, sc })));
     const mode = select([['', 'Whole layer'], ['each', 'Each slice (the same picture in all)'], ['group', 'Slices as one group']], f?.mode || '', (v) => {
       l.fit = v ? { ids: [], main: null, size: 'fill', ...(l.fit || l._fit0), mode: v } : (l._fit0 = l.fit, null); re();
@@ -2395,7 +2395,7 @@ class App {
     // two slices can take the same part of the composition: what is in one is then in the other too
     const over = (a, b) => Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 0.002 && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 0.002;
     const same = live.length ? all.filter(({ s }) => s.enabled && !f.ids.includes(s.tid) && live.some((x) => over(x.s.input, s.input))) : [];
-    out.push(h('div', { class: 'hint' }, !live.length ? 'Choose one or more slices. Until then the node covers the whole layer.' : f.mode === 'each' ? 'The node is drawn at the size of the slice and stays inside it. Position, Scale and Rotation move it inside the slice.' : 'The node is drawn once over the size of all the chosen slices together; every slice shows its own part.'),
+    out.push(h('div', { class: 'hint' }, !live.length ? 'Choose one or more slices. Until then the node covers the whole layer.' : f.mode === 'each' ? 'The node is drawn at the size of the slice and stays inside it. ' + (patchNode ? '' : 'Position, Scale and Rotation move it inside the slice.') : 'The node is drawn once over the size of all the chosen slices together; every slice shows its own part.'),
       same.length ? h('div', { class: 'hint warn' }, `Also seen in ${same.slice(0, 4).map(({ s }) => s.name).join(', ')}${same.length > 4 ? '…' : ''}: takes the same part of the composition (Advanced Output → Input Selection).`) : null);
     return out.filter(Boolean);
   }
