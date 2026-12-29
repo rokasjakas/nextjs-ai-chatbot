@@ -1,8 +1,11 @@
 // What every update did: shown in Settings → UPDATES. The newest version comes first; add one entry per release.
 // a = added, c = changed / improved, f = fixed
 export const CHANGELOG = [
+  { v: '0.8.5', d: '2026-12-29',
+    a: ['Node settings → NODE SLICES: a node inside one slice, the same picture in several slices, or once over a group of slices; it takes the size of the slice'],
+    f: ['The COMPOSITION / INPUT monitor (added in 0.7.0) copied the picture 30 times a second, which could make everything stutter while the fps looked fine: it now shows the picture itself', 'The window drawing of 0.8.4 made it worse on some Windows laptops: back to the way it was', 'Resonance opens over the whole screen again'] },
   { v: '0.8.4', d: '2026-12-29',
-    a: ['Settings → Interface colours: one colour for buttons and sliders, one for the effect cards (cyan to begin with)', 'Settings → Window drawing (Windows): Steady or Direct'],
+    a: ['Settings → Interface colours: one colour for buttons and sliders, one for the effect cards (cyan to begin with)', 'Settings → Window drawing (Windows)'],
     f: ['Windows: a new way of drawing the window, meant to stop the half-second freezes while a Windows pop-up, a recorder or another window is over Resonance'] },
   { v: '0.8.3', d: '2026-12-29',
     c: ['Effects stand out from the rest: a light header and a lighter card (switched off = darker)', 'Sliders have a vertical line instead of a round handle, everywhere'] },

@@ -696,6 +696,8 @@ body.pvw-show.mode-comp #pv-split { display: block; }
 body.mode-comp .pv-outhead { display: flex; }
 #mon-canvas { display: none; background: #000; }
 body.mode-comp.mon-on #mon-canvas { display: block; }
+body.mode-comp.mon-direct #mon-canvas { display: none; background: none; }   /* the canvas under it shows the mix */
+body.mode-comp.mon-direct.mon-input #mon-canvas { display: block; }
 #pane-output:fullscreen #mon-canvas, #pane-output:fullscreen .pv-outhead { display: none; }
 #gl-crop { position: absolute; inset: 0; overflow: hidden; }
 #gl-crop canvas { inset: auto; left: 0; top: 0; max-width: none; }
@@ -929,3 +931,7 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 4px; 
 .th-chip.on { outline: 2px solid #fff; outline-offset: 1px; }
 input.th-hue { width: 100%; background: linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00); }
 input.th-hue::-webkit-slider-thumb { box-shadow: 0 0 0 1px #000; }
+.fit-list { display: flex; flex-wrap: wrap; gap: 4px; max-height: 150px; overflow-y: auto; }
+.fit-list button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fit-btns { flex-wrap: wrap; }
+.fit-scr { font-size: 11px; }

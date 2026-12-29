@@ -34,6 +34,7 @@ import { CHANGELOG } from '../changelog.js';
 themeApply();
 const MONITORS = [['comp', 'COMPOSITION', 'The whole mix of layers and effects, before the mapping.'], ['input', 'INPUT', 'The composition with the part every mapping slice takes of it; the rest is dark.'], ['output', 'OUTPUT', 'The finished output after the mapping: what the projector gets.']];
 const native = window.resonanceNative || null;
+native?.gfxGet?.().then((g) => { perf.env = `Resonance ${g.version} · window drawing: ${g.active} · cards: ${g.cards} · displays: ${g.displays}`; }).catch(() => {});
 const AUTOSAVE_KEY = 'resonance.autosave.v1';
 const LAYER_SIZES = [[3840, 2160], [2560, 1440], [1920, 1080], [1280, 720], [960, 540], [640, 360], [2160, 3840], [1080, 1920], [720, 1280], [1080, 1350], [1080, 1080], [800, 800], [512, 512], [256, 256]];
 const RESOLUTIONS = [[1280, 720], [1920, 1080], [2560, 1440], [3840, 2160], [1080, 1920], [1920, 1200], [1024, 768]];
@@ -281,7 +282,12 @@ class App {
       this._cpFrame = (this._cpFrame || 0) + 1;
       this.renderer.compPreview = this._cpFrame % 2 || !c.offsetParent ? null : { w, h: hh, draw: (src, sy, sw, sh) => this.compCtx.drawImage(src, 0, sy, sw, sh, 0, 0, w, hh) };
     } else this.renderer.compPreview = null;
-    this.renderer.monView = this.monOn() ? this.monitorView() : null;
+    // COMPOSITION / INPUT: the canvas itself shows the mix. Only while an output window streams the canvas (it needs the
+    // finished output there) the mix is copied into a second canvas: that copy makes the browser wait for the graphics card.
+    const mon = this.monOn(), direct = mon && !this.anyOutWin();
+    if (direct !== !!this.renderer.monDirect) { this.renderer.monDirect = direct; document.body.classList.toggle('mon-direct', direct); this._monKey = null; this.placeGl(); }
+    this.renderer.monView = mon && !direct ? this.monitorView() : null;
+    if (direct && this.monMode === 'input') this.monOverlay();
     // preview screen (next to the output, or floating in the node editor while editing in preview)
     const pc = $('pv-canvas');
     if (pc.offsetParent && pc.clientWidth > 4) {
@@ -764,6 +770,7 @@ class App {
   // the canvas holds every screen: the monitor shows the part of the chosen one
   onOutputs() { this.placeGl(); this.layoutStage?.(); }
   placeGl() {
+    if (this.renderer?.monDirect) { Object.assign($('gl').style, { visibility: '', width: '100%', height: '100%', left: '0', top: '0' }); return; }
     const c = this.renderer?.crop(this.project.mapping.screen.id), st = $('gl').style;
     $('gl').style.visibility = c ? '' : 'hidden'; if (!c) return;
     st.width = (c.W / c.w) * 100 + '%'; st.height = (c.H / c.h) * 100 + '%'; st.left = (-c.x / c.w) * 100 + '%'; st.top = (-c.y / c.h) * 100 + '%';
@@ -785,7 +792,7 @@ class App {
     const mp = this.project.mapping, used = mp.screens.map((x) => x.id);
     if (used.length >= MAX_SCREENS) { this.toast(`At most ${MAX_SCREENS} screens`); return; }
     const j = from ? JSON.parse(JSON.stringify(from)) : { res: mp.screen.res };
-    delete j.id; delete j.out; if (from) { j.name = copyName(from.name, this.project.mapping.screens.map((x) => x.name)); for (const s of j.slices) delete s.pad; }
+    delete j.id; delete j.out; if (from) { j.name = copyName(from.name, this.project.mapping.screens.map((x) => x.name)); for (const s of j.slices) { delete s.pad; delete s.tid; } }
     const sc = makeScreen(j, used); mp.screens.push(sc); this.screensChanged(); this.selectScreen(sc.id);
   }
   async screenDelete(sc) {
@@ -1179,7 +1186,7 @@ class App {
     this.pvSplit = +(localStorage.getItem('resonance.pvSplit') || 0.5);
     this.pvPreset = -1;
     const mon = localStorage.getItem('resonance.monitor'); this.monMode = MONITORS.some((x) => x[0] === mon) ? mon : 'output';
-    document.body.classList.toggle('mon-on', this.monMode !== 'output');
+    document.body.classList.toggle('mon-on', this.monMode !== 'output'); document.body.classList.toggle('mon-input', this.monMode === 'input');
     $('pv-show').onclick = () => { this.pvShowOn = !this.pvShowOn; localStorage.setItem('resonance.pvShow', this.pvShowOn ? '1' : '0'); this.pvUI(); this.layoutStage(); };
     $('pv-live').onclick = () => this.pvGo();
     $('pv-prev').onclick = () => this.pvEnter();
@@ -1296,8 +1303,8 @@ class App {
   monOn() { return this.tab === 'comp' && this.monMode !== 'output' && !document.fullscreenElement; }
   setMonitor(k) {
     this.monMode = k; localStorage.setItem('resonance.monitor', k);
-    document.body.classList.toggle('mon-on', k !== 'output');
-    this.monUI(); this.layoutStage();
+    document.body.classList.toggle('mon-on', k !== 'output'); document.body.classList.toggle('mon-input', k === 'input');
+    this._monKey = null; this.monUI(); this.layoutStage();
   }
   monUI() {
     const box = $('mon-tabs'); box.innerHTML = '';
@@ -1311,6 +1318,13 @@ class App {
     const c = $('mon-canvas'), r = c.getBoundingClientRect(), k = Math.min(2, devicePixelRatio || 1), w = Math.max(16, Math.round(r.width * k)), hh = Math.max(16, Math.round(r.height * k));
     if (c.width !== w || c.height !== hh) { c.width = w; c.height = hh; }
     return { w, h: hh, draw: (src, sy, sw, sh) => { const g = c.getContext('2d'); g.drawImage(src, 0, sy, sw, sh, 0, 0, w, hh); if (this.monMode === 'input') this.monSlices(g, w, hh, k); } };
+  }
+  // INPUT over the picture itself: drawn only when a slice or the size of the monitor has changed
+  monOverlay() {
+    const c = $('mon-canvas'), k = Math.min(2, devicePixelRatio || 1), w = Math.max(16, Math.round(c.clientWidth * k)), hh = Math.max(16, Math.round(c.clientHeight * k));
+    const key = w + 'x' + hh + this.project.mapping.slices.map((s) => (s.enabled ? [s.name, s.input.x, s.input.y, s.input.w, s.input.h, s.mask?.invert, s.mask?.points] : 0)).join('|');
+    if (key === this._monKey) return; this._monKey = key;
+    c.width = w; c.height = hh; this.monSlices(c.getContext('2d'), w, hh, k);
   }
   // INPUT: the parts no slice takes are dark, every slice has its outline and name
   monSlices(g, w, hh, k) {
@@ -2049,6 +2063,7 @@ class App {
       field('Pixel size', this.resSelect(l, 'Same as the layer', 'Node pixel size', 'Pixel size this node (generator) renders at, e.g. 1920 × 1080 or a custom 400 × 900. It is fitted into the layer; Scale / Position move it.', re)),
       field('Bump release (s)', h('input', { type: 'number', min: 0, max: 10, step: 0.05, value: l.bumpRelease, onchange: (e) => { l.bumpRelease = Math.max(0, +e.target.value || 0); this.renderMixer(); } })),
       ...['x', 'y', 'scale', 'rotation'].map((k) => paramControl(l.params[k], this))));
+    box.append(sec('NODE SLICES', ...this.fitSection(l, re)));
     box.append(sec('NODE EFFECTS', ...this.effectsEditor(l.effects, re, 'Effects run top to bottom on this node, then it is mixed into the layer with its fader.')));
     box.append(h('div', { class: 'hint', style: 'padding:10px' }, 'Tip: "~" on a slider = audio/LFO modulation. Right-click a slider or bump = learn MIDI / key (Shift = clear). MIDI MAP / KEY MAP in the top bar maps everything.'));
   }
@@ -2249,8 +2264,8 @@ class App {
     if (native?.gfxGet) {
       const g = await native.gfxGet(), note = h('div', { class: 'hint warn' }, g.mode !== g.active ? 'Restart Resonance to use this.' : '');
       gfx = h('div', { class: 'sec-body' }, h('b', {}, 'Window drawing (Windows)'),
-        field('Mode', select([['safe', 'Steady (recommended)'], ['direct', 'Direct (as before 0.8.4)']], g.mode, (v) => { native.gfxSet(v); note.textContent = v !== g.active ? 'Restart Resonance to use this.' : ''; })), note,
-        h('div', { class: 'hint' }, 'Steady: made to stop the half-second freezes when another window, a Windows pop-up or a screen recorder is over Resonance. If the picture flickers or gets slower with it, choose Direct.'));
+        field('Mode', select([['direct', 'Direct (usual)'], ['display', 'Direct, graphics card chosen by Windows'], ['safe', 'Without DirectComposition']], g.mode, (v) => { native.gfxSet(v); note.textContent = v !== g.active ? 'Restart Resonance to use this.' : ''; })), note,
+        h('div', { class: 'hint' }, 'Only for when the picture stutters although the fps is high (laptops with two graphics cards): try another mode and restart. If it gets worse, go back to Direct.'));
     }
     const r = this.renderer;
     const gpuHint = h('div', { class: 'hint' + (r.gpuSoftware || r.gpuIntegrated ? ' warn' : '') }, 'GPU: ' + r.gpu +
@@ -2288,7 +2303,7 @@ class App {
   sliceInsert(list, at, shift = 0) {
     const mp = this.project.mapping, out = [];
     for (const s of list) {
-      const used = [...mp.slices, ...out].map((x) => x.name), c = makeSlice({ ...JSON.parse(JSON.stringify(s)), name: used.includes(s.name) ? copyName(s.name, used) : s.name, pad: null });
+      const used = [...mp.slices, ...out].map((x) => x.name), c = makeSlice({ ...JSON.parse(JSON.stringify(s)), name: used.includes(s.name) ? copyName(s.name, used) : s.name, tid: null, pad: null });
       if (shift) c.points = c.points.map((p) => [p[0] + shift, p[1] + shift]);
       out.push(c);
     }
@@ -2306,7 +2321,7 @@ class App {
   slicePaste(targets) {
     const clip = this._sliceClip; if (!clip?.length) return;
     if (targets) {   // paste the settings onto these slices (shape, crop, edges, colour…), they keep their names
-      for (const t of targets) Object.assign(t, JSON.parse(JSON.stringify(clip[0])), { id: t.id, name: t.name, pad: t.pad });
+      for (const t of targets) Object.assign(t, JSON.parse(JSON.stringify(clip[0])), { id: t.id, tid: t.tid, name: t.name, pad: t.pad });
     } else this.mapEditor.selectMany(this.sliceInsert(clip, this.project.mapping.slices.length).map((s) => s.id));
     this.sliceChanged();
   }
@@ -2333,8 +2348,39 @@ class App {
   async sliceSplit(list) {
     const r = await askFields(list.length > 1 ? `Split ${list.length} slices into parts` : `Split "${list[0].name}" into parts`, [{ label: 'Across', value: 4, type: 'number', min: 1, max: 16, step: 1 }, { label: 'Down', value: 1, type: 'number', min: 1, max: 16, step: 1 }]);
     if (!r) return; const c = Math.max(1, Math.min(16, Math.round(+r[0]) || 1)), n = Math.max(1, Math.min(16, Math.round(+r[1]) || 1)); if (c * n < 2) return;
-    const mp = this.project.mapping, all = []; for (const s of list) { const parts = splitSlice(s, c, n); mp.slices.splice(mp.slices.indexOf(s), 1, ...parts); all.push(...parts); }
+    const mp = this.project.mapping, all = []; for (const s of list) { const parts = splitSlice(s, c, n); mp.slices.splice(mp.slices.indexOf(s), 1, ...parts); all.push(...parts); this.fitReplace(s, parts); }
     this.mapEditor.selectMany(all.map((s) => s.id), all[0].id); this.sliceChanged();
+  }
+  // a slice cut into parts: nodes that were in it are in all its parts
+  fitReplace(s, parts) {
+    const P = this.project;
+    for (const D of new Set([...P.layers, ...(P.pvLive?.layers || [])])) for (const c of D.channels) if (c.fit?.ids.includes(s.tid)) {
+      c.fit.ids = c.fit.ids.flatMap((id) => (id === s.tid ? parts.map((x) => x.tid) : [id])); if (c.fit.main === s.tid) c.fit.main = parts[0].tid;
+    }
+  }
+  // NODE SLICES: the node inside one slice, the same in several, or over a group of them
+  fitSection(l, re) {
+    const mp = this.project.mapping, f = l.fit, many = mp.screens.length > 1, all = mp.screens.flatMap((sc) => sc.slices.map((s) => ({ s, sc })));
+    const mode = select([['', 'Whole layer'], ['each', 'Each slice (the same picture in all)'], ['group', 'Slices as one group']], f?.mode || '', (v) => {
+      l.fit = v ? { ids: [], main: null, size: 'fill', ...(l.fit || l._fit0), mode: v } : (l._fit0 = l.fit, null); re();
+    }, { title: 'Where this node is drawn: over the whole layer, or only inside the slices you choose' });
+    const out = [field('Draw in', mode)]; if (!f) return out;
+    const live = all.filter(({ s }) => f.ids.includes(s.tid)), set = (ids) => { f.ids = ids; if (!ids.includes(f.main)) f.main = null; re(); };
+    out.push(h('div', { class: 'group fit-btns' }, h('button', { class: 'small', onclick: () => set(all.map(({ s }) => s.tid)) }, 'All'), h('button', { class: 'small', onclick: () => set([]) }, 'None'),
+      h('button', { class: 'small', title: 'The slices that are selected in Advanced Output', onclick: () => set(this.mapEditor.picked.map((s) => s.tid)) }, 'Selected in Advanced Output')));
+    for (const sc of mp.screens) out.push(many ? h('div', { class: 'dim fit-scr' }, sc.name) : null, h('div', { class: 'fit-list' }, ...sc.slices.map((s) => h('button', { class: 'small' + (f.ids.includes(s.tid) ? ' active' : '') + (s.enabled ? '' : ' dim'), title: s.name,
+      onclick: () => set(f.ids.includes(s.tid) ? f.ids.filter((x) => x !== s.tid) : [...f.ids, s.tid]) }, s.name))));
+    if (f.mode === 'each' && live.length > 1) {
+      const cur = live.find(({ s }) => s.tid === f.main) || live.find(({ s }) => s.tid === f.ids.find((id) => live.some((x) => x.s.tid === id)));
+      out.push(field('Shape of', select(live.map(({ s, sc }) => [s.tid, many ? sc.name + ' · ' + s.name : s.name]), cur.s.tid, (v) => { f.main = v; }, { title: 'The picture has the width and height of this slice; the other slices show the same picture' })),
+        field('Other shapes', select([['fill', 'Fill the slice (cut the edges)'], ['whole', 'Whole picture (empty edges)'], ['stretch', 'Stretch']], f.size, (v) => { f.size = v; })));
+    }
+    // two slices can take the same part of the composition: what is in one is then in the other too
+    const over = (a, b) => Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 0.002 && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 0.002;
+    const same = live.length ? all.filter(({ s }) => s.enabled && !f.ids.includes(s.tid) && live.some((x) => over(x.s.input, s.input))) : [];
+    out.push(h('div', { class: 'hint' }, !live.length ? 'Choose one or more slices. Until then the node covers the whole layer.' : f.mode === 'each' ? 'The node is drawn at the size of the slice and stays inside it. Position, Scale and Rotation move it inside the slice.' : 'The node is drawn once over the size of all the chosen slices together; every slice shows its own part.'),
+      same.length ? h('div', { class: 'hint warn' }, `Also seen in ${same.slice(0, 4).map(({ s }) => s.name).join(', ')}${same.length > 4 ? '…' : ''}: takes the same part of the composition (Advanced Output → Input Selection).`) : null);
+    return out.filter(Boolean);
   }
   sliceMenu(e, s) {
     e.preventDefault(); const ed = this.mapEditor;

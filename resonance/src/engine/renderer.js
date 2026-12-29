@@ -7,6 +7,7 @@ import { lookActive, lookProgram, lookUniforms } from './look.js';
 import { SPECTRUM_BINS } from './audio.js';
 import { bandAudio } from './soundband.js';
 import { parseShaderParams } from './layers.js';
+import { fitAreas, MAX_AREAS } from './slice-fit.js';
 import { buildSliceMesh, polyUniform, MAX_POLY, sliceSize } from './mapping.js';
 import { TestCard } from './test-card.js';
 import { Swarm } from './particles.js';
@@ -40,6 +41,7 @@ void main(){ vec2 uv = vUv; float r = uMediaAspect/uCompAspect;
 const COMPOSITE_FS = `#version 300 es
 precision highp float; in vec2 vUv; out vec4 fragColor;
 uniform sampler2D uBase, uLayer; uniform float uOpacity, uAspect, uLAsp, uPremul, uKey, uTrans; uniform int uMode, uTMode; uniform vec4 uXf;
+uniform int uAreaN, uGroup, uFill; uniform vec4 uArea[64], uAreaAll; uniform vec2 uPx;   // a node inside slices: their rectangles
 float luma(vec3 c){ return dot(c, vec3(0.299,0.587,0.114)); }
 vec3 blend(vec3 b, vec3 s, int m){
   if(m==1) return b+s;
@@ -55,9 +57,18 @@ vec3 blend(vec3 b, vec3 s, int m){
   return s; }
 void main(){
   vec4 base = texture(uBase, vUv);
-  vec2 c = (vUv-0.5)*vec2(uAspect,1.0) - vec2(uXf.x*uAspect*0.5, uXf.y*0.5);
+  vec2 q = vUv; float asp = uAspect;
+  if(uAreaN > 0){
+    int hit = -1;   // the slice this pixel is in (half a pixel over the edge counts too, so no dark line is left there)
+    for(int i = 0; i < 64; i++){ if(i >= uAreaN) break; vec4 r = uArea[i];
+      if(all(greaterThanEqual(vUv, r.xy)) && all(lessThan(vUv, r.zw))){ hit = i; break; }
+      if(hit < 0 && all(greaterThanEqual(vUv, r.xy - uPx)) && all(lessThan(vUv, r.zw + uPx))) hit = i; }
+    if(hit < 0){ fragColor = base; return; }
+    vec4 r = uGroup > 0 ? uAreaAll : uArea[hit];
+    q = clamp((vUv - r.xy)/(r.zw - r.xy), 0.0, 1.0); asp = uAspect*(r.z - r.x)/(r.w - r.y); }
+  vec2 c = (q-0.5)*vec2(asp,1.0) - vec2(uXf.x*asp*0.5, uXf.y*0.5);
   float a = -uXf.w*3.14159265; c = mat2(cos(a),-sin(a),sin(a),cos(a))*c / uXf.z;
-  vec2 ext = uLAsp <= 0.0 ? vec2(uAspect,1.0) : (uLAsp < uAspect ? vec2(uLAsp,1.0) : vec2(uAspect, uAspect/uLAsp));
+  vec2 ext = uLAsp <= 0.0 || uFill == 2 ? vec2(asp,1.0) : ((uLAsp < asp) != (uFill == 1) ? vec2(uLAsp,1.0) : vec2(asp, asp/uLAsp));
   vec2 luv = c/ext+0.5;
   vec4 s = (luv.x<0.0||luv.x>1.0||luv.y<0.0||luv.y>1.0) ? vec4(0) : texture(uLayer, luv);
   if(uPremul > 0.5) s.rgb /= max(s.a, 1e-4);
@@ -594,8 +605,12 @@ export class Renderer {
 
     // 5. present: every screen on its part of the canvas
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    if (state.mapping.screens.length > 1) { gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); }
-    for (const o of this.outs.values()) {
+    if (this.monDirect) {   // the monitor shows the mix before the mapping and nothing else needs the canvas
+      gl.viewport(0, 0, this.cw, this.ch);
+      this.copyP.use().tex('uTex', 0, acc.tex).f1('uFlip', 0);
+      this.quad.draw();
+    } else if (state.mapping.screens.length > 1) { gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); }
+    if (!this.monDirect) for (const o of this.outs.values()) {
       if (o.over) continue;
       gl.viewport(o.x, this.ch - o.y - o.h, o.w, o.h);
       this.copyP.use().tex('uTex', 0, o.fbo.tex).f1('uFlip', 0);
@@ -663,6 +678,14 @@ export class Renderer {
   }
 
   // one set of layers + its global effects into the accumulators A/B; returns the FBO holding the result
+  // the slices a node is drawn in, for the composite program (null = everywhere)
+  areaUniforms(ar) {
+    this.compP.i1('uAreaN', ar ? ar.rects.length : 0).i1('uGroup', ar?.group ? 1 : 0).i1('uFill', ar ? ar.size : 0); if (!ar) return;
+    const v = this._areaV || (this._areaV = new Float32Array(MAX_AREAS * 4)); ar.rects.forEach((r, i) => v.set(r, i * 4));
+    this.compP.f4('uAreaAll', ...ar.all).f2('uPx', 0.51 / this.sw, 0.51 / this.sh);
+    const l = this.compP.u('uArea[0]') || this.compP.u('uArea'); if (l) this.gl.uniform4fv(l, v);
+  }
+
   composeSet(layersIn, mfx, master, A, B, a, m, dt, now, state) {
     const gl = this.gl;
     const [layers, trans] = state ? this.seqPick(layersIn, state) : [layersIn, null];
@@ -693,15 +716,20 @@ export class Renderer {
         // a node can have its own pixel size (e.g. 400 x 900): it renders at it and is fitted into the layer
         const lw = this.sw, lh = this.sh;
         if (L.res) { this.sw = Math.max(16, Math.round(L.res.w * this.scale)); this.sh = Math.max(16, Math.round(L.res.h * this.scale)); }
+        // ... or it is drawn inside chosen slices, at their size
+        const ar = L.fit ? fitAreas(L.fit, this.app.project?.mapping, A.w / A.h, lw / lh, lw, lh) : null;
+        if (ar && !L.res) { this.sw = ar.w; this.sh = ar.h; }
+        const nAsp = L.res ? L.res.w / L.res.h : ar ? ar.w / ar.h : 0;
         const pk = pBegin(chanLabel(D, L));
-        const src = this.renderChannel(L, a, m, dt, now, gspeed, dActive && L.visible && op > 0.001, uP);
+        const src = this.renderChannel(L, a, m, dt, now, gspeed, dActive && L.visible && op > 0.001 && !(ar && !ar.rects.length), uP);
         pEnd(pk);
         this.sw = lw; this.sh = lh;
         if (!src) continue;
         dnext.bind();
-        this.compP.use().tex('uBase', 0, dacc.tex).tex('uLayer', 1, src.tex).f1('uOpacity', op).f1('uTrans', 0).f1('uAspect', this.sw / this.sh).f1('uLAsp', L.res ? L.res.w / L.res.h : 0).f1('uPremul', 0).f1('uKey', L.keyBlack === false ? 0 : 1)
+        this.compP.use().tex('uBase', 0, dacc.tex).tex('uLayer', 1, src.tex).f1('uOpacity', op).f1('uTrans', 0).f1('uAspect', this.sw / this.sh).f1('uLAsp', nAsp).f1('uPremul', 0).f1('uKey', L.keyBlack === false ? 0 : 1)
           .i1('uMode', L.blend)
           .f4('uXf', L.params.x.evaluate(m), L.params.y.evaluate(m), L.params.scale.evaluate(m), L.params.rotation.evaluate(m));
+        this.areaUniforms(ar);
         this.quad.draw();
         [dacc, dnext] = [dnext, dacc];
         any = true;
@@ -720,6 +748,7 @@ export class Renderer {
         .f1('uLAsp', D.res ? D.res.w / D.res.h : 0).f1('uPremul', 1).f1('uKey', 0)
         .i1('uMode', D.blend)
         .f4('uXf', D.params.x.evaluate(m), D.params.y.evaluate(m), D.params.scale.evaluate(m), D.params.rotation.evaluate(m));
+      this.areaUniforms(null);
       this.quad.draw();
       [acc, accNext] = [accNext, acc];
     }

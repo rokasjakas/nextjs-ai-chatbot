@@ -1,11 +1,13 @@
 // Projection mapping: slices with input crop + output warp mesh (corner pin = 2x2, mesh = NxM bicubic).
 let sliceSeq = 1;
+const newTid = () => 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
 export function makeSlice(opts = {}) {
   const cols = opts.cols || 2, rows = opts.rows || 2;
   const out = opts.out || { x0: 0, y0: 0, x1: 1, y1: 1 };
   const s = {
     id: 's' + sliceSeq++,
+    tid: opts.tid || newTid(),   // stays the same in saved shows: nodes find their slices by it (engine/slice-fit.js)
     name: opts.name || 'Slice ' + (sliceSeq - 1),
     enabled: true,
     input: opts.input || { x: 0, y: 0, w: 1, h: 1 }, // normalized composition rect, y down
@@ -41,7 +43,7 @@ export function splitSlice(sl, cols, rows) {
   for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
     const s0 = i / cols, s1 = (i + 1) / cols, t0 = j / rows, t1 = (j + 1) / rows, p = src(s0, t0), q = src(s1, t1), pts = [];
     for (let y = 0; y < sl.rows; y++) for (let x = 0; x < sl.cols; x++) pts.push(evalSlice(sl, s0 + ((s1 - s0) * x) / (sl.cols - 1), t0 + ((t1 - t0) * y) / (sl.rows - 1)));
-    out.push(makeSlice({ ...JSON.parse(JSON.stringify(sl)), name: sl.name + ' ' + (out.length + 1), pad: null, steps: null, points: pts,
+    out.push(makeSlice({ ...JSON.parse(JSON.stringify(sl)), name: sl.name + ' ' + (out.length + 1), tid: null, pad: null, steps: null, points: pts,
       input: { x: Math.min(p[0], q[0]), y: Math.min(p[1], q[1]), w: Math.abs(q[0] - p[0]), h: Math.abs(q[1] - p[1]) },
       feather: { l: i ? 0 : sl.feather.l, r: i < cols - 1 ? 0 : sl.feather.r, t: j ? 0 : sl.feather.t, b: j < rows - 1 ? 0 : sl.feather.b } }));
   }

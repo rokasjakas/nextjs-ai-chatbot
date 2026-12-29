@@ -165,7 +165,7 @@ export function summaryText(n = 10) {
   return head + '\n' + topParts(n).map(([k, s]) => `${k}: CPU ${s.cpu.toFixed(2)} ms (max ${s.cpuMax.toFixed(1)})${s.gpuN ? `, GPU ${s.gpu.toFixed(2)} ms` : ''}`).join('\n');
 }
 export function reportText() {
-  const out = [`Resonance performance report ${new Date().toISOString()}`, `GPU: ${perf.gpuName || '?'}`, '', summaryText(40), '', 'Recent slow frames:'];
+  const out = [`Resonance performance report ${new Date().toISOString()}`, `GPU: ${perf.gpuName || '?'}`, perf.env || '', '', summaryText(40), '', 'Recent slow frames:'];
   for (const h of perf.hitches.slice(-40)) out.push(`${h.t}  ${h.ms} ms (CPU ${h.cpu}, GPU ${h.gpu}) ${h.why ? h.why + ' · ' : ''}top: ${h.top.map(([l, m]) => `${l} ${m}`).join(', ')}${h.ev.length ? ' | ' + h.ev.join(' | ') : ''}`);
   out.push('', 'Recent events:');
   for (const e of perf.events.filter((x) => x.kind !== 'alloc' || x.ms > 5).slice(-120)) out.push(`${e.t}  [${e.kind}] ${e.text}${e.ms ? ` ${e.ms} ms` : ''}`);

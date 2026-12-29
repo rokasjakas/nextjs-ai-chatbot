@@ -284,7 +284,8 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Knobai: paspaudus tuščią knobą (arba dešinys klavišas → Assign parameter) paryškėja visi parametrai, paspausk norimą ir jis priskiriamas. Tinka efektai, generatoriai, nodes, sluoksnio ir „master“ parametrai
 - Efektų kortelės spalvotos (pradžioje žydros), o slankiklių rankenėlė yra vertikalus brūkšnys
 - Settings → Interface colours: atskira spalva mygtukams su slankikliais ir atskira efektų kortelėms
-- Settings → Window drawing (tik Windows): „Steady“ skirtas panaikinti strigimus, kai virš programos yra kitas langas; „Direct“ grąžina senąjį būdą
+- Settings → Window drawing (tik Windows): kitas lango piešimo būdas, jei vaizdas stringa, nors fps aukštas
+- NODE SLICES: node galima įdėti į vieną slice, tą patį vaizdą į kelis slice arba vieną vaizdą per visą slice grupę
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

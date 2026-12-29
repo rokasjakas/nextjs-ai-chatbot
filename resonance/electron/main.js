@@ -417,7 +417,7 @@ function createMain() {
     win.on('closed', () => { if (outputWins.get(id) === win) outputWins.delete(id); });
   });
 
-  mainWin.once('ready-to-show', () => mainWin.show());
+  mainWin.once('ready-to-show', () => { mainWin.maximize(); mainWin.show(); });   // always over the whole screen
   mainWin.loadURL('app://resonance/index.html');
   // the page crashed (out of memory, graphics driver…): the window would stay black for good. Load it again;
   // the show comes back from the autosave (saved every 5 s) and the page says what happened
@@ -447,19 +447,25 @@ function createMain() {
 }
 
 // performance: use the dedicated GPU on hybrid laptops and never fall back to software rendering
-app.commandLine.appendSwitch('force_high_performance_gpu');
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
 app.commandLine.appendSwitch('enable-gpu-rasterization');
 app.commandLine.appendSwitch('enable-zero-copy');
-// Windows: with DirectComposition the finished window is handed to the screen directly. As soon as another window (a Windows
-// pop-up, a recorder) is over it, Windows has to change how it is shown, and on some laptops every change freezes the picture
-// for ~450 ms, again and again. "safe" draws the window the ordinary way, so nothing changes. Settings can put "direct" back.
+// Windows: how the finished window reaches the screen. Which one runs smoothly depends on the computer (laptops with two
+// graphics cards), so Settings can change it; it is used from the next start.
+//   direct  = DirectComposition on the fast graphics card (the usual way)
+//   safe    = without DirectComposition (0.8.4 used it for everybody: on some laptops the picture then stutters all the time)
+//   display = DirectComposition, the graphics card is left for Windows to choose
+const GFX = ['direct', 'safe', 'display'];
 const gfxFile = () => path.join(app.getPath('userData'), 'graphics.json');
-function gfxRead() { try { return JSON.parse(fs.readFileSync(gfxFile(), 'utf8')).mode === 'direct' ? 'direct' : 'safe'; } catch (_) { return 'safe'; } }
-function gfxWrite(mode) { try { fs.writeFileSync(gfxFile(), JSON.stringify({ mode: mode === 'direct' ? 'direct' : 'safe' })); return true; } catch (_) { return false; } }
+function gfxRead() { try { const m = JSON.parse(fs.readFileSync(gfxFile(), 'utf8')).mode; return GFX.includes(m) ? m : 'direct'; } catch (_) { return 'direct'; } }
+function gfxWrite(mode) { try { fs.writeFileSync(gfxFile(), JSON.stringify({ mode: GFX.includes(mode) ? mode : 'direct' })); return true; } catch (_) { return false; } }
 const gfxActive = process.platform === 'win32' ? gfxRead() : 'direct';
 if (gfxActive === 'safe') app.commandLine.appendSwitch('disable_direct_composition');
-ipcMain.handle('gfx:get', () => ({ mode: gfxRead(), active: gfxActive }));
+if (gfxActive !== 'display') app.commandLine.appendSwitch('force_high_performance_gpu');
+ipcMain.handle('gfx:get', async () => {
+  let cards = ''; try { cards = ((await app.getGPUInfo('basic')).gpuDevice || []).map((d) => `${d.vendorId}/${d.deviceId}${d.active ? ' (in use)' : ''}`).join(', '); } catch (_) {}
+  return { mode: gfxRead(), active: gfxActive, cards, version: app.getVersion(), displays: screen.getAllDisplays().map((d) => `${d.size.width}x${d.size.height} ${d.displayFrequency} Hz x${d.scaleFactor}`).join(', ') };
+});
 ipcMain.handle('gfx:set', (_e, mode) => gfxWrite(mode));
 // Mac: what the computer is playing (macOS 13 or newer; asks for the Screen & System Audio Recording permission)
 if (MAC) app.commandLine.appendSwitch('enable-features', 'MacLoopbackAudioForScreenShare,MacSckSystemAudioLoopbackOverride');
@@ -526,7 +532,7 @@ ipcMain.handle('perf:save-report', async (_e, txt) => {
 // the graphics process crashing / being reset is the usual cause of a full freeze: keep it in the log
 app.on('child-process-gone', (_e, d) => {
   // graphics that die right after the start: the next start uses the other way of drawing
-  if (d.type === 'GPU' && d.reason !== 'clean-exit' && d.reason !== 'killed' && gfxActive === 'safe' && process.uptime() < 30) gfxWrite('direct');
+  if (d.type === 'GPU' && d.reason !== 'clean-exit' && d.reason !== 'killed' && gfxActive !== 'direct' && process.uptime() < 30) gfxWrite('direct');
 });
 app.on('child-process-gone', (_e, d) => perfAppend(`${stampNow()}  [main] ${d.type} process gone: ${d.reason} (exit ${d.exitCode})${d.name ? ' ' + d.name : ''}\n`));
 app.on('render-process-gone', (_e, _wc, d) => perfAppend(`${stampNow()}  [main] renderer gone: ${d.reason} (exit ${d.exitCode})\n`));

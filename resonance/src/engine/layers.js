@@ -1,4 +1,5 @@
 // Layer + clip model. A layer has a row of clips (Resolume style); the active clip is its source.
+import { fitFrom } from './slice-fit.js';
 import { makeParams, paramsToJSON, disposeParams } from './params.js';
 import { GENERATOR_MAP } from './generators.js';
 import { LOOK_PARAMS } from './look.js';
@@ -144,6 +145,7 @@ export class Layer {
     this.keyBlack = saved.keyBlack ?? true; // black parts of the picture are see-through (false = solid black background)
     this.bumpAudio = saved.bumpAudio || null; // audio react: null | 'beat' | 'bass' | 'mid' | 'high' | 'level'
     this.res = saved.res && saved.res.w ? { w: saved.res.w, h: saved.res.h } : null; // own pixel size (null = the layer's)
+    this.fit = fitFrom(saved.fit); // drawn inside chosen slices (slice-fit.js), null = the whole layer
     this.bumpHeld = false;
     this.bumpLevel = 0;
     this.bumpKey = saved.bumpKey || null; // keyboard / MIDI mapping of the bump button
@@ -224,6 +226,7 @@ export class Layer {
       bumpAudio: this.bumpAudio || undefined,
       sound: this.sound || undefined,
       res: this.res || undefined,
+      fit: this.fit || undefined,
       bumpKey: this.bumpKey || undefined,
       bumpMidi: this.bumpMidi || undefined,
       selKey: this.selKey || undefined,
