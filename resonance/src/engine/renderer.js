@@ -702,6 +702,10 @@ export class Renderer {
     const uP = this._uP || (this._uP = new Float32Array(24));
     const gspeed = master.speed.evaluate(m);
     const baseW = this.sw, baseH = this.sh;
+    // a show made for another shape (project.adapt): layers without a size of their own keep that shape and are put
+    // into the composition whole (bars at the sides) or stretched over it
+    const ad = this.app.project?.adapt, adAsp = ad ? ad.w / ad.h : 0, adOn = !!ad && Math.abs(adAsp / (A.w / A.h) - 1) > 0.005, adStretch = adOn && ad.mode === 'stretch';
+    const adW = adStretch ? Math.max(baseW, baseH * adAsp) : Math.min(baseW, baseH * adAsp);
 
     // layers[0] is the top layer: render bottom-up. Each layer mixes its nodes at its own pixel size.
     for (let di = layers.length - 1; di >= 0; di--) {
@@ -710,7 +714,9 @@ export class Renderer {
       this._rendered?.add(D);
       const dActive = D.visible && (!anySolo || D.solo) && dop > 0.001;
       if (D.res) { this.sw = Math.max(16, Math.round(D.res.w * this.scale)); this.sh = Math.max(16, Math.round(D.res.h * this.scale)); }
+      else if (adOn) { this.sw = Math.max(16, Math.round(adW)); this.sh = Math.max(16, Math.round(adW / adAsp)); }
       else { this.sw = baseW; this.sh = baseH; }
+      const squeezed = adStretch && !D.res;
       const ds = this.deckStateFor(D);
       let dacc = ds.a, dnext = ds.b;
       dacc.clear(0, 0, 0, 0);
@@ -724,7 +730,7 @@ export class Renderer {
         const lw = this.sw, lh = this.sh;
         if (L.res) { this.sw = Math.max(16, Math.round(L.res.w * this.scale)); this.sh = Math.max(16, Math.round(L.res.h * this.scale)); }
         // ... or it is drawn inside chosen slices, at their size
-        const ar = L.fit ? fitAreas(L.fit, this.app.project?.mapping, A.w / A.h, lw / lh, lw, lh) : null;
+        const ar = !L.fit ? null : squeezed ? fitAreas(L.fit, this.app.project?.mapping, 1, 1, baseW, baseH) : fitAreas(L.fit, this.app.project?.mapping, A.w / A.h, lw / lh, lw, lh);
         if (ar && !L.res) { this.sw = ar.w; this.sh = ar.h; }
         const nAsp = L.res ? L.res.w / L.res.h : ar ? ar.w / ar.h : 0;
         const pk = pBegin(chanLabel(D, L));
@@ -733,7 +739,7 @@ export class Renderer {
         this.sw = lw; this.sh = lh;
         if (!src) continue;
         dnext.bind();
-        this.compP.use().tex('uBase', 0, dacc.tex).tex('uLayer', 1, src.tex).f1('uOpacity', op).f1('uTrans', 0).f1('uAspect', this.sw / this.sh).f1('uLAsp', nAsp).f1('uPremul', 0).f1('uKey', L.keyBlack === false ? 0 : 1)
+        this.compP.use().tex('uBase', 0, dacc.tex).tex('uLayer', 1, src.tex).f1('uOpacity', op).f1('uTrans', 0).f1('uAspect', ar && squeezed ? A.w / A.h : this.sw / this.sh).f1('uLAsp', nAsp).f1('uPremul', 0).f1('uKey', L.keyBlack === false ? 0 : 1)
           .i1('uMode', L.blend)
           .f4('uXf', L.params.x.evaluate(m), L.params.y.evaluate(m), L.params.scale.evaluate(m), L.params.rotation.evaluate(m));
         this.areaUniforms(ar);
@@ -752,10 +758,10 @@ export class Renderer {
       this.sw = baseW; this.sh = baseH;
       accNext.bind();
       this.compP.use().tex('uBase', 0, acc.tex).tex('uLayer', 1, dacc.tex).f1('uOpacity', empty ? 0 : dop).f1('uTrans', coming ? 1 + trans.e : 0).i1('uTMode', D.transMode || 0).f1('uAspect', A.w / A.h)
-        .f1('uLAsp', D.res ? D.res.w / D.res.h : 0).f1('uPremul', 1).f1('uKey', 0)
+        .f1('uLAsp', D.res ? D.res.w / D.res.h : adOn ? adAsp : 0).f1('uPremul', 1).f1('uKey', 0)
         .i1('uMode', D.blend)
         .f4('uXf', D.params.x.evaluate(m), D.params.y.evaluate(m), D.params.scale.evaluate(m), D.params.rotation.evaluate(m));
-      this.areaUniforms(null);
+      this.areaUniforms(null); if (squeezed) this.compP.i1('uFill', 2);
       this.quad.draw();
       [acc, accNext] = [accNext, acc];
     }

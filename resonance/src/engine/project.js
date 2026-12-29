@@ -66,6 +66,7 @@ export class Project {
     this.pvPresets = new Array(PV_PRESETS).fill(null);
     this.pvWork = null; // preview work found in a saved show (the app opens it in preview again)
     this.resolution = { w: 1920, h: 1080 };
+    this.adapt = null;   // a show made for another shape: { mode: 'whole' | 'stretch', w, h (made for) }; null = the layers are drawn in the shape of the composition
     this.ndi = { name: 'Resonance', w: 1920, h: 1080, fps: 30 };
     this.audio = { gain: 1, smoothing: 0.6, agc: true, sens: { bass: 1, mid: 1, high: 1 }, iso: { bass: 0, mid: 0, high: 0 }, ranges: { bass: [20, 150], mid: [150, 2000], high: [2000, 12000] } };
     this.controls = {}; // MIDI / keyboard mappings of buttons (scenes, tap...): id -> {midi, kbd}
@@ -113,6 +114,7 @@ export class Project {
       app: 'resonance',
       format: 1,
       resolution: this.resolution,
+      adapt: this.adapt || undefined,
       outputRes: this.mapping.screens[0].res || undefined,
       ndi: this.ndi,
       audio: this.audio,
@@ -138,6 +140,7 @@ export class Project {
     const p = new Project();
     if (!j || j.app !== 'resonance') throw new Error('Not a Resonance project');
     p.resolution = j.resolution || p.resolution;
+    p.adapt = ['whole', 'stretch'].includes(j.adapt?.mode) && j.adapt.w > 0 && j.adapt.h > 0 ? { mode: j.adapt.mode, w: j.adapt.w, h: j.adapt.h } : null;
     p.mapping = new Mapping(j.mapping || {}, j.outputRes);
     p.mapping.effects = (j.mapping?.effects || []).filter((e) => EFFECT_MAP[e.fxId]).map((e) => new Effect(e.fxId, e));
     p.ndi = { ...p.ndi, ...(j.ndi || {}) };

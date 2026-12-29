@@ -1008,7 +1008,7 @@ class App {
   }
   setProject(p) {
     this.cmap.releaseAll();
-    this.pvDrop();
+    this.pvDrop(); this._madeFor = null;
     this.seqT = null;
     this.renderer.releaseSet(this.project.layers, this.project.masterEffects); this.renderer.releaseSet([], this.project.mapping.effects);
     this.project.dispose();
@@ -2222,11 +2222,26 @@ class App {
       let r;
       if (v === 'custom') { r = await this.askSize('Composition size', p.resolution); if (!r) { this.openSettings(); return; } }
       else { const [w, hh] = v.split('x').map(Number); r = { w, h: hh }; }
+      // another shape: what happens to the layers that were made for the old one
+      const old = p.adapt || p.resolution, other = (a, b) => Math.abs((a.w / a.h) / (b.w / b.h) - 1) > 0.005;
+      if (!other(old, r)) p.adapt = null;
+      else if (p.layers.length && (!p.adapt || other(p.resolution, r))) {
+        const v2 = await askConfirm(`The show was made for ${old.w} × ${old.h}. How should it fit ${r.w} × ${r.h}?`,
+          'Whole picture: everything stays visible, with black bars. Stretch: fills the new size, the picture is squeezed. Redraw: generators are drawn for the new shape, their sides can be cut off. You can change it later in Settings.',
+          [{ label: 'Cancel', value: null }, { label: 'Redraw', value: '' }, { label: 'Stretch', value: 'stretch' }, { label: 'Whole picture', value: 'whole', kind: 'primary' }]);
+        if (v2 === null) { this.openSettings(); return; }
+        p.adapt = v2 ? { mode: v2, w: old.w, h: old.h } : null; this._madeFor = { w: old.w, h: old.h };
+      }
       p.resolution = r;
       this.renderer.setSize(r.w, r.h);
       this.layoutStage(); this.openSettings();
     });
     const outSel = this.screenSizeSel(p.mapping.screen, () => this.openSettings());
+    // (a show that was changed to another shape before 0.8.7 does not know its old size: 1920 × 1080 is the usual one)
+    const made = p.adapt || this._madeFor || { w: 1920, h: 1080 }, adapts = Math.abs((made.w / made.h) / (p.resolution.w / p.resolution.h) - 1) > 0.005;
+    const adaptSel = adapts ? field('Fit the show', select([['', 'Redraw for this shape (sides can be cut)'], ['whole', `Whole picture of ${made.w} × ${made.h} (bars)`], ['stretch', `Stretch ${made.w} × ${made.h} over it`]], p.adapt?.mode || '', (v) => {
+      this._madeFor = { w: made.w, h: made.h }; p.adapt = v ? { mode: v, w: made.w, h: made.h } : null;
+    }, { title: 'How layers made for another shape are put into this composition. Layers with a pixel size of their own are not changed.' })) : null;
     const nd = p.ndi;
     const apply = () => { if (this.renderer.ndi.enabled) this.renderer.ndiConfigure({ w: nd.w, h: nd.h, fps: nd.fps }); };
     const ndiRes = select(RESOLUTIONS.map(([w, hh]) => [`${w}x${hh}`, `${w} × ${hh}`]), `${nd.w}x${nd.h}`, (v) => { [nd.w, nd.h] = v.split('x').map(Number); apply(); });
@@ -2273,7 +2288,7 @@ class App {
       (r.gpuSoftware ? ' — SOFTWARE rendering! Update your graphics driver.' : r.gpuIntegrated ? ' — integrated graphics. On a laptop with NVIDIA/AMD: Windows Settings → System → Display → Graphics → Resonance → High performance, then restart.' : ''));
     this.openModal('Settings', [
       h('div', { class: 'grid2 settings-grid' },
-        h('div', { class: 'sec-body' }, h('b', {}, 'Composition / output'), field('Composition size', resSel), h('div', { class: 'hint' }, 'Pixel size of the composition: every layer, effect and the mapping input (left view of Mapping).'),
+        h('div', { class: 'sec-body' }, h('b', {}, 'Composition / output'), field('Composition size', resSel), adaptSel, h('div', { class: 'hint' }, 'Pixel size of the composition: every layer, effect and the mapping input (left view of Mapping).'),
           field('Output size' + (p.mapping.screens.length > 1 ? ' · ' + p.mapping.screen.name : ''), outSel), h('div', { class: 'hint' }, 'Pixel size of the advanced output after mapping: the right view of Mapping, the output window and the projector. E.g. a 3840 × 1080 output for two projectors from a 1920 × 1080 composition. More screens: Advanced Output.'),
           field('Frame rate limit', capSel), h('div', { class: 'hint' }, 'Frames above this are never rendered: less GPU/CPU load, cooler laptop, smoother UI.'),
           field('Render quality', qSel), h('div', { class: 'hint' }, 'Internal resolution of layers and nodes. 150% / 200% render bigger and scale down: smooth, anti-aliased lines and particles (needs a strong GPU). Lower = faster; the output stays at full resolution.'), gpuHint),

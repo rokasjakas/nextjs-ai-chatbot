@@ -286,6 +286,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Settings → Interface colours: atskira spalva mygtukams su slankikliais ir atskira efektų kortelėms
 - Settings → Window drawing (tik Windows): kitas lango piešimo būdas, jei vaizdas stringa, nors fps aukštas
 - NODE SLICES: node galima įdėti į vieną slice, tą patį vaizdą į kelis slice arba vieną vaizdą per visą slice grupę
+- Pakeitus kompozicijos dydį į kitą formą (pvz. iš 1920×1080 į 512×512) galima pasirinkti: visas vaizdas, ištempti arba perpiešti (Settings → Fit the show)
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

@@ -1,6 +1,8 @@
 // What every update did: shown in Settings → UPDATES. The newest version comes first; add one entry per release.
 // a = added, c = changed / improved, f = fixed
 export const CHANGELOG = [
+  { v: '0.8.7', d: '2026-12-29',
+    a: ['Changing the composition to another shape (e.g. 1920 × 1080 to 512 × 512) asks how the show should fit: the whole picture, stretched, or redrawn for the new shape. Also in Settings → Fit the show'] },
   { v: '0.8.6', d: '2026-12-29',
     c: ['Less work for the graphics card: with the monitor on COMPOSITION or INPUT, the output (slices and their effects) is only drawn while an output window or NDI uses it'],
     f: ['The GPU load at the top added up both graphics cards of a laptop: it now shows the card Resonance uses; point at it to see how much of it is Resonance'] },
