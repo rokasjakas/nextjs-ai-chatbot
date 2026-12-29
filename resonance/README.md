@@ -272,7 +272,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Slime Network, 3D figūra iš bibliotekos: tinklas ją sudaro, iš jos išauga, ją apteka arba atauga iš šonų ir ją padengia; veikia ir su animuotais modeliais
 - Generatorius „Dot Cloth“: šviečiančių taškų audinys su raukšlėmis, kurį bosas suplėšo, o pro skyles matosi antras sluoksnis
 - Spalvos: kiekviena spalva keičia tik savo detales, net kai ji balta ar pilka; mygtukas ◉ prie spalvos trumpam sumirksi tai, ką ji dažo
-- „Mac“ versija kompiuteriams su M procesoriais (Resonance-Mac-….dmg)
+- „Mac“ versija kompiuteriams su M procesoriais (Resonance-Mac-….dmg). Pirmą kartą atidarant: System Settings → Privacy & Security → Open Anyway. Atnaujinimą programa pasiūlo atsisiųsti, pati neįsidiegia
 - Nustatymuose skiltis UPDATES: ką pridėjo, pagerino ir pataisė kiekvienas atnaujinimas
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
