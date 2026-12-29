@@ -1,6 +1,8 @@
 // What every update did: shown in Settings → UPDATES. The newest version comes first; add one entry per release.
 // a = added, c = changed / improved, f = fixed
 export const CHANGELOG = [
+  { v: '0.9.0', d: '2026-12-29',
+    a: ['Micro Colonies generator: round crystal colonies under a macro lens. They grow out of the dark, meet and crack; new shots on the beat, real shadows, a thin band of focus, and the kick pulls the picture into streaks'] },
   { v: '0.8.9', d: '2026-12-29',
     a: ['Nodes page: a gear on every picture node (also under SLICES on the right) draws just that node inside a slice, the same in several slices, or over a group of them. The gear on Output does it for the whole patch'],
     c: ['Node previews have the shape of the composition'] },

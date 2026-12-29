@@ -289,6 +289,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Pakeitus kompozicijos dydį į kitą formą (pvz. iš 1920×1080 į 512×512) galima pasirinkti: visas vaizdas, ištempti arba perpiešti (Settings → Fit the show)
 - Išvesties ekrano dydis nepriklauso nuo kompozicijos: kompozicija gali būti 5000×500, o ekranas 1920×1080, vaizdas išdėliojamas slicais. Slice mygtukai „Right proportions“ ir „1:1 pixels“ padeda jį neištemptą
 - Nodes puslapyje ant kiekvieno vaizdo node yra krumpliaratis ⚙: node galima priskirti vienam slice, keliems arba jų grupei. Krumpliaratis ant Output tai pritaiko visam patch
+- Generatorius „Micro Colonies“: kristalų kolonijos pro makro objektyvą – išauga iš tamsos, susiduria ir suskilinėja; nauji kadrai pagal ritmą, tikri šešėliai, siaura ryški juosta, kikas ištempia vaizdą spinduliais
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**
