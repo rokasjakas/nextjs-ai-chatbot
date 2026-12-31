@@ -1,6 +1,7 @@
 // What every update did: shown in Settings → UPDATES. The newest version comes first; add one entry per release.
 // a = added, c = changed / improved, f = fixed
 export const CHANGELOG = [
+  { v: '0.9.8', d: '2026-12-31', c: ['The lines between the blocks of settings are thicker, with more room around them'] },
   { v: '0.9.7', d: '2026-12-31', c: ['A thin line separates the blocks of settings in every panel and in Settings (Soft edge, Transform, Colour…); layers and nodes have a title for their position and their parameters', 'Slice settings: the buttons for the output shape are with the output position, Brightness is with the colours'] },
   { v: '0.9.6', d: '2026-12-31', c: ['Explanations are behind a small "?" next to the setting or title they belong to: hold the pointer on it to read. Messages about what is going on (no presets yet, status, warnings) are still written out'] },
   { v: '0.9.5', d: '2026-12-31', a: ['Advanced Output: groups of slices. Choose some slices and press Ctrl + G (or right-click → Group), give the group a name; a click on it chooses all its slices, its box switches them on and off, drag slices in and out, Ctrl + Shift + G ungroups', 'Test pattern → Every slice: all the slices of a group have the same colour and show the name of the group above their own; the list shows the colour too', 'A node can be put into a whole group of slices with one click (NODE SLICES)'] },
