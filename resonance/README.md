@@ -300,6 +300,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Settings → Window drawing → **Pop-ups over the window** (tik Windows): jei vaizdas stringa, kai virš programos iššoka kitas langas, programa pati perjungia lango rodymo būdą
 - Paaiškinimai paslėpti po „?“ ikonomis: užvedus pelę atsiranda tekstas
 - Nustatymų grupės (Soft edge, Transform, Colour ir kt.) atskirtos aiškia linija
+- Nustatymų langas su skyriais kairėje: General, Video, Audio, NDI, MIDI, 3D models, Updates
 - Senesni projektai atsidaro automatiškai: senas sluoksnis tampa sluoksniu su vienu node'u
 
 **Nauja 0.5.0 versijoje**

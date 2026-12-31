@@ -2146,7 +2146,8 @@ class App {
     const timer = setInterval(draw, 700);
   }
 
-  openModal(title, children) {
+  openModal(title, children, cls = '') {
+    $('modal').className = 'modal ' + cls;
     $('modal-title').textContent = title;
     const body = $('modal-body');
     body.innerHTML = '';
@@ -2209,12 +2210,12 @@ class App {
   // what the updates brought: the installed version open, the older ones folded
   updatesSection(ver) {
     const part = (t, cls, l) => l?.length ? h('div', { class: 'upd-part' }, h('span', { class: 'upd-tag ' + cls }, t), h('ul', {}, ...l.map((x) => h('li', {}, x)))) : null;
-    return h('div', { class: 'sec-body upd' }, h('b', {}, 'UPDATES'), ...CHANGELOG.map((e, i) => h('details', { open: i === 0 },
+    return h('div', { class: 'sec-body upd' }, h('b', {}, 'What is new'), ...CHANGELOG.map((e, i) => h('details', { open: i === 0 },
       h('summary', {}, h('b', {}, 'v' + e.v), h('span', { class: 'dim' }, ` ${e.d}${e.v === ver ? ' · installed' : ''}`)), part('Added', 'a', e.a), part('Improved', 'c', e.c), part('Fixed', 'f', e.f))));
   }
   modelsSection() {
     const list = userModels();
-    return h('div', { class: 'sec-body' }, h('b', {}, '3D models'),
+    return h('div', { class: 'sec-body' }, h('b', {}, 'Your models'),
       helpTop('Your own models (GLB / glTF / OBJ / STL / PLY). They appear in the Model list of every 3D generator, e.g. 3D Object Engine (shatter, explode, relief, particles).'),
       ...list.map((m) => h('div', { class: 'group', style: 'margin:3px 0' }, h('span', { style: 'flex:1' }, m.name, m.clips ? h('span', { class: 'dim' }, ` · ▶ ${m.clips.length} animation${m.clips.length > 1 ? 's' : ''}`) : null),
         h('button', { onclick: async () => { const n = await askText('Rename model', m.name); if (n) { renameUserModel(m.index, n); this.openSettings(); this.renderInspector?.(); } } }, 'Rename'),
@@ -2295,31 +2296,49 @@ class App {
     const r = this.renderer;
     const gpuHint = h('div', { class: 'hint' + (r.gpuSoftware || r.gpuIntegrated ? ' warn' : '') }, 'GPU: ' + r.gpu +
       (r.gpuSoftware ? ' — SOFTWARE rendering! Update your graphics driver.' : r.gpuIntegrated ? ' — integrated graphics. On a laptop with NVIDIA/AMD: Windows Settings → System → Display → Graphics → Resonance → High performance, then restart.' : ''));
-    this.openModal('Settings', [
-      h('div', { class: 'grid2 settings-grid' },
-        h('div', { class: 'sec-body' }, h('b', {}, 'Composition / output'), field('Composition size', resSel), help('Pixel size of the composition: every layer, effect and the mapping input (left view of Mapping).'), adaptSel,
-          field('Output size' + (p.mapping.screens.length > 1 ? ' · ' + p.mapping.screen.name : ''), outSel), help('Pixel size of the advanced output after mapping: the right view of Mapping, the output window and the projector. E.g. a 3840 × 1080 output for two projectors from a 1920 × 1080 composition. More screens: Advanced Output.'),
-          field('Frame rate limit', capSel), help('Frames above this are never rendered: less GPU/CPU load, cooler laptop, smoother UI.'),
-          field('Render quality', qSel), help('Internal resolution of layers and nodes. 150% / 200% render bigger and scale down: smooth, anti-aliased lines and particles (needs a strong GPU). Lower = faster; the output stays at full resolution.'), gpuHint),
+    const key = (k, t) => [h('kbd', {}, k), h('span', {}, t)];
+    // [name in the list, title of the page, ...blocks]
+    const pages = [
+      ['General', 'General settings',
         h('div', { class: 'sec-body' }, h('b', {}, 'Interface colours'), field('Interface', themePicker('ui')), field('Effects', themePicker('fx')),
           helpTop('Interface: buttons that are on and sliders. Effects: the effect cards. Kept on this computer.')),
-        gfx,
+        h('div', { class: 'sec-body' }, h('b', {}, 'Start'), h('label', { class: 'group', style: 'cursor:pointer' }, h('input', { type: 'checkbox', checked: localStorage.getItem('resonance.startSound') !== '0', onchange: (e) => localStorage.setItem('resonance.startSound', e.target.checked ? '1' : '0') }), 'Play sound when the app has loaded'))],
+      ['Video', 'Video settings',
+        h('div', { class: 'sec-body' }, h('b', {}, 'Size'), field('Composition size', resSel), help('Pixel size of the composition: every layer, effect and the mapping input (left view of Mapping).'), adaptSel,
+          field('Output size' + (p.mapping.screens.length > 1 ? ' · ' + p.mapping.screen.name : ''), outSel), help('Pixel size of the advanced output after mapping: the right view of Mapping, the output window and the projector. E.g. a 3840 × 1080 output for two projectors from a 1920 × 1080 composition. More screens: Advanced Output.')),
+        h('div', { class: 'sec-body' }, h('b', {}, 'Speed and quality'), field('Frame rate limit', capSel), help('Frames above this are never rendered: less GPU/CPU load, cooler laptop, smoother UI.'),
+          field('Render quality', qSel), help('Internal resolution of layers and nodes. 150% / 200% render bigger and scale down: smooth, anti-aliased lines and particles (needs a strong GPU). Lower = faster; the output stays at full resolution.'), gpuHint),
+        gfx],
+      ['Audio', 'Audio settings',
         h('div', { class: 'sec-body' }, h('b', {}, 'Audio in / out'), field('Audio in', inSel), field('Audio out', audOut), listen,
           helpTop('Audio in: what the visuals react to (also in the audio bar). Audio out: where you hear audio files, timecode songs and the input when Listen is on.' + (canOut ? '' : ' Choosing the output needs a newer app build.'))),
         h('div', { class: 'sec-body' }, h('b', {}, 'Audio bands (Hz)'),
           ...['bass', 'mid', 'high'].map((k) => field(k[0].toUpperCase() + k.slice(1), h('div', { class: 'group' },
             h('input', { type: 'number', min: 10, max: 20000, value: this.audio.ranges[k][0], onchange: (e) => { this.audio.ranges[k][0] = Math.max(10, Math.min(+e.target.value || 10, this.audio.ranges[k][1] - 5)); } }), '–',
             h('input', { type: 'number', min: 10, max: 20000, value: this.audio.ranges[k][1], onchange: (e) => { this.audio.ranges[k][1] = Math.min(20000, Math.max(+e.target.value || 20000, this.audio.ranges[k][0] + 5)); } }), 'Hz'))),
-          helpTop('Also: drag the coloured edges on the spectrum in the audio bar (double-click it = reset). Typical: kick 40–100, bass 60–250, snare 150–300 + 2–5 k, vocals 300–3 k, hats 6–12 k. For one parameter only: modulation source "Custom band (Hz)".')),
-        h('div', { class: 'sec-body' }, h('b', {}, 'NDI output'), field('Source name', ndiName), field('Resolution', ndiRes), field('Frame rate', ndiFps), h('div', { class: 'hint' }, ndiInfo)),
+          helpTop('Also: drag the coloured edges on the spectrum in the audio bar (double-click it = reset). Typical: kick 40–100, bass 60–250, snare 150–300 + 2–5 k, vocals 300–3 k, hats 6–12 k. For one parameter only: modulation source "Custom band (Hz)".'))],
+      ['NDI', 'NDI output',
+        h('div', { class: 'sec-body' }, h('b', {}, 'Stream'), field('Source name', ndiName), field('Resolution', ndiRes), field('Frame rate', ndiFps), h('div', { class: 'hint' }, ndiInfo))],
+      ['MIDI', 'MIDI and keyboard',
         h('div', { class: 'sec-body' }, h('b', {}, 'MIDI'), h('div', { class: 'hint' }, 'Status: ' + this.midi.status), helpTop('MIDI MAP / KEY MAP (top bar): click any slider, fader, bump, scene, layer or node, then move a MIDI control or press a key. Delete clears, Esc ends. Right-click a slider = learn just that one; Shift+right-click clears.')),
-        h('div', { class: 'sec-body' }, h('b', {}, 'App'), h('div', { class: 'hint' }, `Resonance ${ver}`), helpTop((native?.mac ? 'When there is an update, a button at the top opens its download.' : 'Updates download automatically in the background and install on restart.')), upd,
-          h('label', { class: 'group', style: 'margin-top:8px;cursor:pointer' }, h('input', { type: 'checkbox', checked: localStorage.getItem('resonance.startSound') !== '0', onchange: (e) => localStorage.setItem('resonance.startSound', e.target.checked ? '1' : '0') }), 'Play sound when the app has loaded')),
-        this.modelsSection(),
-        this.updatesSection(ver),
-        h('div', { class: 'sec-body' }, h('b', {}, 'Shortcuts'), helpTop('T = tap tempo\n1–8 = recall scene\nShift+1–8 = store scene\nCtrl+S = save\nCtrl+O = open\nEsc = cancel\nKeys you map in KEY MAP take priority.')),
-      ),
-    ]);
+        h('div', { class: 'sec-body' }, h('b', {}, 'Shortcuts'), helpTop('Keys you map in KEY MAP take priority.'),
+          h('div', { class: 'set-keys' }, ...key('T', 'Tap tempo'), ...key('1 – 8', 'Recall a scene'), ...key('Shift + 1 – 8', 'Store a scene'), ...key('Ctrl + S', 'Save'), ...key('Ctrl + O', 'Open'), ...key('Esc', 'Cancel')))],
+      ['3D models', '3D models', this.modelsSection()],
+      ['Updates', 'Updates',
+        h('div', { class: 'sec-body' }, h('b', {}, 'Version'), h('div', { class: 'hint' }, `Resonance ${ver}`), helpTop((native?.mac ? 'When there is an update, a button at the top opens its download.' : 'Updates download automatically in the background and install on restart.')), upd),
+        this.updatesSection(ver)],
+    ];
+    // the list on the left, the chosen page on the right; the page and its scroll position stay when a setting redraws the window
+    const was = $('modal-body').querySelector('.set-pages'), keep = was ? was.scrollTop : 0;
+    const title = h('div', { class: 'set-title' }), nav = h('div', { class: 'set-nav' }), body = h('div', { class: 'set-pages' });
+    const els = pages.map(([, , ...blocks]) => h('div', { class: 'settings-grid' }, ...blocks));
+    const show = (i) => {
+      title.textContent = pages[i][1]; localStorage.setItem('resonance.settingsPage', pages[i][0]); body.scrollTop = 0;
+      els.forEach((e, j) => e.classList.toggle('hidden', j !== i)); [...nav.children].forEach((e, j) => e.classList.toggle('on', j === i));
+    };
+    nav.append(...pages.map((q, i) => h('button', { onclick: () => show(i) }, q[0]))); body.append(...els);
+    this.openModal('Settings', [h('div', { class: 'set-side' }, nav), h('div', { class: 'set-main' }, title, body)], 'settings');
+    show(Math.max(0, pages.findIndex((q) => q[0] === localStorage.getItem('resonance.settingsPage')))); body.scrollTop = keep;
   }
 
   // -------------------------------------------------------- mapping

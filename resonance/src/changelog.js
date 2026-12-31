@@ -1,6 +1,7 @@
 // What every update did: shown in Settings → UPDATES. The newest version comes first; add one entry per release.
 // a = added, c = changed / improved, f = fixed
 export const CHANGELOG = [
+  { v: '0.9.9', d: '2026-12-31', c: ['Settings: pages in a list on the left (General, Video, Audio, NDI, MIDI, 3D models, Updates) and the chosen page on the right. It opens on the page you used last', 'Settings: the shortcuts are written out as a list'], f: ['Settings: long names of audio devices no longer push the right side out of the window'] },
   { v: '0.9.8', d: '2026-12-31', c: ['The lines between the blocks of settings are thicker, with more room around them'] },
   { v: '0.9.7', d: '2026-12-31', c: ['A thin line separates the blocks of settings in every panel and in Settings (Soft edge, Transform, Colour…); layers and nodes have a title for their position and their parameters', 'Slice settings: the buttons for the output shape are with the output position, Brightness is with the colours'] },
   { v: '0.9.6', d: '2026-12-31', c: ['Explanations are behind a small "?" next to the setting or title they belong to: hold the pointer on it to read. Messages about what is going on (no presets yet, status, warnings) are still written out'] },
