@@ -895,8 +895,6 @@ body.mode-map #left > .panel-head, body.mode-map #left > .seq-bar, body.mode-map
 .ao-row.drop { box-shadow: inset 0 2px 0 #33e0ff; }
 .ao-row .tw { width: 12px; text-align: center; font-size: 9px; }
 .ao-row input { margin: 0; }
-.ao-hint { border-top: 1px solid var(--line); padding: 10px; font-size: 11px; line-height: 1.45; color: var(--dim); }
-.ao-hint b { display: block; color: var(--text); margin-bottom: 4px; }
 #ao-bar { display: flex; align-items: stretch; height: 34px; background: #1f1f1f; border-bottom: 1px solid var(--line); }
 #ao-bar button, #ao-bar select { border: 0; border-right: 1px solid #101010; border-radius: 0; background: transparent; padding: 0 12px; min-width: 36px; }
 #ao-bar button:hover { background: #2b2b2b; }
@@ -943,3 +941,14 @@ input.th-hue::-webkit-slider-thumb { box-shadow: 0 0 0 1px #000; }
 .fit-list button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fit-btns { flex-wrap: wrap; }
 .fit-scr { font-size: 11px; }
+
+/* explanations: a "?" that shows its text while the pointer is on it (ui/help.js) */
+.help { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto !important; width: 15px !important; height: 15px; min-width: 15px; margin-left: 6px; border: 1px solid #5a5a5a; border-radius: 50%; color: #a8a8a8; font: 700 10px/1 'Share Tech', 'Segoe UI', sans-serif; cursor: help; vertical-align: middle; }
+.help::before { content: '?'; }
+.help:hover, .help:focus-visible { background: var(--accent); border-color: var(--accent); color: var(--on); }
+.field > .help, .group > .help { margin-left: 0; }
+.ao-top .help { align-self: center; margin: 0 2px; }
+.sec-body:empty { display: none; }
+#help-tip { position: fixed; z-index: 30000; left: 0; top: 0; max-width: 300px; padding: 9px 11px; background: #242424; color: #ededed; border: 1px solid #4a4a4a; border-radius: 6px; box-shadow: 0 10px 30px #000c; font-size: 12px; line-height: 1.45; white-space: pre-line; pointer-events: none; visibility: hidden; opacity: 0; transition: opacity .1s; }
+#help-tip.long { max-width: 460px; }
+#help-tip.show { visibility: visible; opacity: 1; }

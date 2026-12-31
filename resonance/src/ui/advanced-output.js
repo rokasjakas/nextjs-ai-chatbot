@@ -1,6 +1,7 @@
 // Advanced Output page: the tree of screens / slices / masks on the left, the tool bar over the two views (Input
 // Selection = which part of the composition every slice takes, Output Transformation = where it lands on the screen),
 // zoom and pan, undo / redo, presets of whole output set-ups, and the properties of a screen on the right.
+import { help, helpTop } from './help.js';
 import { h, select, field, openPopover, closePopover, askText, askDelete } from './widgets.js';
 import { TEST_MODES, sliceTint } from '../engine/test-card.js';
 import { makeSlice, makeMask, makeScreen, maskToJSON, copyName, newName, newGroup, groupOf, tidyGroups, sliceUnits } from '../engine/mapping.js';
@@ -50,7 +51,7 @@ export class AdvancedOutput {
     openPopover(a, (pop) => {
       const go = (fn) => () => { closePopover(); for (const k of this.keys()) { const v = this.z[k]; fn(v, k); v.x = v.y = 0; } this.app.layoutStage(); };
       pop.append(h('div', { class: 'ne-menu' }, h('button', { onclick: go((v) => { v.z = 1; }) }, 'Fit'), ...[25, 50, 100, 200, 400].map((p) => h('button', { onclick: go((v, k) => { v.z = Math.max(0.25, Math.min(8, (p / 100) * (k === 'in' ? this.app.project.resolution.w : this.app.project.outRes.w) / Math.max(1, this.fitW?.[k] || 1))); }) }, p + ' %'))),
-        h('div', { class: 'hint' }, 'Mouse wheel = zoom at the pointer. Hand tool or middle button = move the view.'));
+        help('Mouse wheel = zoom at the pointer. Hand tool or middle button = move the view.'));
     });
   }
 
@@ -126,7 +127,7 @@ export class AdvancedOutput {
       for (const m of sc.masks) row('child ' + (cur && m.id === ed.selMask && ed.target === 'mask' ? 'sel' : ''), m, '◇ ' + m.name, '', () => { this.toScreen(sc); ed.selectMask(m.id); if (this.view === 'in') this.setView('out'); }, { kind: 'mask', sc, menu: (e) => { e.preventDefault(); this.toScreen(sc); ed.selectMask(m.id); } });
     }
     const [t, x] = HINT[this.view];
-    box.append(h('div', { class: 'ao-top' }, pre, add), list, h('div', { class: 'ao-hint' }, h('b', {}, t), x));
+    box.append(h('div', { class: 'ao-top' }, pre, add, help(t + '\n\n' + x)), list);
     list.scrollTop = old; this.refresh();
   }
   device(sc) { return sc.out?.display != null ? sc.out.label.replace(/ \(.*/, '') || 'Display' : sc.out?.window ? 'Window' : sc.ndi && this.app.renderer.ndi.enabled ? 'NDI' : 'Not connected'; }
@@ -241,6 +242,6 @@ export class AdvancedOutput {
       h('b', {}, 'Input guide'),
       h('div', { class: 'group' }, h('button', { onclick: () => this.loadGuide(sc) }, sc.guide ? 'Other picture…' : 'Load picture…'), sc.guide ? h('button', { class: 'danger', onclick: () => { sc.guide = null; app.renderInspector(); } }, 'Remove') : null),
       sc.guide ? range('Guide opacity', sc, 'guideOp', 0, 1, 0.01) : null,
-      h('div', { class: 'hint' }, 'A plan or photo of the stage under the slices in Input Selection, to draw them by. It is never sent out.'));
+      helpTop('A plan or photo of the stage under the slices in Input Selection, to draw them by. It is never sent out.'));
   }
 }

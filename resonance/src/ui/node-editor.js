@@ -1,4 +1,5 @@
 // Node editor (TouchDesigner / Notch style) for the selected layer's node patch.
+import { help, helpTop } from './help.js';
 import { soundBandUI } from './soundband-ui.js';
 import { NODE_DEFS, NODE_CATEGORIES, PATCH_PRESETS, CAT_COLORS, PatchNode } from '../engine/nodes.js';
 const catColor = (d) => CAT_COLORS[d.type === 'output' ? 'Output' : d.cat] || (d.kind === 'value' ? CAT_COLORS.Animate : '#9a9a9a');
@@ -62,7 +63,7 @@ export class NodeEditor {
       const L = this.layer;
       this.empty.append(
         h('div', { class: 'ne-empty-title' }, L ? `"${L.name}" is not playing a node patch` : 'Select a layer'),
-        h('div', { class: 'hint' }, 'A node patch builds a visual from nodes: noise, shapes and patterns → transforms → colors → output, with LFOs, random motion and audio driving any parameter.'),
+        helpTop('A node patch builds a visual from nodes: noise, shapes and patterns → transforms → colors → output, with LFOs, random motion and audio driving any parameter.'),
         L ? h('div', { class: 'group', style: 'flex-wrap:wrap;justify-content:center' },
           ...Object.keys(PATCH_PRESETS).map((name) => h('button', { onclick: () => this.createPatchClip(name) }, (name === 'Empty' ? 'Start empty' : 'Start from “' + name + '”')))) : null,
       );
@@ -202,7 +203,7 @@ export class NodeEditor {
         h('button', { onclick: () => { closePopover(); this.ungroup(g); } }, `Ungroup "${g.name}"`));
       if (n.type !== 'output') pop.append(h('button', { onclick: () => { closePopover(); this.duplicate(n); } }, 'Duplicate'),
         h('button', { class: 'danger', onclick: () => { closePopover(); this.deleteSelected(); } }, ids.length > 1 ? `Delete ${ids.length} nodes` : 'Delete'));
-      pop.append(h('div', { class: 'hint' }, 'Select several: Ctrl/Shift+click nodes, or Shift+drag a box around them.'));
+      pop.append(help('Select several: Ctrl/Shift+click nodes, or Shift+drag a box around them.'));
     });
   }
   assignFader(ids, i) {
@@ -817,7 +818,7 @@ export class NodeEditor {
         field('Load preset', h('select', { onchange: async (e) => { const v = e.target.value; e.target.value = ''; if (v && (await askConfirm('Replace this patch with the preset?', 'The nodes of this patch are replaced.', [{ label: 'Cancel', value: false }, { label: 'Replace', value: true, kind: 'danger' }]))) this.loadPreset(v); } },
           h('option', { value: '' }, 'Choose…'), ...Object.keys(PATCH_PRESETS).map((k) => h('option', { value: k }, k)))),
         paramControl(this.layer.sourceParams._speed, this.app),
-        h('div', { class: 'hint' }, [
+        helpTop([
           'How it works:',
           '• White wires carry images: generators → transforms → color → Output.',
           '• Blue wires carry values: LFO, Wander, Random, Audio, Envelope drive any parameter (its little bar turns blue).',
@@ -826,12 +827,11 @@ export class NodeEditor {
           '• Groups: Shift+drag a box (or Ctrl+click) to select several nodes, right-click → Group (Ctrl+G). Click a group to open / fold it.',
         ].join('\n')),
       ));
-      box.lastChild.querySelector('.hint').style.whiteSpace = 'pre-line';
       return;
     }
     const def = n.def;
     const body = [];
-    if (def.help) body.push(h('div', { class: 'hint' }, def.help));
+    if (def.help) body.push(helpTop(def.help));
     if (def.multi && def.multi.min < def.multi.max) {
       body.push(field('Inputs', h('div', { class: 'group' },
         h('button', { class: 'small', disabled: n.inputCount <= def.multi.min, onclick: () => this.setInputs(n, n.inputCount - 1) }, '−'),
@@ -869,7 +869,7 @@ export class NodeEditor {
           h('button', { class: 'small', onclick: () => { patch.disconnect(n.id, 'p:' + pd.key); this.app.renderInspector(); } }, 'unlink')));
       }
     }
-    if (def.type === 'output') body.push(h('div', { class: 'hint' }, 'Whatever is wired into Output becomes this layer\'s image (several inputs are layered, the first one at the bottom). Layer effects, blend mode and mapping apply after it.'));
+    if (def.type === 'output') body.push(helpTop('Whatever is wired into Output becomes this layer\'s image (several inputs are layered, the first one at the bottom). Layer effects, blend mode and mapping apply after it.'));
     if (def.type !== 'output') {
       body.push(h('div', { class: 'group' },
         h('button', { onclick: () => this.duplicate(n) }, 'Duplicate'),

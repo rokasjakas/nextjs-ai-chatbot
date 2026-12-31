@@ -1,3 +1,4 @@
+import { helpTop, placeHelp } from './help.js';
 import { spectrumPicker } from './soundband-ui.js';
 import { MOD_SOURCES, LFO_RATES, EASES, envValue, defaultEnvelope } from '../engine/params.js';
 
@@ -55,7 +56,7 @@ export function openPopover(anchor, build) {
   if (!popover) popover = document.getElementById('popover');
   closePopover();
   popover.className = 'popover hidden';   // classes a previous popover added (wide, …) do not stick
-  build(popover);
+  build(popover); placeHelp(popover);
   popover.classList.remove('hidden');
   const r = anchor.getBoundingClientRect();
   const pw = Math.max(240, popover.offsetWidth), ph = popover.offsetHeight;
@@ -454,7 +455,7 @@ export function openModPopover(anchor, p) {
       field('Amount', h('div', { class: 'group' }, h('input', { type: 'range', min: -1, max: 1, step: 0.005, value: p.mod.amount, style: 'flex:1', oninput: (e) => { p.mod.amount = +e.target.value; amtV.textContent = pct(p.mod.amount); } }), amtV)),
       field('Smooth', h('div', { class: 'group' }, h('input', { type: 'range', min: 0, max: 1.5, step: 0.01, value: p.mod.smooth ?? 0.15, style: 'flex:1', oninput: (e) => { p.mod.smooth = +e.target.value; smV.textContent = p.mod.smooth.toFixed(2) + ' s'; } }), smV)),
       field('LFO length', select(LFO_RATES.map((r) => [String(r), r + (r === 1 ? ' beat' : ' beats')]), String(p.mod.rate), (v) => { p.mod.rate = +v; })),
-      h('div', { class: 'hint' }, 'Amount is curved: low values move the parameter gently, 100 % = the full range. Smooth = how slowly it falls back after a hit (0 = raw, jumpy; 0.3–0.6 s = flowing). LFOs and Random follow the BPM.'),
+      helpTop('Amount is curved: low values move the parameter gently, 100 % = the full range. Smooth = how slowly it falls back after a hit (0 = raw, jumpy; 0.3–0.6 s = flowing). LFOs and Random follow the BPM.'),
     );
   });
 }

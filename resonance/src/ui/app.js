@@ -19,6 +19,7 @@ import { ControlMap } from './control-map.js';
 import { MappingEditor } from './mapping-editor.js';
 import { AdvancedOutput } from './advanced-output.js';
 import { NodeEditor } from './node-editor.js';
+import { help, helpTop, setupHelp } from './help.js';
 import { EmptyShow } from './empty-show.js';
 import { CompNodes } from './comp-nodes.js';
 import { TimecodePage } from './timecode-page.js';
@@ -556,7 +557,7 @@ class App {
       const inp = h('input', { type: 'range', min: 0.3, max: 1.8, step: 0.01, value: a.partSens[k] ?? 1, oninput: (e) => { a.setPartSens(k, +e.target.value); show(+e.target.value); } });
       show(a.partSens[k] ?? 1);
       inp.ondblclick = () => { inp.value = 1; a.setPartSens(k, 1); show(1); };
-      pop.append(h('div', { style: 'font-weight:700' }, tip), h('div', { class: 'group' }, 'Sensitivity', inp, val), h('div', { class: 'hint' }, 'Double-click = normal. Saved on this computer.'));
+      pop.append(h('div', { style: 'font-weight:700' }, tip), h('div', { class: 'group' }, 'Sensitivity', inp, val), help('Double-click = normal. Saved on this computer.'));
     });
   }
   // ---- band ranges drawn over the spectrum; drag a band's edges (or the band itself) to change its Hz range
@@ -744,7 +745,7 @@ class App {
         pop.append(h('button', { onclick: go(() => this.openOutput(null, false, sc)) }, 'Open as window'));
         if (this.outWinOf(sc.id)) pop.append(h('button', { class: 'danger', onclick: go(() => this.closeOutput(sc)) }, 'Close output'));
       }
-      pop.append(h('div', { class: 'hint' }, 'The output window shows the mapped result. ' + (many ? 'Every screen has a window of its own. ' : 'More projectors: add screens in Advanced Output. ') + 'NDI output works independently.' + (native ? '' : ' In the browser, double-click the window for fullscreen.')));
+      pop.append(helpTop('The output window shows the mapped result. ' + (many ? 'Every screen has a window of its own. ' : 'More projectors: add screens in Advanced Output. ') + 'NDI output works independently.' + (native ? '' : ' In the browser, double-click the window for fullscreen.')));
     });
   }
   openOutput(displayId, fullscreen, sc = this.project.mapping.screens[0], label = '') {
@@ -1794,7 +1795,7 @@ class App {
             h('input', { type: 'text', value: fx.texts[t.key] ?? '', onkeydown: (e) => e.stopPropagation(), oninput: (e) => { fx.texts[t.key] = e.target.value; } })))));
       out.push(card);
     });
-    if (!list.length && hint) out.push(h('div', { class: 'hint' }, hint));
+    if (hint) out.push(helpTop(hint));
     return out;
   }
 
@@ -1871,7 +1872,7 @@ class App {
       };
       name.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') save(); });
       pop.append(h('div', { class: 'group' }, name, h('button', { onclick: save }, 'Save')),
-        h('div', { class: 'hint' }, 'Saves the current settings (with modulation and speeds). Presets are kept on this computer and inside saved project files.'));
+        help('Saves the current settings (with modulation and speeds). Presets are kept on this computer and inside saved project files.'));
       setTimeout(() => name.focus(), 0);
     });
     return b;
@@ -1926,13 +1927,13 @@ class App {
       };
       name.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') save(); });
       pop.append(search, list, h('div', { class: 'group' }, name, h('button', { onclick: save }, 'Save current')),
-        h('div', { class: 'hint' }, 'A node preset keeps the source, all clips, effects, blend and fader. Use it here or in "+ Node" of the mixer. Presets are also stored in the project file when you Save.'));
+        help('A node preset keeps the source, all clips, effects, blend and fader. Use it here or in "+ Node" of the mixer. Presets are also stored in the project file when you Save.'));
     });
     return b;
   }
 
   renderGlobalFx() {
-    const box = $('global-fx');
+    const box = $('global-fx'), head = box.previousElementSibling; head.querySelector('.help')?.remove();
     box.innerHTML = '';
     box.append(...this.effectsEditor(this.project.masterEffects, () => this.renderGlobalFx(), 'Effects on the whole composition (all layers), before mapping and output.'));
   }
@@ -2034,7 +2035,7 @@ class App {
       srcBody.push(h('div', { class: 'group' },
         h('button', { title: 'Every setting of this generator back to its default', onclick: async () => { if (!(await askConfirm('Reset all ' + gdef.name + ' settings?', 'Every setting goes back to its default.', [{ label: 'Cancel', value: false }, { label: 'Reset', value: true, kind: 'danger' }]))) return; for (const k in l.sourceParams) { const p = l.sourceParams[k]; p.value = p.default; p.mod = { ...p.mod, src: 'none' }; if (p.spd) p.spd.value = 0; } this.renderInspector(); } }, 'Reset'),
         h('button', { title: 'Preview fullscreen (Esc to leave). For the show use OUTPUT WINDOW.', onclick: () => $('pane-output').requestFullscreen?.() }, 'Fullscreen'),
-        h('span', { class: 'dim', style: 'font-size:10px' }, 'Drag the preview = rotate · wheel = zoom · double-click = reset')));
+        help('Drag the preview = rotate\nWheel = zoom\nDouble-click = reset')));
     }
     // long generator panels come in sections (click a title to fold it)
     let secBody = null, secName = null;
@@ -2069,7 +2070,7 @@ class App {
       ...['x', 'y', 'scale', 'rotation'].map((k) => paramControl(l.params[k], this))));
     box.append(sec('NODE SLICES', ...this.fitSection(l, re)));
     box.append(sec('NODE EFFECTS', ...this.effectsEditor(l.effects, re, 'Effects run top to bottom on this node, then it is mixed into the layer with its fader.')));
-    box.append(h('div', { class: 'hint', style: 'padding:10px' }, 'Tip: "~" on a slider = audio/LFO modulation. Right-click a slider or bump = learn MIDI / key (Shift = clear). MIDI MAP / KEY MAP in the top bar maps everything.'));
+    box.firstElementChild?.querySelector('.sec-body')?.append(helpTop('"~" on a slider = audio/LFO modulation. Right-click a slider or bump = learn MIDI / key (Shift = clear). MIDI MAP / KEY MAP in the top bar maps everything.'));
   }
 
   // ---------------------------------------------------- shader editor
@@ -2095,7 +2096,7 @@ class App {
       e.stopPropagation();
     });
     this.openModal('GLSL scene — ' + layer.name, [
-      h('div', { class: 'hint' }, 'Write a fragment shader; it recompiles as you type. Use "// @param name min max default" to create sliders (modulatable & MIDI-learnable). Available: uTime uRes uBass uMid uHigh uLevel uBeat uPhase, spec(x), wave(x), centered(), hsv(), pal(), noise(), fbm(), rot().'),
+      helpTop('Write a fragment shader; it recompiles as you type. Use "// @param name min max default" to create sliders (modulatable & MIDI-learnable). Available: uTime uRes uBass uMid uHigh uLevel uBeat uPhase, spec(x), wave(x), centered(), hsv(), pal(), noise(), fbm(), rot().'),
       ta, status,
     ]);
     ta.focus();
@@ -2134,7 +2135,7 @@ class App {
     const save = h('button', { onclick: () => { const t = reportText(); if (native?.perfSaveReport) native.perfSaveReport(t); else { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], { type: 'text/plain' })); a.download = 'resonance-performance.txt'; a.click(); } } }, 'Save report…');
     const folder = native?.perfReveal ? h('button', { onclick: () => { perfFlush(); native.perfReveal(); } }, 'Open log folder') : null;
     const body = h('div', { class: 'perf' }, head,
-      h('div', { class: 'hint' }, 'Every part of a frame with what it costs on the processor (CPU) and on the graphics card (GPU, sampled in turn). Slow frames are kept with what ran in them, and everything goes to a log file. To find a freeze: leave this open or save the report after it happens and send it.'),
+      helpTop('Every part of a frame with what it costs on the processor (CPU) and on the graphics card (GPU, sampled in turn). Slow frames are kept with what ran in them, and everything goes to a log file. To find a freeze: leave this open or save the report after it happens and send it.'),
       h('div', { class: 'group' }, copy, save, folder), table,
       h('h4', {}, 'Slow frames (newest first)'), hitches, h('h4', {}, 'Events: shader compiles, new simulations, UI, GPU'), events);
     this.openModal('Performance', [body]);
@@ -2192,7 +2193,7 @@ class App {
         h('label', { class: 'group', style: 'margin:2px 0' }, anim, 'Import animations (animated GLB / glTF, e.g. from Sketchfab)'),
         h('label', { class: 'group', style: 'margin:2px 0' }, inPlace, 'Animate in place (a walk / run does not leave the frame)'),
         h('label', { class: 'group', style: 'margin:2px 0' }, bdrop, 'Remove the background (sky sphere, backdrop, huge floor)'),
-        h('div', { class: 'hint' }, 'GLB is best (one file, with its textures and animations). A Sketchfab "glTF" download can be chosen as the .zip itself. For glTF / OBJ otherwise select the .bin / .mtl / texture files together with it. FBX: export it as GLB first (Blender → File → Export → glTF 2.0). Heavy models are reduced to the triangle budget; animated models keep every animation clip (up to 12).'),
+        helpTop('GLB is best (one file, with its textures and animations). A Sketchfab "glTF" download can be chosen as the .zip itself. For glTF / OBJ otherwise select the .bin / .mtl / texture files together with it. FBX: export it as GLB first (Blender → File → Export → glTF 2.0). Heavy models are reduced to the triangle budget; animated models keep every animation clip (up to 12).'),
         h('div', { class: 'ask-b' }, cancel, ok)));
       document.body.append(back);
       const close = (v) => { back.remove(); resolve(v); };
@@ -2211,7 +2212,7 @@ class App {
   modelsSection() {
     const list = userModels();
     return h('div', { class: 'sec-body' }, h('b', {}, '3D models'),
-      h('div', { class: 'hint' }, 'Your own models (GLB / glTF / OBJ / STL / PLY). They appear in the Model list of every 3D generator, e.g. 3D Object Engine (shatter, explode, relief, particles).'),
+      helpTop('Your own models (GLB / glTF / OBJ / STL / PLY). They appear in the Model list of every 3D generator, e.g. 3D Object Engine (shatter, explode, relief, particles).'),
       ...list.map((m) => h('div', { class: 'group', style: 'margin:3px 0' }, h('span', { style: 'flex:1' }, m.name, m.clips ? h('span', { class: 'dim' }, ` · ▶ ${m.clips.length} animation${m.clips.length > 1 ? 's' : ''}`) : null),
         h('button', { onclick: async () => { const n = await askText('Rename model', m.name); if (n) { renameUserModel(m.index, n); this.openSettings(); this.renderInspector?.(); } } }, 'Rename'),
         h('button', { class: 'danger', onclick: async () => { if (await askDelete('Remove "' + m.name + '"?', 'Layers using it will show the mannequin instead.', 'Remove')) { await removeUserModel(m.index); this.openSettings(); this.renderInspector?.(); } } }, 'Remove'))),
@@ -2284,36 +2285,36 @@ class App {
       const g = await native.gfxGet(), note = h('div', { class: 'hint warn' }, g.mode !== g.active ? 'Restart Resonance to use this.' : '');
       gfx = h('div', { class: 'sec-body' }, h('b', {}, 'Window drawing (Windows)'),
         steady ? field('Pop-ups over the window', select([['auto', 'Auto: steady when it freezes'], ['on', 'Always steady'], ['off', 'Off']], steady.mode, (v) => { steady.mode = v; })) : null,
-        steady ? h('div', { class: 'hint' }, 'For freezes while a Windows pop-up or another program is over Resonance. Works at once, without a restart.') : null,
-        field('Mode', select([['direct', 'Direct (usual)'], ['display', 'Direct, graphics card chosen by Windows'], ['safe', 'Without DirectComposition']], g.mode, (v) => { native.gfxSet(v); note.textContent = v !== g.active ? 'Restart Resonance to use this.' : ''; })), note,
-        h('div', { class: 'hint' }, 'Only for when the picture stutters although the fps is high (laptops with two graphics cards): try another mode and restart. If it gets worse, go back to Direct.'));
+        steady ? help('For freezes while a Windows pop-up or another program is over Resonance. Works at once, without a restart.') : null,
+        field('Mode', select([['direct', 'Direct (usual)'], ['display', 'Direct, graphics card chosen by Windows'], ['safe', 'Without DirectComposition']], g.mode, (v) => { native.gfxSet(v); note.textContent = v !== g.active ? 'Restart Resonance to use this.' : ''; })),
+        help('Only for when the picture stutters although the fps is high (laptops with two graphics cards): try another mode and restart. If it gets worse, go back to Direct.'), note);
     }
     const r = this.renderer;
     const gpuHint = h('div', { class: 'hint' + (r.gpuSoftware || r.gpuIntegrated ? ' warn' : '') }, 'GPU: ' + r.gpu +
       (r.gpuSoftware ? ' — SOFTWARE rendering! Update your graphics driver.' : r.gpuIntegrated ? ' — integrated graphics. On a laptop with NVIDIA/AMD: Windows Settings → System → Display → Graphics → Resonance → High performance, then restart.' : ''));
     this.openModal('Settings', [
       h('div', { class: 'grid2 settings-grid' },
-        h('div', { class: 'sec-body' }, h('b', {}, 'Composition / output'), field('Composition size', resSel), adaptSel, h('div', { class: 'hint' }, 'Pixel size of the composition: every layer, effect and the mapping input (left view of Mapping).'),
-          field('Output size' + (p.mapping.screens.length > 1 ? ' · ' + p.mapping.screen.name : ''), outSel), h('div', { class: 'hint' }, 'Pixel size of the advanced output after mapping: the right view of Mapping, the output window and the projector. E.g. a 3840 × 1080 output for two projectors from a 1920 × 1080 composition. More screens: Advanced Output.'),
-          field('Frame rate limit', capSel), h('div', { class: 'hint' }, 'Frames above this are never rendered: less GPU/CPU load, cooler laptop, smoother UI.'),
-          field('Render quality', qSel), h('div', { class: 'hint' }, 'Internal resolution of layers and nodes. 150% / 200% render bigger and scale down: smooth, anti-aliased lines and particles (needs a strong GPU). Lower = faster; the output stays at full resolution.'), gpuHint),
+        h('div', { class: 'sec-body' }, h('b', {}, 'Composition / output'), field('Composition size', resSel), help('Pixel size of the composition: every layer, effect and the mapping input (left view of Mapping).'), adaptSel,
+          field('Output size' + (p.mapping.screens.length > 1 ? ' · ' + p.mapping.screen.name : ''), outSel), help('Pixel size of the advanced output after mapping: the right view of Mapping, the output window and the projector. E.g. a 3840 × 1080 output for two projectors from a 1920 × 1080 composition. More screens: Advanced Output.'),
+          field('Frame rate limit', capSel), help('Frames above this are never rendered: less GPU/CPU load, cooler laptop, smoother UI.'),
+          field('Render quality', qSel), help('Internal resolution of layers and nodes. 150% / 200% render bigger and scale down: smooth, anti-aliased lines and particles (needs a strong GPU). Lower = faster; the output stays at full resolution.'), gpuHint),
         h('div', { class: 'sec-body' }, h('b', {}, 'Interface colours'), field('Interface', themePicker('ui')), field('Effects', themePicker('fx')),
-          h('div', { class: 'hint' }, 'Interface: buttons that are on and sliders. Effects: the effect cards. Kept on this computer.')),
+          helpTop('Interface: buttons that are on and sliders. Effects: the effect cards. Kept on this computer.')),
         gfx,
         h('div', { class: 'sec-body' }, h('b', {}, 'Audio in / out'), field('Audio in', inSel), field('Audio out', audOut), listen,
-          h('div', { class: 'hint' }, 'Audio in: what the visuals react to (also in the audio bar). Audio out: where you hear audio files, timecode songs and the input when Listen is on.' + (canOut ? '' : ' Choosing the output needs a newer app build.'))),
+          helpTop('Audio in: what the visuals react to (also in the audio bar). Audio out: where you hear audio files, timecode songs and the input when Listen is on.' + (canOut ? '' : ' Choosing the output needs a newer app build.'))),
         h('div', { class: 'sec-body' }, h('b', {}, 'Audio bands (Hz)'),
           ...['bass', 'mid', 'high'].map((k) => field(k[0].toUpperCase() + k.slice(1), h('div', { class: 'group' },
             h('input', { type: 'number', min: 10, max: 20000, value: this.audio.ranges[k][0], onchange: (e) => { this.audio.ranges[k][0] = Math.max(10, Math.min(+e.target.value || 10, this.audio.ranges[k][1] - 5)); } }), '–',
             h('input', { type: 'number', min: 10, max: 20000, value: this.audio.ranges[k][1], onchange: (e) => { this.audio.ranges[k][1] = Math.min(20000, Math.max(+e.target.value || 20000, this.audio.ranges[k][0] + 5)); } }), 'Hz'))),
-          h('div', { class: 'hint' }, 'Also: drag the coloured edges on the spectrum in the audio bar (double-click it = reset). Typical: kick 40–100, bass 60–250, snare 150–300 + 2–5 k, vocals 300–3 k, hats 6–12 k. For one parameter only: modulation source "Custom band (Hz)".')),
+          helpTop('Also: drag the coloured edges on the spectrum in the audio bar (double-click it = reset). Typical: kick 40–100, bass 60–250, snare 150–300 + 2–5 k, vocals 300–3 k, hats 6–12 k. For one parameter only: modulation source "Custom band (Hz)".')),
         h('div', { class: 'sec-body' }, h('b', {}, 'NDI output'), field('Source name', ndiName), field('Resolution', ndiRes), field('Frame rate', ndiFps), h('div', { class: 'hint' }, ndiInfo)),
-        h('div', { class: 'sec-body' }, h('b', {}, 'MIDI'), h('div', { class: 'hint' }, 'Status: ' + this.midi.status + '. MIDI MAP / KEY MAP (top bar): click any slider, fader, bump, scene, layer or node, then move a MIDI control or press a key. Delete clears, Esc ends. Right-click a slider = learn just that one; Shift+right-click clears.')),
-        h('div', { class: 'sec-body' }, h('b', {}, 'App'), h('div', { class: 'hint' }, `Resonance ${ver}. ` + (native?.mac ? 'When there is an update, a button at the top opens its download.' : 'Updates download automatically in the background and install on restart.')), upd,
+        h('div', { class: 'sec-body' }, h('b', {}, 'MIDI'), h('div', { class: 'hint' }, 'Status: ' + this.midi.status), helpTop('MIDI MAP / KEY MAP (top bar): click any slider, fader, bump, scene, layer or node, then move a MIDI control or press a key. Delete clears, Esc ends. Right-click a slider = learn just that one; Shift+right-click clears.')),
+        h('div', { class: 'sec-body' }, h('b', {}, 'App'), h('div', { class: 'hint' }, `Resonance ${ver}`), helpTop((native?.mac ? 'When there is an update, a button at the top opens its download.' : 'Updates download automatically in the background and install on restart.')), upd,
           h('label', { class: 'group', style: 'margin-top:8px;cursor:pointer' }, h('input', { type: 'checkbox', checked: localStorage.getItem('resonance.startSound') !== '0', onchange: (e) => localStorage.setItem('resonance.startSound', e.target.checked ? '1' : '0') }), 'Play sound when the app has loaded')),
         this.modelsSection(),
         this.updatesSection(ver),
-        h('div', { class: 'sec-body' }, h('b', {}, 'Shortcuts'), h('div', { class: 'hint' }, 'T tap tempo · 1–8 recall scene · Shift+1–8 store scene · Ctrl+S save · Ctrl+O open · Esc cancel · keys you map in KEY MAP take priority')),
+        h('div', { class: 'sec-body' }, h('b', {}, 'Shortcuts'), helpTop('T = tap tempo\n1–8 = recall scene\nShift+1–8 = store scene\nCtrl+S = save\nCtrl+O = open\nEsc = cancel\nKeys you map in KEY MAP take priority.')),
       ),
     ]);
   }
@@ -2417,7 +2418,7 @@ class App {
     // two slices can take the same part of the composition: what is in one is then in the other too
     const over = (a, b) => Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 0.002 && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 0.002;
     const same = live.length ? all.filter(({ s }) => s.enabled && !f.ids.includes(s.tid) && live.some((x) => over(x.s.input, s.input))) : [];
-    out.push(h('div', { class: 'hint' }, !live.length ? 'Choose one or more slices. Until then the node covers the whole layer.' : f.mode === 'each' ? 'The node is drawn at the size of the slice and stays inside it. ' + (patchNode ? '' : 'Position, Scale and Rotation move it inside the slice.') : 'The node is drawn once over the size of all the chosen slices together; every slice shows its own part.'),
+    out.push(!live.length ? h('div', { class: 'hint' }, 'Choose one or more slices. Until then the node covers the whole layer.') : helpTop(f.mode === 'each' ? 'The node is drawn at the size of the slice and stays inside it. ' + (patchNode ? '' : 'Position, Scale and Rotation move it inside the slice.') : 'The node is drawn once over the size of all the chosen slices together; every slice shows its own part.'),
       same.length ? h('div', { class: 'hint warn' }, `Also seen in ${same.slice(0, 4).map(({ s }) => s.name).join(', ')}${same.length > 4 ? '…' : ''}: takes the same part of the composition (Advanced Output → Input Selection).`) : null);
     return out.filter(Boolean);
   }
@@ -2481,7 +2482,7 @@ class App {
     const n = sl.length;
     return sec('STEP GRID', tabs, rows,
       h('div', { class: 'group', style: 'flex-wrap:wrap' }, fill('One by one', (i, k) => k % n === i), fill('Odd / even', (i, k) => k % 2 === i % 2), fill('Every 4th', (i, k) => k % 4 === 0), fill('Random', () => Math.random() < 0.35), fill('Clear', () => false)),
-      h('div', { class: 'hint' }, 'Draw which slice plays on which of the 16 steps, then choose Pattern → Step grid A–D in Slice Chase or Slice Bump. Different layers can use different grids.'));
+      helpTop('Draw which slice plays on which of the 16 steps, then choose Pattern → Step grid A–D in Slice Chase or Slice Bump. Different layers can use different grids.'));
   }
 
   renderMappingInspector(box) {
@@ -2501,13 +2502,13 @@ class App {
     };
     if (ed.target === 'screen' || (!s && ed.target !== 'mask')) box.append(this.advOut.screenProps(sec, range));
     if (s) box.append(sec(all.length > 1 ? all.length + ' SLICES' : 'SLICE · ' + s.name,
-      all.length > 1 ? h('div', { class: 'hint' }, `What you change here changes in all ${all.length} slices. The values shown are those of "${s.name}".`) : null,
+      all.length > 1 ? helpTop(`What you change here changes in all ${all.length} slices. The values shown are those of "${s.name}".`) : null,
       field(all.length > 1 ? 'Rename all' : 'Name', h('input', { type: 'text', value: all.length > 1 ? '' : s.name, placeholder: all.length > 1 ? baseName(s.name) : '', title: all.length > 1 ? '"Wall" gives Wall (1), Wall (2) …   "Wall #" gives Wall 1, Wall 2 …' : '', onchange: (e) => this.sliceRename(all, e.target.value) })),
       field('Group', h('input', { type: 'text', value: this.sliceGroupOf(all)?.name || '', placeholder: 'no group', title: 'Slices of one group share a colour in the test pattern. Type a new name, the name of a group there is, or nothing to take them out', onchange: (e) => this.sliceGroupName(all, e.target.value) })),
       field('Warp grid', h('div', { class: 'group' },
         select([2, 3, 4, 5, 6, 8].map((n) => [String(n), String(n)]), String(s.cols), (v) => { for (const x of all) resampleSlice(x, +v, x.rows); changed(true); }), '×',
         select([2, 3, 4, 5, 6, 8].map((n) => [String(n), String(n)]), String(s.rows), (v) => { for (const x of all) resampleSlice(x, x.cols, +v); changed(true); }))),
-      h('div', { class: 'hint' }, 'To bend the slice: Output Transformation → WARP, then drag its points. 2×2 = perspective corner pin. More points = curved/bezier mesh warp (domes, columns, curved screens).'),
+      help('To bend the slice: Output Transformation → WARP, then drag its points. 2×2 = perspective corner pin. More points = curved/bezier mesh warp (domes, columns, curved screens).'),
       h('b', {}, `Input crop (composition px, ${this.project.resolution.w} × ${this.project.resolution.h})`),
       h('div', { class: 'grid2' }, ...[['X', 'x', 'w'], ['Y', 'y', 'h'], ['W', 'w', 'w'], ['H', 'h', 'h']].map(([L, k, ax]) => {
         const R0 = this.project.resolution[ax];
@@ -2531,7 +2532,7 @@ class App {
         return h('div', { class: 'grid2' }, ...[['X', 'x', 'w'], ['Y', 'y', 'h'], ['W', 'w', 'w'], ['H', 'h', 'h']].map(([L, k, ax]) =>
           field(L, h('input', { type: 'number', step: 1, value: Math.round(now[k] * O[ax]), onchange: (e) => { const v = Math.round(+e.target.value); if (isFinite(v)) set(k, v); } }))));
       })(),
-      h('div', { class: 'hint' }, 'Pixel sizes. The output box is the outline of the slice on the output: changing it moves / stretches the whole warp shape.'),
+      helpTop('Pixel sizes. The output box is the outline of the slice on the output: changing it moves / stretches the whole warp shape.'),
       h('b', {}, 'Soft edge / edge blend'),
       range('Left', s.feather, 'l', 0, 0.5, 0.005), range('Right', s.feather, 'r', 0, 0.5, 0.005),
       range('Top', s.feather, 't', 0, 0.5, 0.005), range('Bottom', s.feather, 'b', 0, 0.5, 0.005),
@@ -2547,11 +2548,11 @@ class App {
         h('label', { class: 'group' }, h('input', { type: 'checkbox', checked: !!s.flipH, onchange: (e) => { for (const x of all) x.flipH = e.target.checked; changed(); } }), 'Flip H'),
         h('label', { class: 'group' }, h('input', { type: 'checkbox', checked: !!s.flipV, onchange: (e) => { for (const x of all) x.flipV = e.target.checked; changed(); } }), 'Flip V')),
       field('Rotate', select([['0', '0°'], ['1', '90°'], ['2', '180°'], ['3', '270°']], String(s.rot || 0), (v) => { for (const x of all) x.rot = +v; changed(); })),
-      h('div', { class: 'hint' }, 'Turns / mirrors the picture inside the slice (projector on its side, rear projection, ceiling mount).'),
+      helpTop('Turns / mirrors the picture inside the slice (projector on its side, rear projection, ceiling mount).'),
       h('b', {}, 'Colour'),
       range('Contrast', s, 'contrast', 0, 2, 0.01),
       range('Red', s.rgb, 0, 0, 2, 0.01), range('Green', s.rgb, 1, 0, 2, 0.01), range('Blue', s.rgb, 2, 0, 2, 0.01),
-      h('div', { class: 'hint' }, 'Match projectors to each other: brightness, contrast and the red / green / blue gain of this slice.'),
+      helpTop('Match projectors to each other: brightness, contrast and the red / green / blue gain of this slice.'),
       h('b', {}, 'Input mask'),
       s.mask ? h('div', {},
         h('label', { class: 'group' }, h('input', { type: 'checkbox', checked: !!s.mask.invert, onchange: (e) => { s.mask.invert = e.target.checked; changed(); } }), 'Invert (cut the shape out)'),
@@ -2560,7 +2561,7 @@ class App {
           h('button', { onclick: () => { s.mask.points = rectPts(s.input); changed(true); } }, 'Reset to slice'),
           h('button', { class: 'danger', onclick: () => { s.mask = null; changed(true); } }, 'Remove mask')))
         : h('button', { onclick: () => { s.mask = { points: rectPts(s.input), invert: false, feather: 0 }; ed.target = 'smask'; changed(true); } }, '+ Polygon mask'),
-      h('div', { class: 'hint' }, 'A polygon on the left view: only what is inside it reaches the slice (inverted: everything except it). Drag the orange points, double-click an edge = new point, Delete = remove the chosen point.'),
+      helpTop('A polygon on the left view: only what is inside it reaches the slice (inverted: everything except it). Drag the orange points, double-click an edge = new point, Delete = remove the chosen point.'),
     ));
     const mk = ed.target === 'mask' ? ed.mask : null;
     if (mk) box.append(sec('MASK · ' + mk.name,
@@ -2568,7 +2569,7 @@ class App {
         field('Name', h('input', { type: 'text', value: mk.name, onchange: (e) => { mk.name = e.target.value; this.renderInspector(); } })),
         h('label', { class: 'group' }, h('input', { type: 'checkbox', checked: !!mk.invert, onchange: (e) => { mk.invert = e.target.checked; changed(true); } }), 'Invert (black outside the shape)'),
         range('Soft edge', mk, 'feather', 0, 0.2, 0.002)) : null,
-      h('div', { class: 'hint' }, 'Black polygons over the finished output: hide doors, windows, a stage truss... Drag the red points on the right view, double-click an edge = new point, Delete = remove the chosen point, arrows nudge (Shift = 10 px).')));
+      helpTop('Black polygons over the finished output: hide doors, windows, a stage truss... Drag the red points on the right view, double-click an edge = new point, Delete = remove the chosen point, arrows nudge (Shift = 10 px).')));
     box.append(sec('SLICE EFFECTS', ...this.effectsEditor(mp.effects, () => this.renderInspector(), 'Effects on what the slices of all screens take, after the global effects. Slice Chase, Slice Bump and Slice Tracer make the slices play to the music; they can also be added to a node, a layer or the global effects.')));
     box.append(this.stepsSection(sec));
   }
@@ -2624,7 +2625,7 @@ function clipStyle(c) {
 (sessionStorage.getItem('resonance.skipSplash') || /[?&]recover=/.test(location.search) ? (sessionStorage.removeItem('resonance.skipSplash'), Promise.resolve()) : playSplash()).then(() => {
   try {
     window.app = new App();
-    setupCollapse();
+    setupCollapse(); setupHelp();
     setupDropdowns();
     setupClaudeNotes(window.app);
     // start-up sound once the app is loaded (Settings → App → Start-up sound)

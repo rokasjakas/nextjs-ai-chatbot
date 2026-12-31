@@ -2,6 +2,7 @@
 // Cue lanes hold blocks (move, stretch from either end, fades), automation lanes hold keys joined by lines.
 // Select (click, Shift/Ctrl+click, drag a box), Del, Ctrl+C / X / V (pastes at the playhead), Ctrl+D, Ctrl+A,
 // drag the bracket over a selection (in the ruler) to stretch / squeeze it in time. Alt = no snapping.
+import { help, helpTop } from './help.js';
 import { TC_FPS, SOURCES, tcFormat, tcParse, loadSong, loadTrack, targetsFor, trackLabel, findDeck, resolveParam, keyValue, newId } from '../engine/timecode.js';
 import { Deck } from '../engine/layers.js';
 import { askDelete, h, field, openPopover, closePopover } from './widgets.js';
@@ -88,7 +89,7 @@ export class TimecodePage {
     const s = this.song;
     if (!s) {
       main.append(h('div', { class: 'ne-empty' }, h('div', { class: 'ne-empty-title' }, 'Timecode show'),
-        h('div', { class: 'hint' }, 'Add songs, give every song a layer, then lay out its node faders, bump buttons, effects and parameters along the waveform. Play it from the internal clock or follow LTC, MIDI timecode or Art-Net timecode from a console.'),
+        helpTop('Add songs, give every song a layer, then lay out its node faders, bump buttons, effects and parameters along the waveform. Play it from the internal clock or follow LTC, MIDI timecode or Art-Net timecode from a console.'),
         h('button', { onclick: () => this.fileInput.click() }, '+ Add songs')));
       r.append(h('div', { class: 'tc-body' }, songs, main));
       this.cv = this.topCv = null;
@@ -116,7 +117,7 @@ export class TimecodePage {
       h('button', { class: 'small', title: 'Whole song in view', onclick: () => this.fit() }, 'Fit')));
     // ---- ruler + waveform
     this.topCv = h('canvas', { class: 'tc-topcv' });
-    main.append(h('div', { class: 'tc-top' }, h('div', { class: 'tc-tophead', style: `width:${HEAD}px` }, h('div', { class: 'dim', style: 'font-size:10px' }, 'drag = scrub · wheel = scroll · Ctrl+wheel = zoom')), this.topCv));
+    main.append(h('div', { class: 'tc-top' }, h('div', { class: 'tc-tophead', style: `width:${HEAD}px` }, help('Drag = scrub\nWheel = scroll\nCtrl+wheel = zoom')), this.topCv));
     // ---- tracks
     const rows = h('div', { class: 'tc-heads', style: `width:${HEAD}px` });
     s.tracks.forEach((t) => rows.append(this.trackHead(s, t)));
@@ -504,7 +505,7 @@ export class TimecodePage {
         h('div', { class: 'dim' }, this.isAuto(t) ? `${t.keys.length} keys` : `${t.blocks.length} blocks`),
         this.clip ? h('button', { onclick: () => this.paste(this.P.time - s.start) }, 'Paste at the playhead') : null));
     }
-    box.append(sec('TIMECODE · HOW TO', h('div', { class: 'hint', style: 'white-space:pre-line' }, [
+    box.append(sec('TIMECODE · HOW TO', helpTop([
       '• + Add songs: every audio file is a song with its own timecode start (1 h, 2 h, 3 h…), waveform, layer and tracks.',
       '• Layer: give the song its own layer (“+ New layer for this song”). “only its layer” shows just that layer while the song plays.',
       '• + Track: a node fader, bump button, effect on/off or any parameter. “+ All nodes” = fader + bump for every node.',

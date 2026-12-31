@@ -1,6 +1,7 @@
 // "Listens to" block of a node: pick on the live spectrum which part of the sound drives the node.
 // Drag across the spectrum to choose the range (drag its edges to adjust), or press a preset. The meter on the
 // right shows the range's level, the line on it is the hit threshold (a hit = the node's kick).
+import { help } from './help.js';
 import { h } from './widgets.js';
 import { SOUND_PRESETS, defaultSound } from '../engine/soundband.js';
 import { SOUND_PARTS } from '../engine/params.js';
@@ -97,7 +98,7 @@ export function soundBandUI(node, app, holderFn) {
     const gv = h('span', { class: 'dim' }, (sb.gain ?? 1).toFixed(2));
     wrap.append(pick,
       h('div', { class: 'param sb-gain' }, h('span', { class: 'pl' }, 'Sensitivity'), h('span', { class: 'pv' }, gv), gain),
-      h('div', { class: 'hint' }, 'Everything in this node that reacts to music (bass / mid / high / level, kicks, ♪ modulation) now follows only this range. Hits of the range count as kicks.'));
+      help('Everything in this node that reacts to music (bass / mid / high / level, kicks, ♪ modulation) now follows only this range. Hits of the range count as kicks.'));
   };
   draw();
   return wrap;
