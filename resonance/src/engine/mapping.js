@@ -19,6 +19,7 @@ export function makeSlice(opts = {}) {
     // advanced output: picture turned / mirrored inside the slice, colour correction, input mask
     flipH: false, flipV: false, rot: 0,   // rot: quarter turns clockwise
     contrast: 1, rgb: [1, 1, 1],
+    group: opts.group || null,            // id of its group in screen.groups
     mask: null,                           // { points: [[x,y]...] (composition, y down), invert, feather }
   };
   for (let j = 0; j < rows; j++)
@@ -55,19 +56,36 @@ export const baseName = (n) => n.replace(/( \(\d+\)| \(pasted\)| copy)+$/, '') |
 export function copyName(name, used) { const b = baseName(name); let n = 1; while (used.includes(`${b} (${n})`)) n++; return `${b} (${n})`; }
 export function newName(word, list) { let n = list.length + 1; while (list.some((o) => o.name === `${word} ${n}`)) n++; return `${word} ${n}`; }
 
+// ---- groups of slices: the slices of one group stand together in the list; a group without slices is gone
+export const newGroup = (name) => ({ id: 'g' + newTid(), name });
+export const groupOf = (sc, s) => (s.group && sc.groups.find((g) => g.id === s.group)) || null;
+export function tidyGroups(sc) {
+  const out = new Set();
+  for (const s of sc.slices) { if (!groupOf(sc, s)) s.group = null; if (s.group) for (const x of sc.slices) if (x.group === s.group) out.add(x); out.add(s); }
+  sc.slices.splice(0, sc.slices.length, ...out); sc.groups = sc.groups.filter((g) => sc.slices.some((s) => s.group === g.id));
+  return sc;
+}
+// what the test pattern colours: every group and every slice without a group is one, counted over all the screens. slice / group -> number
+export function sliceUnits(screens) {
+  const m = new Map(); let n = 0;
+  for (const sc of screens) for (const s of sc.slices) { const g = groupOf(sc, s); if (g && !m.has(g)) m.set(g, n++); m.set(s, g ? m.get(g) : n++); }
+  return m;
+}
+
 // ---- screens: every screen is an output of its own (projector, LED wall, NDI) with its size, slices and masks
 export const MAX_SCREENS = 8;
 export function makeScreen(o = {}, used = []) {
   let n = 1; while (used.includes('scr' + n)) n++;
-  return {
+  return tidyGroups({
     id: o.id && !used.includes(o.id) ? o.id : 'scr' + n, name: o.name || 'Screen ' + n, enabled: o.enabled ?? true,
     res: o.res && o.res.w > 0 && o.res.h > 0 ? { w: o.res.w, h: o.res.h } : { w: 1920, h: 1080 },   // its own size: the composition can have any other
     ndi: o.ndi ?? true, out: o.out ? { ...o.out } : null,                            // out: where its window goes { display, label } | { window: true }
     opacity: o.opacity ?? 1, brightness: o.brightness ?? 1, contrast: o.contrast ?? 1, rgb: Array.isArray(o.rgb) ? [...o.rgb] : [1, 1, 1],   // of the whole screen
     guide: o.guide || null, guideOp: o.guideOp ?? 0.5,                              // a picture (plan of the stage) under the slices in the editor only
     slices: o.slices?.length ? o.slices.map((s) => makeSlice(s)) : [makeSlice({ name: 'Full frame' })],
+    groups: (Array.isArray(o.groups) ? o.groups : []).filter((g) => g?.id).map((g) => ({ id: String(g.id), name: String(g.name || 'Group') })),   // named groups of slices
     masks: (o.masks || []).map((m) => makeMask(m)),
-  };
+  });
 }
 export class Mapping {
   // comp: the composition of the show. Up to 0.8.7 a screen could follow its size (res null): such a screen keeps the size it had

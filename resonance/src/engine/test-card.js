@@ -64,7 +64,7 @@ void main(){
 const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 function ratio(w, h) { const g = gcd(w, h), a = w / g, b = h / g; return a <= 64 && b <= 64 ? a + ':' + b : (w / h >= 1 ? (w / h).toFixed(2) + ':1' : '1:' + (h / w).toFixed(2)); }
 
-// a colour of its own for every slice: far apart for neighbours, light enough for black letters on it
+// a colour of its own for every slice or group of slices: far apart for neighbours, light enough for black letters on it
 const TINTS = [[0, 200, 255], [255, 120, 30], [80, 230, 90], [255, 80, 170], [255, 215, 40], [150, 120, 255], [255, 85, 75], [40, 225, 185], [225, 120, 255], [175, 235, 50], [95, 150, 255], [255, 175, 145]];
 export function sliceTint(i) {
   if (i < TINTS.length) return TINTS[i];
@@ -109,11 +109,11 @@ export class TestCard {
     this.upload(this.clockTex, this.clock);
   }
   // the card for a picture of w x h pixels; returns its texture
-  draw(quad, w, h, name, tint = WHITE) {
-    w = Math.max(16, Math.round(w)); h = Math.max(16, Math.round(h)); const real = [w, h], k = Math.min(1, 4096 / Math.max(w, h)), W = Math.round(w * k), H = Math.round(h * k), key = name + '|' + w + 'x' + h + '|' + tint;
+  draw(quad, w, h, name, tint = WHITE, group = '') {
+    w = Math.max(16, Math.round(w)); h = Math.max(16, Math.round(h)); const real = [w, h], k = Math.min(1, 4096 / Math.max(w, h)), W = Math.round(w * k), H = Math.round(h * k), key = name + '|' + w + 'x' + h + '|' + tint + '|' + group;
     let c = this.cards.get(key); this.used.add(key);
     if (!c) { c = { tex: this.texture(), fbo: new FBO(this.gl, W, H, 'rgba8'), v: -1 }; this.cards.set(key, c); }
-    if (c.v !== this.v) { const cv = document.createElement('canvas'); cv.width = W; cv.height = H; c.at = this.paint(cv.getContext('2d'), W, H, real, name, tint); this.upload(c.tex, cv); c.v = this.v; }
+    if (c.v !== this.v) { const cv = document.createElement('canvas'); cv.width = W; cv.height = H; c.at = this.paint(cv.getContext('2d'), W, H, real, name, tint, group); this.upload(c.tex, cv); c.v = this.v; }
     c.fbo.bind();
     const A = c.at, small = A.logo[2] < CELLS[0][0] * 3 ? 1 : 0;
     this.p.use().tex('uTex', 0, c.tex).tex('uClock', 1, this.clockTex).tex('uCells', 2, this.cellTex?.[small] || this.noCells).f2('uGrid', ...CELLS[small]).f2('uRes', W, H).f1('uT', this.now).f1('uL', this.loop).f1('uLine', A.line)
@@ -126,7 +126,7 @@ export class TestCard {
   dispose() { this.used = new Set(); this.end(); this.t0 = null; }   // (switched on again: it opens again)
 
   // the still part of a card; returns where the moving parts go
-  paint(g, W, H, [rw, rh], name, tint) {
+  paint(g, W, H, [rw, rh], name, tint, group) {
     const u = Math.min(W, H), cx = W / 2, cy = H / 2, line = Math.max(1, Math.round(u / 700)), own = tint !== WHITE, col = `rgb(${tint})`, white = (a) => `rgba(255,255,255,${a})`, ink = (a) => `rgba(${tint},${a})`, px = (v) => Math.round(v) + 0.5;
     g.fillStyle = '#000'; g.fillRect(0, 0, W, H); if (own) { g.fillStyle = ink(0.3); g.fillRect(0, 0, W, H); }
     // squares: whole ones around the centre, a checked row along every edge
@@ -157,7 +157,10 @@ export class TestCard {
     const steps = (x, y, w, h) => { for (let i = 0; i < 11; i++) { const v = Math.round((i / 10) * 255); g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(x + (w * i) / 11, y, w / 11 + 0.5, h / 2 + 0.5); } ['#fff', '#ff0', '#0ff', '#0f0', '#f0f', '#f00', '#00f'].forEach((c, i) => { g.fillStyle = c; g.fillRect(x + (w * i) / 7, y + h / 2, w / 7 + 0.5, h / 2); }); };
     const size = `${rw} × ${rh}`, AR = 160 / 1529, logo = (x, y, w) => { if (this.logo.complete && this.logo.naturalWidth) g.drawImage(this.logo, x, y, w, w * AR); return [x, y, w, w * AR]; };
     // the name: black on a bar of the colour, to be read from far away
-    const label = (x, y, w, h) => { g.fillStyle = col; g.fillRect(x - w / 2, y - h / 2, w, h); fit(name, x, y, w * 0.94, h * 0.86, '#000'); };
+    const label = (x, y, w, h) => { g.fillStyle = col; g.fillRect(x - w / 2, y - h / 2, w, h);
+      if (!group) return fit(name, x, y, w * 0.94, h * 0.86, '#000');
+      const k = h * 0.42; g.fillStyle = '#000'; g.fillRect(x - w / 2 + line * 2, y - h / 2 + line * 2, w - line * 4, k - line * 2); fit(group, x, y - h / 2 + k / 2 + line, w * 0.94, k * 0.82, col); fit(name, x, y + k / 2, w * 0.94, (h - k) * 0.94, '#000');   // the group above, the slice below
+    };
     const strip = W / H > 2.6;
     // the box with brackets and rulers, as round the logo of the intro
     const w = strip ? Math.min(W * 0.84, H * 5.2) : Math.min(W * 0.88, u * 1.06), h = strip ? Math.min(H * 0.6, w * 0.17) : w * 0.6, x = cx - w / 2, y = cy - h / 2, m = strip ? h * 0.07 : w * 0.018, rs = strip ? h * 0.1 : w * 0.026;
@@ -176,7 +179,7 @@ export class TestCard {
       return at;
     }
     const lw = w * 0.84, cw = w * 0.3, ch = (cw * 96) / 640;
-    at.logo = logo(cx - lw / 2, y + w * 0.085, lw); label(cx, y + w * 0.3, w * 0.84, w * 0.13);
+    at.logo = logo(cx - lw / 2, y + w * 0.085, lw); label(cx, y + w * (group ? 0.288 : 0.3), w * 0.84, w * (group ? 0.17 : 0.13));
     fit(size, cx, y + w * 0.41, w * 0.84, w * 0.075); at.time = [cx - cw / 2, y + w * 0.478 - ch / 2, cw, ch];
     steps(x + w * 0.08, y + w * 0.52, w * 0.84, w * 0.045);
     return at;

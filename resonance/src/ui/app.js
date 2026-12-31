@@ -7,7 +7,7 @@ import { Deck, Layer, MAX_NODES, Effect, BLEND_MODES, TRANS_MODES, SOURCE_TYPES,
 import { GENERATORS } from '../engine/generators.js';
 import { EFFECTS, EFFECT_MAP } from '../engine/effects.js';
 import { makeParams, animateAll, shownParam, SOUND_PARTS } from '../engine/params.js';
-import { makeSlice, resampleSlice, trueSlice, makeMask, makeScreen, splitSlice, MAX_SCREENS, baseName, copyName } from '../engine/mapping.js';
+import { makeSlice, resampleSlice, trueSlice, makeMask, makeScreen, splitSlice, MAX_SCREENS, baseName, copyName, newName, newGroup, groupOf, tidyGroups } from '../engine/mapping.js';
 import { Midi } from '../engine/midi.js';
 import { isoKnob, h, select, field, paramControl, vFader, liveEl, updateLive, openPopover, closePopover, getPalettes, setPalettes, askFields, askText, askConfirm, askDelete } from './widgets.js';
 import { setupCollapse } from './collapse.js';
@@ -2322,13 +2322,19 @@ class App {
   // slice actions (buttons, right-click on the list or on a slice in the editor)
   // slices (one or several) put into the chosen screen as new ones, each with a name of its own
   sliceInsert(list, at, shift = 0) {
-    const mp = this.project.mapping, out = [];
+    const mp = this.project.mapping, sc = mp.screen, out = [], G = new Map();
+    // the copy of a whole group is a new group; a copied part of one stays in it (on the same screen)
+    for (const id of new Set(list.map((s) => s.group).filter(Boolean))) {
+      const from = [sc, ...mp.screens].find((x) => x.groups.some((g) => g.id === id)), g = from?.groups.find((x) => x.id === id); if (!g) continue;
+      const n = list.filter((s) => s.group === id).length; if (from === sc && (n < 2 || n < sc.slices.filter((s) => s.group === id).length)) { G.set(id, id); continue; }
+      const c = newGroup(sc.groups.some((x) => x.name === g.name) ? copyName(g.name, sc.groups.map((x) => x.name)) : g.name); sc.groups.push(c); G.set(id, c.id);
+    }
     for (const s of list) {
-      const used = [...mp.slices, ...out].map((x) => x.name), c = makeSlice({ ...JSON.parse(JSON.stringify(s)), name: used.includes(s.name) ? copyName(s.name, used) : s.name, tid: null, pad: null });
+      const used = [...mp.slices, ...out].map((x) => x.name), c = makeSlice({ ...JSON.parse(JSON.stringify(s)), name: used.includes(s.name) ? copyName(s.name, used) : s.name, tid: null, pad: null, group: G.get(s.group) || null });
       if (shift) c.points = c.points.map((p) => [p[0] + shift, p[1] + shift]);
       out.push(c);
     }
-    mp.slices.splice(at, 0, ...out); mp.version++; return out;
+    mp.slices.splice(at, 0, ...out); tidyGroups(sc); mp.version++; return out;
   }
   // copies in the same place, listed after the copies there already are (Ctrl + drag moves them away)
   sliceClones(list, shift = 0) {
@@ -2336,13 +2342,24 @@ class App {
     while (L[at] && L[at].name !== baseName(L[at].name) && b.includes(baseName(L[at].name))) at++;
     return this.sliceInsert(list, at, shift);
   }
-  sliceChanged() { this.project.mapping.version++; this.renderInspector(); }
+  // ---- groups: chosen slices under one name; the test pattern gives them one colour
+  // the group that all these slices are in, or null
+  sliceGroupOf(list) { const sc = this.project.mapping.screen, g = list.length ? groupOf(sc, list[0]) : null; return g && list.every((s) => s.group === g.id) ? g : null; }
+  sliceSetGroup(list, g) { for (const s of list) s.group = g?.id || null; this.sliceChanged(); }
+  sliceGroup(list, name) { const sc = this.project.mapping.screen, g = newGroup(name); sc.groups.push(g); this.sliceSetGroup(list, g); }
+  async sliceAskGroup(list) { if (!list.length) return; const n = (await askText(list.length > 1 ? `Group ${list.length} slices as` : 'Group with this slice', newName('Group', this.project.mapping.screen.groups)) || '').trim(); if (n) this.sliceGroup(list, n); }
+  // a name typed for the group of these slices: empty = no group, a name there is = into that group, else the group is renamed or a new one is made
+  sliceGroupName(list, name) {
+    name = name.trim(); const sc = this.project.mapping.screen, g = this.sliceGroupOf(list), to = sc.groups.find((x) => x.name === name);
+    if (!name || to) this.sliceSetGroup(list, to); else if (g && sc.slices.filter((s) => s.group === g.id).length === list.length) { g.name = name; this.sliceChanged(); } else this.sliceGroup(list, name);
+  }
+  sliceChanged() { tidyGroups(this.project.mapping.screen); this.project.mapping.version++; this.renderInspector(); }
   sliceDuplicate(list) { this.mapEditor.selectMany(this.sliceClones(list, 0.03).map((s) => s.id)); this.sliceChanged(); }
   sliceCopy(list) { this._sliceClip = JSON.parse(JSON.stringify(list)); this.toast(list.length > 1 ? list.length + ' slices copied' : 'Slice copied'); }
   slicePaste(targets) {
     const clip = this._sliceClip; if (!clip?.length) return;
     if (targets) {   // paste the settings onto these slices (shape, crop, edges, colour…), they keep their names
-      for (const t of targets) Object.assign(t, JSON.parse(JSON.stringify(clip[0])), { id: t.id, tid: t.tid, name: t.name, pad: t.pad });
+      for (const t of targets) Object.assign(t, JSON.parse(JSON.stringify(clip[0])), { id: t.id, tid: t.tid, name: t.name, pad: t.pad, group: t.group });
     } else this.mapEditor.selectMany(this.sliceInsert(clip, this.project.mapping.slices.length).map((s) => s.id));
     this.sliceChanged();
   }
@@ -2388,7 +2405,8 @@ class App {
     const out = [field('Draw in', mode)]; if (!f) return out;
     const live = all.filter(({ s }) => f.ids.includes(s.tid)), set = (ids) => { f.ids = ids; if (!ids.includes(f.main)) f.main = null; re(); };
     out.push(h('div', { class: 'group fit-btns' }, h('button', { class: 'small', onclick: () => set(all.map(({ s }) => s.tid)) }, 'All'), h('button', { class: 'small', onclick: () => set([]) }, 'None'),
-      h('button', { class: 'small', title: 'The slices that are selected in Advanced Output', onclick: () => set(this.mapEditor.picked.map((s) => s.tid)) }, 'Selected in Advanced Output')));
+      h('button', { class: 'small', title: 'The slices that are selected in Advanced Output', onclick: () => set(this.mapEditor.picked.map((s) => s.tid)) }, 'Selected in Advanced Output'),
+      ...mp.screens.flatMap((sc) => sc.groups.map((g) => { const ids = sc.slices.filter((s) => s.group === g.id).map((s) => s.tid), on = ids.every((x) => f.ids.includes(x)); return h('button', { class: 'small' + (on ? ' active' : ''), title: 'All the slices of this group', onclick: () => set(on ? f.ids.filter((x) => !ids.includes(x)) : [...new Set([...f.ids, ...ids])]) }, '▣ ' + g.name); }))));
     for (const sc of mp.screens) out.push(many ? h('div', { class: 'dim fit-scr' }, sc.name) : null, h('div', { class: 'fit-list' }, ...sc.slices.map((s) => h('button', { class: 'small' + (f.ids.includes(s.tid) ? ' active' : '') + (s.enabled ? '' : ' dim'), title: s.name,
       onclick: () => set(f.ids.includes(s.tid) ? f.ids.filter((x) => x !== s.tid) : [...f.ids, s.tid]) }, s.name))));
     if (f.mode === 'each' && live.length > 1) {
@@ -2406,7 +2424,7 @@ class App {
   sliceMenu(e, s) {
     e.preventDefault(); const ed = this.mapEditor;
     if (s && !ed.picked.includes(s)) { ed.select(s.id); this.renderInspector(); }
-    const L = s ? ed.picked : [], many = L.length > 1;
+    const L = s ? ed.picked : [], many = L.length > 1, G = this.sliceGroupOf(L), sc = this.project.mapping.screen;
     const anchor = h('div', { style: `position:fixed;left:${e.clientX}px;top:${e.clientY}px;width:1px;height:1px` });
     document.body.append(anchor); setTimeout(() => anchor.remove(), 0);
     const item = (label, fn, cls) => h('button', { class: cls || '', onclick: () => { closePopover(); fn(); } }, label);
@@ -2420,6 +2438,10 @@ class App {
           s && this._sliceClip ? item(many ? 'Paste settings onto these slices' : 'Paste settings onto this slice', () => this.slicePaste(L)) : null,
           s ? item('Split into parts…', () => this.sliceSplit(L)) : null,
           s ? item(many ? `Rename ${L.length} slices…` : 'Rename…', () => this.sliceAskName(L)) : null,
+          s ? item(many ? `Group ${L.length} slices…` : 'New group…', () => this.sliceAskGroup(L)) : null,
+          ...(s ? sc.groups.filter((g) => g !== G).map((g) => item(`Put into "${g.name}"`, () => this.sliceSetGroup(L, g))) : []),
+          G ? item('Rename group…', () => this.advOut.rename(G)) : null,
+          L.some((x) => x.group) ? item(many ? 'Ungroup' : 'Take out of the group', () => this.sliceSetGroup(L, null)) : null,
           each('Input: whole composition', (s) => { s.input = { x: 0, y: 0, w: 1, h: 1 }; }),
           each('Input: same place as the output', (s) => { const xs = s.points.map((p) => p[0]), ys = s.points.map((p) => p[1]), c = (v) => Math.max(0, Math.min(1, v)), x = c(Math.min(...xs)), y = c(Math.min(...ys)); s.input = { x, y, w: Math.max(0.01, c(Math.max(...xs)) - x), h: Math.max(0.01, c(Math.max(...ys)) - y) }; }),
           each('Output: same place as the input', (s) => { const I = s.input; s.points = makeSlice({ cols: s.cols, rows: s.rows, out: { x0: I.x, y0: I.y, x1: I.x + I.w, y1: I.y + I.h } }).points; }),
@@ -2481,6 +2503,7 @@ class App {
     if (s) box.append(sec(all.length > 1 ? all.length + ' SLICES' : 'SLICE · ' + s.name,
       all.length > 1 ? h('div', { class: 'hint' }, `What you change here changes in all ${all.length} slices. The values shown are those of "${s.name}".`) : null,
       field(all.length > 1 ? 'Rename all' : 'Name', h('input', { type: 'text', value: all.length > 1 ? '' : s.name, placeholder: all.length > 1 ? baseName(s.name) : '', title: all.length > 1 ? '"Wall" gives Wall (1), Wall (2) …   "Wall #" gives Wall 1, Wall 2 …' : '', onchange: (e) => this.sliceRename(all, e.target.value) })),
+      field('Group', h('input', { type: 'text', value: this.sliceGroupOf(all)?.name || '', placeholder: 'no group', title: 'Slices of one group share a colour in the test pattern. Type a new name, the name of a group there is, or nothing to take them out', onchange: (e) => this.sliceGroupName(all, e.target.value) })),
       field('Warp grid', h('div', { class: 'group' },
         select([2, 3, 4, 5, 6, 8].map((n) => [String(n), String(n)]), String(s.cols), (v) => { for (const x of all) resampleSlice(x, +v, x.rows); changed(true); }), '×',
         select([2, 3, 4, 5, 6, 8].map((n) => [String(n), String(n)]), String(s.rows), (v) => { for (const x of all) resampleSlice(x, x.cols, +v); changed(true); }))),

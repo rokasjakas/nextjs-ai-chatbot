@@ -34,6 +34,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 **Mappingas**
 - Slices: kiekvienas paima kompozicijos dalį (input crop) ir uždeda ją ant paviršiaus
 - Išvesties lange du režimai: **RESIZE** (kampai tolygiai keičia dydį, Shift = išlaikyti proporcijas) ir **WARP** (kiekvienas taškas lenkiamas atskirai)
+- Slice'ų grupės: pažymėk kelis ir spausk Ctrl+G (Ctrl+Shift+G išgrupuoja); grupę galima pervadinti, suskleisti, įjungti ar išjungti, nutempti, o test patterne visa grupė yra vienos spalvos
 - 2×2 = perspektyvinis corner-pin, iki 8×8 = išlenktas mesh warp (kupolai, kolonos, lenkti ekranai)
 - Soft edge / edge blending su gamma (keli projektoriai), ryškumas
 - Test pattern projektoriams derinti: animuotas kaip programos intro, o režime „Every slice" kiekvienas slice turi savo spalvą ir didelį pavadinimą
