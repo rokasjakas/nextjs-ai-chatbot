@@ -1,6 +1,7 @@
 // What every update did: shown in Settings → UPDATES. The newest version comes first; add one entry per release.
 // a = added, c = changed / improved, f = fixed
 export const CHANGELOG = [
+  { v: '0.9.4', d: '2026-12-31', a: ['Test pattern in the look of the start-up intro: it opens from the centre, the logo is built block by block behind a scan line, with a turning reticle and running readouts; grid, circles, edges, name and size stay still for lining up', 'Test pattern → Every slice: each slice has a colour of its own and its name in large letters on a bar of that colour'] },
   { v: '0.9.3', d: '2026-12-31', a: ['Advanced Output → Output Transformation has two modes in its bar: RESIZE (a corner changes the size of the slice, the shape stays) and WARP (every point moves on its own, as before)', 'Shift while dragging a corner keeps the proportions, in Input Selection too'],
     c: ['Output Transformation starts in RESIZE, so slices are resized the same way as in Input Selection; a slice that is already bent is resized with its bends'], f: ['The zoom value in the bar of Advanced Output no longer jumps to 100 % when a button is clicked'] },
   { v: '0.9.2', d: '2026-12-29', a: ['Settings → Window drawing (Windows) → Pop-ups over the window: Auto notices repeated half-second freezes and changes how Windows shows the window, without a restart; the Performance report says when'],

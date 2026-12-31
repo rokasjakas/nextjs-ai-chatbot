@@ -9,7 +9,7 @@ import { bandAudio } from './soundband.js';
 import { parseShaderParams } from './layers.js';
 import { fitAreas, MAX_AREAS } from './slice-fit.js';
 import { buildSliceMesh, polyUniform, MAX_POLY, sliceSize } from './mapping.js';
-import { TestCard } from './test-card.js';
+import { TestCard, sliceTint } from './test-card.js';
 import { Swarm } from './particles.js';
 import { DigitalFace } from './dface.js';
 import { FaceShatter } from './face.js';
@@ -604,10 +604,11 @@ export class Renderer {
     } else if (this.card?.cards.size) this.card.dispose();
     this.updateMeshes(state.mapping);
     const mb = master.brightness.evaluate(m) * master.fade.evaluate(m);
+    let nth = 0;   // slices counted over all the screens: each has its own colour in the test pattern
     for (const sc of state.mapping.screens) {
-      const o = this.outs.get(sc.id);
+      const o = this.outs.get(sc.id), first = nth; nth += sc.slices.length;
       if (o.over) continue;
-      if (test === 'slice') for (const sl of sc.slices) if (sl.enabled) (this._cardOf ||= new Map()).set(sl.id, this.card.draw(this.quad, ...sliceSize(sl, o.w, o.h), sl.name));
+      if (test === 'slice') for (const [i, sl] of sc.slices.entries()) if (sl.enabled) (this._cardOf ||= new Map()).set(sl.id, this.card.draw(this.quad, ...sliceSize(sl, o.w, o.h), sl.name, sliceTint(first + i)));
       const whole = test === 'screen' && sc.enabled ? this.card.draw(this.quad, o.w, o.h, sc.name) : null;
       o.fbo.clear(0, 0, 0, 1);
       if (!sc.enabled) continue;

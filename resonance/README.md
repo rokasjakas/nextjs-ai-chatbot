@@ -36,7 +36,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 - Išvesties lange du režimai: **RESIZE** (kampai tolygiai keičia dydį, Shift = išlaikyti proporcijas) ir **WARP** (kiekvienas taškas lenkiamas atskirai)
 - 2×2 = perspektyvinis corner-pin, iki 8×8 = išlenktas mesh warp (kupolai, kolonos, lenkti ekranai)
 - Soft edge / edge blending su gamma (keli projektoriai), ryškumas
-- Test pattern projektoriams derinti
+- Test pattern projektoriams derinti: animuotas kaip programos intro, o režime „Every slice" kiekvienas slice turi savo spalvą ir didelį pavadinimą
 
 **Nauja 0.6.0 versijoje**
 - **Naujas išdėstymas:** kairėje sluoksniai, centre peržiūra, apačioje **node faderiai** ir **node bump** mygtukai, dešinėje viršuje **Layer settings**, apačioje **Global effects**
