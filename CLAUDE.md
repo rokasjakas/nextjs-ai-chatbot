@@ -182,3 +182,8 @@
   ai-chat with `kind:"meet"` (audio allowed, long text allowed, `SYSTEM_MEET`); the text is saved after each piece; „Baigti“ → summary
   (`mnFinish`). Table `public.meet_notes` (`supabase/sql/meet_notes.sql`), seen by chat members, changed by its author / admin.
   No sound is stored. `#mnPill` shows a running recording on other pages.
+- Sync phone ↔ computer (v955, `SYNC`): besides the realtime channel (`appLive`, now re-made when it drops), `syncNow` reads rows
+  changed on the server since `SYNC.since[table]` (server `updated_at`) for events / rentals / handovers – every 30 s while visible,
+  on focus / online / reconnect / opening a page – and every 3 min. the id list (deletions). Local edits not saved yet are in
+  `SYNC.dirty` (never overwritten; a failed save is retried by `syncRetry`). Never compare devices' clocks (`updatedAt`) to decide
+  which copy wins – the server's copy wins unless the local one is dirty.
