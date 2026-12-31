@@ -33,6 +33,7 @@ Garsui reaguojančios generatyvios vizualizacijos su sluoksniais, projekciniu ma
 
 **Mappingas**
 - Slices: kiekvienas paima kompozicijos dalį (input crop) ir uždeda ją ant paviršiaus
+- Išvesties lange du režimai: **RESIZE** (kampai tolygiai keičia dydį, Shift = išlaikyti proporcijas) ir **WARP** (kiekvienas taškas lenkiamas atskirai)
 - 2×2 = perspektyvinis corner-pin, iki 8×8 = išlenktas mesh warp (kupolai, kolonos, lenkti ekranai)
 - Soft edge / edge blending su gamma (keli projektoriai), ryškumas
 - Test pattern projektoriams derinti

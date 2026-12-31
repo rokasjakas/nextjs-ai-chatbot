@@ -14,6 +14,7 @@ export class MappingEditor {
     this.selMPoint = -1;   // selected point of the output mask / of the slice's input mask
     this.drag = null;
     this.guides = null;    // snap guide lines shown while dragging
+    this.warp = localStorage.getItem('resonance.aoWarp') === '1';   // Output Transformation: false = corners resize the slice, true = every point bends it
     // grid / snapping (a preference of this computer, shared by all projects)
     let gs = {}; try { gs = JSON.parse(localStorage.getItem(GRID_KEY)) || {}; } catch (_) { /* defaults */ }
     this.grid = { show: true, size: 40, snapGrid: false, snapPts: true, tol: 10, ...gs };
@@ -63,6 +64,29 @@ export class MappingEditor {
     }
     d.targets = d.kind === 'box' ? [] : this.snapTargets(d.view, d);
   }
+  setWarp(v) { this.warp = v; this.selPoint = -1; localStorage.setItem('resonance.aoWarp', v ? '1' : '0'); }
+  // the box round the points of a slice on the output, and its corners (clockwise from the top left)
+  outBox(s) {
+    const X = s.points.map((p) => p[0]), Y = s.points.map((p) => p[1]), x = Math.min(...X), y = Math.min(...Y);
+    return { x, y, w: Math.max(...X) - x, h: Math.max(...Y) - y };
+  }
+  corners(R) { return [[R.x, R.y], [R.x + R.w, R.y], [R.x + R.w, R.y + R.h], [R.x, R.y + R.h]]; }
+  // is the slice bent, so that its box is not its outline?
+  bent(s, R = this.outBox(s)) {
+    const n = s.cols, m = s.rows;
+    return s.points.some((p, i) => Math.abs(p[0] - R.x - (R.w * (i % n)) / (n - 1)) > 1e-4 || Math.abs(p[1] - R.y - (R.h * Math.floor(i / n)) / (m - 1)) > 1e-4);
+  }
+  // box r0 with its corner ci pulled to x, y: the opposite corner stays. keep = same proportions (never outside 0..1 when inside)
+  resized(r0, ci, x, y, keep, inside) {
+    const left = ci === 0 || ci === 3, top = ci < 2, ax = left ? r0.x + r0.w : r0.x, ay = top ? r0.y + r0.h : r0.y;
+    if (keep && r0.w > 1e-6 && r0.h > 1e-6) {
+      const sx = left ? -1 : 1, sy = top ? -1 : 1;
+      let k = Math.max(((x - ax) * sx) / r0.w, ((y - ay) * sy) / r0.h, 0.01 / Math.min(r0.w, r0.h));
+      if (inside) k = Math.min(k, (left ? ax : 1 - ax) / r0.w, (top ? ay : 1 - ay) / r0.h);
+      x = ax + sx * r0.w * k; y = ay + sy * r0.h * k;
+    }
+    return { x: Math.min(ax, x), y: Math.min(ay, y), w: Math.max(0.01, Math.abs(x - ax)), h: Math.max(0.01, Math.abs(y - ay)) };
+  }
   selectMask(id) { this.selMask = id; this.selMPoint = -1; this.target = id ? 'mask' : 'slice'; this.app.onMappingSelect?.(); }
   // double-click: a new point on the polygon edge nearest the cursor
   insertPoint(pts, x, y, ax = 1) {
@@ -84,7 +108,7 @@ export class MappingEditor {
     const T = [[0, 0], [0.5, 0.5], [1, 1]];
     if (kind === 'out') {
       for (const sl of this.mapping.slices) {
-        if (d.kind === 'move' && d.group.some((o) => o.s === sl)) continue;
+        if (d.kind === 'move' ? d.group.some((o) => o.s === sl) : d.kind === 'ocorner' && sl === d.s) continue;
         sl.points.forEach((p, i) => { if (!(d.kind === 'point' && sl === d.s && i === d.i)) T.push(p); });
       }
       for (const m of this.masks) {
@@ -172,7 +196,12 @@ export class MappingEditor {
       if (kind === 'out' && !this.drag) {
         // points: selected slice first, then others
         const order = [...this.mapping.slices].sort((a, b) => (a.id === this.selectedId ? -1 : b.id === this.selectedId ? 1 : 0));
-        for (const s of order) {
+        if (!this.warp) for (const s of order) {
+          const R = this.outBox(s); if (!this.picked.includes(s) && this.bent(s, R)) continue;   // (its corners are only shown when it is chosen)
+          const ci = this.corners(R).findIndex((p) => Math.abs(p[0] - x) < tol && Math.abs(p[1] - y) < tolY);
+          if (ci >= 0) { this.press(s, kind, mod); this.selPoint = -1; this.drag = { kind: 'ocorner', s, ci, x0: x, y0: y, r0: R, pts: s.points.map((p) => [...p]) }; break; }
+        }
+        else for (const s of order) {
           const i = s.points.findIndex((p) => Math.abs(p[0] - x) < tol && Math.abs(p[1] - y) < tolY);
           if (i >= 0) {
             this.press(s, kind, mod);
@@ -204,8 +233,7 @@ export class MappingEditor {
         const order = [...this.mapping.slices].sort((a, b) => (a.id === this.selectedId ? -1 : b.id === this.selectedId ? 1 : 0));
         for (const s of order) {
           const R = s.input;
-          const corners = [[R.x, R.y], [R.x + R.w, R.y], [R.x + R.w, R.y + R.h], [R.x, R.y + R.h]];
-          const ci = corners.findIndex((p) => Math.abs(p[0] - x) < tol && Math.abs(p[1] - y) < tolY);
+          const ci = this.corners(R).findIndex((p) => Math.abs(p[0] - x) < tol && Math.abs(p[1] - y) < tolY);
           if (ci >= 0) { this.press(s, kind, mod); this.drag = { kind: 'corner', s, ci, r0: { ...R } }; break; }
         }
         if (!this.drag) {
@@ -239,6 +267,10 @@ export class MappingEditor {
       if (d.kind === 'mpoint') { const q = this.snapXY(d.p0[0] + dx, d.p0[1] + dy, d, alt); d.pts[d.i][0] = q[0]; d.pts[d.i][1] = q[1]; }
       else if (d.kind === 'mmove') { [dx, dy] = this.snapShift(d.pts, dx, dy, d, alt); d.obj.points.splice(0, d.obj.points.length, ...d.pts.map((p) => [p[0] + dx, p[1] + dy])); }
       else if (d.kind === 'point') { d.s.points[d.i] = this.snapXY(d.p0[0] + dx, d.p0[1] + dy, d, alt); }
+      else if (d.kind === 'ocorner') {
+        const r0 = d.r0, c0 = this.corners(r0)[d.ci], q = this.snapXY(c0[0] + x - d.x0, c0[1] + y - d.y0, d, alt), R = this.resized(r0, d.ci, q[0], q[1], e.shiftKey);
+        d.s.points = d.pts.map((p) => [R.x + (r0.w > 1e-6 ? (p[0] - r0.x) / r0.w : 0.5) * R.w, R.y + (r0.h > 1e-6 ? (p[1] - r0.y) / r0.h : 0.5) * R.h]);
+      }
       else if (d.kind === 'move') { [dx, dy] = this.snapShift(d.pts, dx, dy, d, alt); for (const o of d.group) o.s.points = o.pts.map((p) => [p[0] + dx, p[1] + dy]); }
       else if (d.kind === 'rect') {
         const r0 = d.r0;
@@ -250,10 +282,7 @@ export class MappingEditor {
         }
       } else if (d.kind === 'corner') {
         [x, y] = this.snapXY(clamp(x, 0, 1), clamp(y, 0, 1), d, alt);
-        const r0 = d.r0; let x0 = r0.x, y0 = r0.y, x1 = r0.x + r0.w, y1 = r0.y + r0.h;
-        if (d.ci === 0 || d.ci === 3) x0 = x; else x1 = x;
-        if (d.ci === 0 || d.ci === 1) y0 = y; else y1 = y;
-        d.s.input = { x: Math.min(x0, x1), y: Math.min(y0, y1), w: Math.max(0.01, Math.abs(x1 - x0)), h: Math.max(0.01, Math.abs(y1 - y0)) };
+        d.s.input = this.resized(d.r0, d.ci, x, y, e.shiftKey, true);
       }
       this.changed();
     });
@@ -392,8 +421,10 @@ export class MappingEditor {
       g.fillStyle = sel ? '#ffffff' : '#d0d0d0';
       g.font = `${11 * dpr}px 'Share Tech', Segoe UI, sans-serif`;
       g.fillText(s.name, c0[0] * W + 6 * dpr, c0[1] * H + 14 * dpr);
-      // points
-      s.points.forEach((p, i) => {
+      // points to bend it, or the four corners to resize it (a bent slice: of the box round it)
+      const R = this.warp ? null : this.outBox(s), bent = R && this.bent(s, R);
+      if (bent && on) { g.save(); g.setLineDash([4 * dpr, 4 * dpr]); g.globalAlpha = 0.6; g.strokeRect(R.x * W, R.y * H, R.w * W, R.h * H); g.restore(); }
+      (this.warp ? s.points : bent && !on ? [] : this.corners(R)).forEach((p, i) => {
         g.beginPath();
         g.arc(p[0] * W, p[1] * H, (sel ? 5 : 3.5) * dpr, 0, Math.PI * 2);
         g.fillStyle = sel && i === this.selPoint ? '#fff' : sel ? '#ffffff' : '#9a9a9a';

@@ -2484,7 +2484,7 @@ class App {
       field('Warp grid', h('div', { class: 'group' },
         select([2, 3, 4, 5, 6, 8].map((n) => [String(n), String(n)]), String(s.cols), (v) => { for (const x of all) resampleSlice(x, +v, x.rows); changed(true); }), '×',
         select([2, 3, 4, 5, 6, 8].map((n) => [String(n), String(n)]), String(s.rows), (v) => { for (const x of all) resampleSlice(x, x.cols, +v); changed(true); }))),
-      h('div', { class: 'hint' }, '2×2 = perspective corner pin. More points = curved/bezier mesh warp (domes, columns, curved screens).'),
+      h('div', { class: 'hint' }, 'To bend the slice: Output Transformation → WARP, then drag its points. 2×2 = perspective corner pin. More points = curved/bezier mesh warp (domes, columns, curved screens).'),
       h('b', {}, `Input crop (composition px, ${this.project.resolution.w} × ${this.project.resolution.h})`),
       h('div', { class: 'grid2' }, ...[['X', 'x', 'w'], ['Y', 'y', 'h'], ['W', 'w', 'w'], ['H', 'h', 'h']].map(([L, k, ax]) => {
         const R0 = this.project.resolution[ax];

@@ -1,6 +1,8 @@
 // What every update did: shown in Settings → UPDATES. The newest version comes first; add one entry per release.
 // a = added, c = changed / improved, f = fixed
 export const CHANGELOG = [
+  { v: '0.9.3', d: '2026-12-31', a: ['Advanced Output → Output Transformation has two modes in its bar: RESIZE (a corner changes the size of the slice, the shape stays) and WARP (every point moves on its own, as before)', 'Shift while dragging a corner keeps the proportions, in Input Selection too'],
+    c: ['Output Transformation starts in RESIZE, so slices are resized the same way as in Input Selection; a slice that is already bent is resized with its bends'], f: ['The zoom value in the bar of Advanced Output no longer jumps to 100 % when a button is clicked'] },
   { v: '0.9.2', d: '2026-12-29', a: ['Settings → Window drawing (Windows) → Pop-ups over the window: Auto notices repeated half-second freezes and changes how Windows shows the window, without a restart; the Performance report says when'],
     f: ['Micro Colonies moves smoothly: "Jumpy film" is now off to begin with (also in saved shows), the swelling is softer and new shots come every 4 beats', 'Windows: a pop-up or another window over Resonance no longer counts as covering it'] },
   { v: '0.9.1', d: '2026-12-29', a: [

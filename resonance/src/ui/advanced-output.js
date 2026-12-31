@@ -7,8 +7,8 @@ import { makeSlice, makeMask, makeScreen, maskToJSON, copyName, newName } from '
 const $ = (id) => document.getElementById(id);
 const PRESETS = 'resonance.outPresets';
 const HINT = {
-  in: ['Input Selection', 'Which part of the composition every slice takes. Drag a slice to move it, its corners to resize it. Ctrl + click = choose several (or draw a frame from an empty place), Ctrl + drag = copy, Alt = no snapping, right-click = more.'],
-  out: ['Output Transformation', 'Where the slices land on this screen. Drag the points to warp, the inside to move. Ctrl + click = choose several (or draw a frame from an empty place), Ctrl + drag = copy, Shift = fine, arrows = 1 px (Shift: 10 px), right-click = more.'],
+  in: ['Input Selection', 'Which part of the composition every slice takes. Drag a slice to move it, its corners to resize it (Shift = keep the proportions). Ctrl + click = choose several (or draw a frame from an empty place), Ctrl + drag = copy, Alt = no snapping, right-click = more.'],
+  out: ['Output Transformation', 'Where the slices land on this screen. Drag a slice to move it, its corners to resize it (Shift = keep the proportions). WARP in the bar above: the corners and points bend the slice instead (Shift = fine). Ctrl + click = choose several (or draw a frame from an empty place), Ctrl + drag = copy, Alt = no snapping, arrows = 1 px (Shift: 10 px), right-click = more.'],
   both: ['Input + Output', 'Left: what every slice takes from the composition. Right: where it lands on this screen.'],
 };
 export class AdvancedOutput {
@@ -58,14 +58,16 @@ export class AdvancedOutput {
   bar() {
     const box = $('ao-bar'), app = this.app, G = this.ed.grid; box.innerHTML = '';
     const tab = (k, l) => h('button', { class: 'ao-tab' + (this.view === k ? ' on' : ''), onclick: () => this.setView(k) }, l);
-    this.zoomEl = h('button', { title: 'Zoom' }, '100 %'); this.zoomEl.onclick = () => this.zoomMenu(this.zoomEl);
+    this.zoomEl = h('button', { title: 'Zoom' }, this.zoomEl?.textContent || '100 %'); this.zoomEl.onclick = () => this.zoomMenu(this.zoomEl);
     this.undoB = h('button', { title: 'Undo (Ctrl+Z)', onclick: () => this.undo() }, '↶'); this.redoB = h('button', { title: 'Redo (Ctrl+Y)', onclick: () => this.redo() }, '↷');
     const hand = h('button', { class: this.hand ? 'on' : '', title: 'Hand: drag to move the view (or the middle mouse button)' }, 'HAND'); hand.onclick = () => { this.hand = !this.hand; document.body.classList.toggle('ao-hand', this.hand); this.bar(); };
     const mag = h('button', { class: G.snapPts ? 'on' : '', title: 'Snap to points, edges and the centre (Alt while dragging = off)' }, 'SNAP'); mag.onclick = () => { G.snapPts = !G.snapPts; this.ed.saveGrid(); this.bar(); };
     const grid = h('button', { class: G.show || G.snapGrid ? 'on' : '', title: 'Grid' }, '▦ ▾'); grid.onclick = () => this.gridMenu(grid);
     const test = h('button', { class: this.mp.testPattern ? 'on' : '', title: 'A test picture instead of the composition: name, size, time, grid, scan lines' }, 'TEST PATTERN ▾'); test.onclick = () => openPopover(test, (pop) => pop.append(h('div', { class: 'ne-menu seg' }, ...TEST_MODES.map(([k, l]) => h('button', { class: (this.mp.testPattern || '') === k ? 'on' : '', onclick: () => { closePopover(); this.mp.testPattern = k; this.bar(); } }, l)))));
+    const mode = (w, l, title) => h('button', { class: 'ao-mode' + (this.ed.warp === w ? ' on' : ''), title, onclick: () => { this.ed.setWarp(w); this.bar(); } }, l);
+    const modes = this.view === 'in' ? [] : [mode(false, 'RESIZE', 'The corners of a slice on the output change its size, like in Input Selection (Shift = keep the proportions)'), mode(true, 'WARP', 'Every corner and point moves on its own: corner pin, curved surfaces (Shift = fine)')];
     this.sizeEl = h('span', { class: 'ao-size' });
-    box.append(tab('in', 'Input Selection'), tab('out', 'Output Transformation'), tab('both', 'Both'), this.zoomEl, this.undoB, this.redoB, hand, mag, grid, test, h('div', { class: 'spacer' }), this.sizeEl);
+    box.append(tab('in', 'Input Selection'), tab('out', 'Output Transformation'), tab('both', 'Both'), ...modes, this.zoomEl, this.undoB, this.redoB, hand, mag, grid, test, h('div', { class: 'spacer' }), this.sizeEl);
     this.refresh();
   }
   refresh() {
