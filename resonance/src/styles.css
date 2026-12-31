@@ -7,7 +7,7 @@
   --bg: #111111;
   --panel: #171717;
   --panel2: #151515;
-  --line: #2c2c2c;
+  --line: #2c2c2c; --split: #3d3d3d;   /* --split: the thin line between blocks of settings */
   --text: #ededed;
   --dim: #9b9b9b;
   --accent: #ffffff; --on: #111111;   /* the interface colour and the letters on it (ui/theme.js) */
@@ -111,7 +111,7 @@ body:not(.mode-map) .overlay { pointer-events: none; display: none; }
 
 /* inspector */
 #inspector { padding: 0 0 20px; }
-.sec { border-bottom: 1px solid var(--line); }
+.sec { border-bottom: 1px solid var(--split); }
 .sec-head { padding: 8px 10px; font-weight: 700; font-size: 11px; letter-spacing: .1em; display: flex; align-items: center; gap: 6px; background: var(--panel2); }
 .sec-body { padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
 .field { display: flex; align-items: center; gap: 6px; }
@@ -952,3 +952,9 @@ input.th-hue::-webkit-slider-thumb { box-shadow: 0 0 0 1px #000; }
 #help-tip { position: fixed; z-index: 30000; left: 0; top: 0; max-width: 300px; padding: 9px 11px; background: #242424; color: #ededed; border: 1px solid #4a4a4a; border-radius: 6px; box-shadow: 0 10px 30px #000c; font-size: 12px; line-height: 1.45; white-space: pre-line; pointer-events: none; visibility: hidden; opacity: 0; transition: opacity .1s; }
 #help-tip.long { max-width: 460px; }
 #help-tip.show { visibility: visible; opacity: 1; }
+
+/* a thin line above every block of settings inside a panel ("Soft edge", "Transform", "Colour" ...) */
+.sec-body > b:not(:first-child) { border-top: 1px solid var(--split); margin: 8px -10px 0; padding: 11px 10px 1px; }
+.settings-grid > .sec-body { border-top: 1px solid var(--split); padding-top: 12px; }
+.settings-grid > .sec-body:nth-child(-n+2) { border-top-color: transparent; }
+.panel-head.gfx-head { border-top: 1px solid var(--split); }

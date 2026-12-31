@@ -237,7 +237,7 @@ export class AdvancedOutput {
       field('Device', out), field('Width', num('w')), field('Height', num('h')), field('Size preset', app.screenSizeSel(sc, () => app.screensChanged())),
       app.renderer.crop(sc.id) ? null : h('div', { class: 'hint warn' }, 'The screens together are too big for this graphics card: make some of them smaller.'),
       h('label', { class: 'group' }, h('input', { type: 'checkbox', checked: sc.ndi, onchange: (e) => { sc.ndi = e.target.checked; app.screensChanged(); } }), 'Send over NDI (when NDI OUT is on)'),
-      range('Opacity', sc, 'opacity', 0, 1, 0.01), range('Brightness', sc, 'brightness', 0, 2, 0.01), range('Contrast', sc, 'contrast', 0, 2, 0.01),
+      h('b', {}, 'Colour'), range('Opacity', sc, 'opacity', 0, 1, 0.01), range('Brightness', sc, 'brightness', 0, 2, 0.01), range('Contrast', sc, 'contrast', 0, 2, 0.01),
       range('Red', sc.rgb, 0, 0, 2, 0.01), range('Green', sc.rgb, 1, 0, 2, 0.01), range('Blue', sc.rgb, 2, 0, 2, 0.01),
       h('b', {}, 'Input guide'),
       h('div', { class: 'group' }, h('button', { onclick: () => this.loadGuide(sc) }, sc.guide ? 'Other picture…' : 'Load picture…'), sc.guide ? h('button', { class: 'danger', onclick: () => { sc.guide = null; app.renderInspector(); } }, 'Remove') : null),

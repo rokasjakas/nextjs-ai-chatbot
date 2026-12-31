@@ -1966,7 +1966,8 @@ class App {
       field('Name', h('input', { type: 'text', value: D.name, onchange: (e) => { D.name = e.target.value || D.name; this.renderLayers(); this.renderMixer(); } })),
       field('Blend', select(BLEND_MODES.map((b, i) => [String(i), b]), String(D.blend), (v) => { D.blend = +v; this.renderLayers(); })),
       field('Pixel size', resSel),
-      ...['opacity', 'x', 'y', 'scale', 'rotation'].map((k) => paramControl(D.params[k], this))));
+      paramControl(D.params.opacity, this),
+      h('b', {}, 'Position and size'), ...['x', 'y', 'scale', 'rotation'].map((k) => paramControl(D.params[k], this))));
     box.append(sec('LAYER EFFECTS', ...this.effectsEditor(D.effects, re, 'Run on the mix of all nodes of this layer.')));
 
     // ---- selected node
@@ -2040,6 +2041,7 @@ class App {
     // long generator panels come in sections (click a title to fold it)
     let secBody = null, secName = null;
     this._secClosed = this._secClosed || new Set();
+    let flat = false;
     for (const k in l.sourceParams) {
       const p = l.sourceParams[k];
       // only what belongs to the chosen 3D model (a hand gets tilt / motions, a body gets poses...)
@@ -2055,6 +2057,7 @@ class App {
         const secBody2 = secBody;
         srcBody.push(head, secBody);
       }
+      if (!secBody && !flat) { flat = true; srcBody.push(h('b', {}, 'Parameters')); }
       const ctl = paramControl(p, this, k === 'model' ? { onchange: () => this.renderInspector() } : undefined);
       if (secBody) secBody.append(ctl); else srcBody.push(ctl);
     }
@@ -2067,10 +2070,10 @@ class App {
       paramControl(l.params.opacity, this),
       field('Pixel size', this.resSelect(l, 'Same as the layer', 'Node pixel size', 'Pixel size this node (generator) renders at, e.g. 1920 × 1080 or a custom 400 × 900. It is fitted into the layer; Scale / Position move it.', re)),
       field('Bump release (s)', h('input', { type: 'number', min: 0, max: 10, step: 0.05, value: l.bumpRelease, onchange: (e) => { l.bumpRelease = Math.max(0, +e.target.value || 0); this.renderMixer(); } })),
-      ...['x', 'y', 'scale', 'rotation'].map((k) => paramControl(l.params[k], this))));
+      h('b', {}, 'Position and size'), ...['x', 'y', 'scale', 'rotation'].map((k) => paramControl(l.params[k], this))));
     box.append(sec('NODE SLICES', ...this.fitSection(l, re)));
     box.append(sec('NODE EFFECTS', ...this.effectsEditor(l.effects, re, 'Effects run top to bottom on this node, then it is mixed into the layer with its fader.')));
-    box.firstElementChild?.querySelector('.sec-body')?.append(helpTop('"~" on a slider = audio/LFO modulation. Right-click a slider or bump = learn MIDI / key (Shift = clear). MIDI MAP / KEY MAP in the top bar maps everything.'));
+    box.firstElementChild?.querySelector('.sec-body')?.prepend(helpTop('"~" on a slider = audio/LFO modulation. Right-click a slider or bump = learn MIDI / key (Shift = clear). MIDI MAP / KEY MAP in the top bar maps everything.'));
   }
 
   // ---------------------------------------------------- shader editor
@@ -2533,16 +2536,15 @@ class App {
           field(L, h('input', { type: 'number', step: 1, value: Math.round(now[k] * O[ax]), onchange: (e) => { const v = Math.round(+e.target.value); if (isFinite(v)) set(k, v); } }))));
       })(),
       helpTop('Pixel sizes. The output box is the outline of the slice on the output: changing it moves / stretches the whole warp shape.'),
-      h('b', {}, 'Soft edge / edge blend'),
-      range('Left', s.feather, 'l', 0, 0.5, 0.005), range('Right', s.feather, 'r', 0, 0.5, 0.005),
-      range('Top', s.feather, 't', 0, 0.5, 0.005), range('Bottom', s.feather, 'b', 0, 0.5, 0.005),
-      range('Blend gamma', s, 'gamma', 0.5, 4, 0.05),
-      range('Brightness', s, 'brightness', 0, 2, 0.01),
       h('div', { class: 'group' },
         h('button', { onclick: () => { for (const x of all) x.points = makeSlice({ cols: x.cols, rows: x.rows }).points; changed(true); } }, 'Reset warp to full'),
         h('button', { onclick: () => { for (const x of all) { const I = x.input; x.points = makeSlice({ cols: x.cols, rows: x.rows, out: { x0: I.x, y0: I.y, x1: I.x + I.w, y1: I.y + I.h } }).points; } changed(true); } }, 'Match input'),
         h('button', { title: 'Not stretched: the proportions of the input, inside the box the slice has on the output now', onclick: () => { for (const x of all) trueSlice(x, this.project.resolution, this.project.outRes); changed(true); } }, 'Right proportions'),
         h('button', { title: 'One composition pixel = one output pixel, around the middle of the slice', onclick: () => { for (const x of all) trueSlice(x, this.project.resolution, this.project.outRes, true); changed(true); } }, '1:1 pixels')),
+      h('b', {}, 'Soft edge / edge blend'),
+      range('Left', s.feather, 'l', 0, 0.5, 0.005), range('Right', s.feather, 'r', 0, 0.5, 0.005),
+      range('Top', s.feather, 't', 0, 0.5, 0.005), range('Bottom', s.feather, 'b', 0, 0.5, 0.005),
+      range('Blend gamma', s, 'gamma', 0.5, 4, 0.05),
       h('b', {}, 'Transform'),
       h('div', { class: 'group' },
         h('label', { class: 'group' }, h('input', { type: 'checkbox', checked: !!s.flipH, onchange: (e) => { for (const x of all) x.flipH = e.target.checked; changed(); } }), 'Flip H'),
@@ -2550,7 +2552,7 @@ class App {
       field('Rotate', select([['0', '0°'], ['1', '90°'], ['2', '180°'], ['3', '270°']], String(s.rot || 0), (v) => { for (const x of all) x.rot = +v; changed(); })),
       helpTop('Turns / mirrors the picture inside the slice (projector on its side, rear projection, ceiling mount).'),
       h('b', {}, 'Colour'),
-      range('Contrast', s, 'contrast', 0, 2, 0.01),
+      range('Brightness', s, 'brightness', 0, 2, 0.01), range('Contrast', s, 'contrast', 0, 2, 0.01),
       range('Red', s.rgb, 0, 0, 2, 0.01), range('Green', s.rgb, 1, 0, 2, 0.01), range('Blue', s.rgb, 2, 0, 2, 0.01),
       helpTop('Match projectors to each other: brightness, contrast and the red / green / blue gain of this slice.'),
       h('b', {}, 'Input mask'),

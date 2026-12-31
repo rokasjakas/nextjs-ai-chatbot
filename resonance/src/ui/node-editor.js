@@ -846,7 +846,7 @@ export class NodeEditor {
     for (const [k, label] of def.colors) {
       body.push(field(label, h('input', { type: 'color', value: n.colors[k], oninput: (e) => { n.colors[k] = e.target.value; } })));
     }
-    let secBody = null, secName = null;
+    let secBody = null, secName = null, flat = false;
     const closed = this.app._secClosed || (this.app._secClosed = new Set()), seen = this.app._secSeen || (this.app._secSeen = new Set());
     for (const pd of def.params) {
       const p = n.params[pd.key];
@@ -860,6 +860,7 @@ export class NodeEditor {
         head.onclick = () => { const o = closed.has(id); if (o) closed.delete(id); else closed.add(id); sb.classList.toggle('hidden', !o); head.textContent = (o ? '▾ ' : '▸ ') + p.sec; };
         body.push(head, sb); secBody = sb;
       }
+      if (!secBody && !flat) { flat = true; if (body.length) body.push(h('b', {}, 'Parameters')); }
       const tgt = secBody ? { push: (...x) => secBody.append(...x) } : body;
       const l = patch.linkTo(n.id, 'p:' + pd.key);
       tgt.push(paramControl(p, this.app, pd.key === 'model' ? { onchange: () => this.app.renderInspector() } : undefined));
